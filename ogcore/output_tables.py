@@ -29,32 +29,33 @@ def macro_table(
 
     Args:
         base_tpi (dictionary): TPI output from baseline run
-        base_params (OG-Core Specifications class): baseline parameters
-            object
+        base_params (OG-Core Specifications class): baseline parameters object
         reform_tpi (dictionary): TPI output from reform run
-        reform_params (OG-Core Specifications class): reform parameters
-            object
+        reform_params (OG-Core Specifications class): reform parameters object
         var_list (list): names of variable to use in table
         output_type (string): type of plot, can be:
-            'pct_diff': plots percentage difference between baselien
-                and reform ((reform-base)/base)
-            'diff': plots difference between baseline and reform (reform-base)
-            'levels': variables in model units
-        stationarized (bool): whether used stationarized variables (False
-            only affects pct_diff right now)
+
+            * 'pct_diff': plots percentage difference between baseline and
+              reform ((reform-base)/base)
+            * 'diff': plots difference between baseline and reform
+              (reform-base)
+            * 'levels': variables in model units
+
+        stationarized (bool): whether used stationarized variables (False only
+            affects pct_diff right now)
         num_years (integer): number of years to include in table
-        include_SS (bool): whether to include the steady-state results
-            in the table
-        include_overall (bool): whether to include results over the
-            entire budget window as a column in the table
+        include_SS (bool): whether to include the steady-state results in the
+            table
+        include_overall (bool): whether to include results over the entire
+            budget window as a column in the table
         start_year (integer): year to start table
         table_format (string): format to return table in: 'csv', 'tex',
             'excel', 'json', if None, a DataFrame is returned
         path (string): path to save table to
 
     Returns:
-        table (various): table in DataFrame or string format or `None`
-            if saved to disk
+        table (various): table in DataFrame or string format or `None` if saved
+            to disk
 
     """
     assert isinstance(start_year, (int, np.integer))
@@ -177,8 +178,8 @@ def macro_table_SS(
         path (string): path to save table to
 
     Returns:
-        table (various): table in DataFrame or string format or `None`
-            if saved to disk
+        table (various): table in DataFrame or string format or `None` if saved
+            to disk
 
     """
     table_dict = {
@@ -216,6 +217,7 @@ def npv_table(
     discount_rates=[0.01, 0.02, 0.03, 0.04, 0.06],
     num_years=10,
     stationarized=False,
+    factor=None,
     start_year=DEFAULT_START_YEAR,
     table_format=None,
     path=None,
@@ -236,31 +238,37 @@ def npv_table(
     the NPV is taken over the actual (trend-inclusive) level path, which
     is the economically meaningful object to discount; pass
     `stationarized=True` to discount the stationarized model values
-    instead. Results are in the same units as the variable (model
-    units); to express them in dollars, scale by the model's `factor`.
+    instead. Results are in model units unless a `factor` is supplied,
+    in which case the change in each variable is scaled by `factor`
+    (the model's units-to-currency scaling factor, ``factor_ss`` in the
+    steady-state output) so the NPV is reported in the local currency
+    units of the model's calibration rather than model units.
 
     Args:
         base_tpi (dictionary): TPI output from baseline run
-        base_params (OG-Core Specifications class): baseline parameters
-            object
+        base_params (OG-Core Specifications class): baseline parameters object
         reform_tpi (dictionary): TPI output from reform run
-        reform_params (OG-Core Specifications class): reform parameters
-            object
+        reform_params (OG-Core Specifications class): reform parameters object
         var_list (list): names of variables to include in the table
-        discount_rates (list): annual discount rates to compute the NPV
-            at, each expressed as a decimal (e.g. 0.03 for 3%)
+        discount_rates (list): annual discount rates to compute the NPV at,
+            each expressed as a decimal (e.g. 0.03 for 3%)
         num_years (integer): number of years to include in the NPV sum
-        stationarized (bool): whether to use the stationarized model
-            values; if False (default) the variables are un-stationarized
-            before discounting
+        stationarized (bool): whether to use the stationarized model values; if
+            False (default) the variables are un-stationarized before
+            discounting
+        factor (scalar or None): the model's units-to-currency scaling factor
+            (``factor_ss`` from the steady-state output). If given, the change
+            in each variable is multiplied by `factor` so the NPV is expressed
+            in the calibration's local currency units; if None (default) the
+            NPV is in model units
         start_year (integer): first year of the NPV window
         table_format (string): format to return table in: 'csv', 'tex',
             'excel', 'json', if None, a DataFrame is returned
         path (string): path to save table to
 
     Returns:
-        table (various): table in DataFrame or string format or `None`
-            if saved to disk
+        table (various): table in DataFrame or string format or `None` if saved
+            to disk
 
     """
     assert reform_tpi is not None, (
@@ -285,6 +293,9 @@ def npv_table(
             base_v = unstationarize_vars(v, base_tpi, base_params)
             reform_v = unstationarize_vars(v, reform_tpi, reform_params)
         diffs[v] = (reform_v - base_v)[start_index : start_index + num_years]
+        if factor is not None:
+            # scale model units to the calibration's local currency units
+            diffs[v] = diffs[v] * factor
     table_dict = {"Variable": [VAR_LABELS[v] for v in var_list]}
     for r in discount_rates:
         discount = (1 + r) ** periods
@@ -312,11 +323,9 @@ def ineq_table(
 
     Args:
         base_ss (dictionary): SS output from baseline run
-        base_params (OG-Core Specifications class): baseline parameters
-            object
+        base_params (OG-Core Specifications class): baseline parameters object
         reform_ss (dictionary): SS output from reform run
-        reform_params (OG-Core Specifications class): reform parameters
-            object
+        reform_params (OG-Core Specifications class): reform parameters object
         var_list (list): names of variable to use in table
         table_format (string): format to return table in: 'csv', 'tex',
             'excel', 'json', if None, a DataFrame is returned
@@ -409,11 +418,9 @@ def gini_table(
 
     Args:
         base_ss (dictionary): SS output from baseline run
-        base_params (OG-Core Specifications class): baseline parameters
-            object
+        base_params (OG-Core Specifications class): baseline parameters object
         reform_ss (dictionary): SS output from reform run
-        reform_params (OG-Core Specifications class): reform parameters
-            object
+        reform_params (OG-Core Specifications class): reform parameters object
         var_list (list): names of variable to use in table
         table_format (string): format to return table in: 'csv', 'tex',
             'excel', 'json', if None, a DataFrame is returned
@@ -484,8 +491,7 @@ def wealth_moments_table(
 
     Args:
         base_ss (dictionary): SS output from baseline run
-        base_params (OG-Core Specifications class): baseline parameters
-            object
+        base_params (OG-Core Specifications class): baseline parameters object
         table_format (string): format to return table in: 'csv', 'tex',
             'excel', 'json', if None, a DataFrame is returned
         path (string): path to save table to
@@ -553,11 +559,9 @@ def time_series_table(
     transition path into an output table.
 
     Args:
-        base_params (OG-Core Specifications class): baseline parameters
-            object
+        base_params (OG-Core Specifications class): baseline parameters object
         base_tpi (dictionary): TP output from baseline run
-        reform_params (OG-Core Specifications class): reform parameters
-            object
+        reform_params (OG-Core Specifications class): reform parameters object
         reform_tpi (dictionary): TP output from reform run
         stationarized (bool): whether to report stationarized output
         table_format (string): format to return table in: 'csv', 'tex',
@@ -676,7 +680,10 @@ def dynamic_revenue_decomposition(
         table (various): table in DataFrame or string format or `None`
             if saved to disk
 
-    .. note:: The decomposition is the following:
+    .. note::
+
+        The decomposition is the following:
+
         1. Simulate the baseline and reform in OG-Core. Save the
            resulting series of tax revenues. Call these series for the
            baseline and reform A and D, respectively.
@@ -690,12 +697,12 @@ def dynamic_revenue_decomposition(
            functions estimated on the reform tax policy, but
            the macro variables (`tr`, `bq`, `r`, `w`) from the baseline.
            Call this series C.
-        3. Calculate the percentage difference between B and A -- call
+        4. Calculate the percentage difference between B and A -- call
            this the "static" change from the macro model.  Calculate the
            percentage difference between C and B -- call this the
            behavioral effects.  Calculate the percentage difference
            between D and C -- call this the macroeconomic effect.  The
-           full dynamic effect is difference between C and A.
+           full dynamic effect is difference between D and A.
 
         One can apply the percentage difference from the macro feedback
         effect to ("static") revenue estimates from the policy change

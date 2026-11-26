@@ -81,9 +81,11 @@ The computational algorithm for solving for the steady-state follows the steps b
 
         ```{math}
         :label: EqSS_HHBC
+        \begin{aligned}
           \bar{c}_{j,s} &= \Bigl[(1 + \bar{r}_{p}^i)\bar{b}_{j,s} + \bar{w}^i e_{j,s}\bar{n}_{j,s} - \sum_{i=1}^I\left(1 + \tau_i^c\right)\bar{p}_i \bar{c}_{min,i} - e^{g_y}\bar{b}_{j,s+1} ... \\
           &\qquad + \overline{bq}_{j,s} + \overline{rm}_{j,s} + \overline{tr}_{j,s} + \overline{ubi}_{j,s} + \overline{pension}_{j,s} - \overline{tax}_{j,s}\Bigr] / \bar{p}  \\
           &\qquad\qquad\forall j\quad\text{and}\quad E+1\leq s\leq E+S \quad\text{where}\quad \bar{b}_{j,E+1}=0
+        \end{aligned}
         ```
 
         ```{math}
@@ -94,9 +96,11 @@ The computational algorithm for solving for the steady-state follows the steps b
 
         ```{math}
         :label: EqSS_HHeul_b
+        \begin{aligned}
           \frac{(\bar{c}_{j,s})^{-\sigma}}{\bar{p}} &= e^{-\sigma g_y}\Biggl[\chi^b_j\rho_s(\bar{b}_{j,s+1})^{-\sigma} ... \\
           &\quad\quad\quad + \beta_j\bigl(1 - \rho_s\bigr)\left(\frac{1 + \bar{r}_{p}^i\bigl[1 - \tau^{mtry}_{s+1}\bigr] - \tau^{mtrw}}{\bar{p}}\right)(\bar{c}_{j,s+1})^{-\sigma}\Biggr] \\
           &\qquad\qquad\qquad\qquad\qquad\qquad\forall j \quad\text{and}\quad E+1\leq s\leq E+S-1 \\
+        \end{aligned}
         ```
 
         ```{math}
@@ -174,8 +178,10 @@ The computational algorithm for solving for the steady-state follows the steps b
 
         ```{math}
         :label: EqSS_factor
+        \begin{aligned}
           factor^{i'} &= \frac{\text{Avg. household income in data}}{\text{Avg. household income in model}} \\
           &= \frac{\text{Avg. household income in data}}{\sum_{s=E+1}^{E+S}\sum_{j=1}^J \lambda_j\bar{\omega}_s\left(\bar{r}_{p}^{i'}\bar{b}_{j,s} + \bar{w}^{i'} e_{j,s}\bar{n}_{j,s}\right)} \quad\forall t
+        \end{aligned}
         ```
 
 4. Compare the updated general-equilibrium tuple $\Bigl\{\bar{r}_p^{i'},\bar{r}^{i'},\bar{w}^{i'},\{\bar{p}_m^{i'}\}_{m=1}^{M-1},\bar{Y}^{i'},\overline{BQ}^{i'},\bar{G}^{i'},\overline{TR}^{i'},factor^{i'}\Bigr\}$ with its guessed value. If the tuples are sufficiently close, the fixed point is the steady-state equilibrium. Otherwise, update the guess and repeat steps (2) through (4).
@@ -184,8 +190,10 @@ The computational algorithm for solving for the steady-state follows the steps b
 
        ```{math}
        :label: EqSS_toldistdone
+       \begin{aligned}
         & \Biggl\lVert\left(\bar{r}_p^{i'},\bar{r}^{i'},\bar{w}^{i'},\{\bar{p}_m^{i'}\}_{m=1}^{M-1},\bar{Y}^{i'},\overline{BQ}^{i'},\bar{G}^{i'},\overline{TR}^{i'},factor^{i'}\right) ... \\
         &\qquad - \left(\bar{r}_p^{i},\bar{r}^{i},\bar{w}^{i},\{\bar{p}_m^{i}\}_{m=1}^{M-1},\bar{Y}^{i},\overline{BQ}^{i},\bar{G}^{i},\overline{TR}^{i},factor^{i}\right)\Biggr\rVert \leq toler_{ss,out}
+       \end{aligned}
        ```
 
         1. Make sure that steady-state government spending is nonnegative $\bar{G}\geq 0$. If steady-state government spending is negative, that means the government is getting resources to supply the debt from outside the economy each period to stabilize the debt-to-GDP ratio. $\bar{G}<0$ is a good indicator of unsustainable policies.
@@ -199,17 +207,21 @@ The computational algorithm for solving for the steady-state follows the steps b
 
             ```{math}
             :label: EqSS_toldistrepeat
+            \begin{aligned}
               &\Biggl\lVert\left(\bar{r}_p^{i'},\bar{r}^{i'},\bar{w}^{i'},\{\bar{p}_m^{i'}\}_{m=1}^{M-1},\bar{Y}^{i'},\overline{BQ}^{i'},\bar{G}^{i'},\overline{TR}^{i'},factor^{i'}\right) ... \\
               &\qquad - \left(\bar{r}_p^{i},\bar{r}^{i},\bar{w}^{i},\{\bar{p}_m^{i}\}_{m=1}^{M-1},\bar{Y}^{i},\overline{BQ}^{i},\bar{G}^{i},\overline{TR}^{i},factor^{i}\right)\Biggr\rVert > toler_{ss,out}
+            \end{aligned}
             ```
 
         2. If the distance metric is not satisfied {eq}`EqSS_toldistrepeat`, update the full general-equilibrium tuple, including $\bar{Y}$ and $\bar{G}$, and repeat steps (2) through (4). In a damped fixed-point implementation, $\xi_{ss}\in(0,1]$ governs the weight on the implied tuple.
 
            ```{math}
            :label: EqSS_updateguess
+           \begin{aligned}
              & \left(\bar{r}_p^{i+1},\bar{r}^{i+1},\bar{w}^{i+1},\{\bar{p}_m^{i+1}\}_{m=1}^{M-1},\bar{Y}^{i+1},\overline{BQ}^{i+1},\bar{G}^{i+1},\overline{TR}^{i+1},factor^{i+1}\right) = ... \\
              &\qquad \xi_{ss}\left(\bar{r}_p^{i'},\bar{r}^{i'},\bar{w}^{i'},\{\bar{p}_m^{i'}\}_{m=1}^{M-1},\bar{Y}^{i'},\overline{BQ}^{i'},\bar{G}^{i'},\overline{TR}^{i'},factor^{i'}\right) + ... \\
              &\qquad(1-\xi_{ss})\left(\bar{r}_p^{i},\bar{r}^{i},\bar{w}^{i},\{\bar{p}_m^{i}\}_{m=1}^{M-1},\bar{Y}^{i},\overline{BQ}^{i},\bar{G}^{i},\overline{TR}^{i},factor^{i}\right)
+           \end{aligned}
            ```
 
         3. In the default baseline case, adding $\bar{Y}$ and $\bar{G}$ to the previous set gives $M-1+8=M+7$ scalar general-equilibrium variables (when aggregate bequests are scalar). We use a multidimensional root finder to set the corresponding errors to zero. Alternative closures omit or replace some elements of this tuple.
@@ -427,9 +439,11 @@ The stationary non-steady state (transition path) solution algorithm has followi
 Government consumption is recomputed directly by the fiscal debt-and-spending calculation on each iteration, rather than entering the damped update shown below, but $error_G$ remains part of the convergence criterion.
 
   $$
+   \begin{aligned}
    &\left[\boldsymbol{r}_p^{i+1}, \boldsymbol{r}^{i+1}, \boldsymbol{\hat{w}}^{i+1}, \{\boldsymbol{p}_m^{i+1}\}_{m=1}^{M-1}, \boldsymbol{\hat{BQ}}^{i+1},\boldsymbol{\hat{TR}}^{i+1}\right] = \\
    &\qquad \xi_{tpi}\left[\boldsymbol{r}_p^{i'}, \boldsymbol{r}^{i'}, \boldsymbol{\hat{w}}^{i'}, \{\boldsymbol{p}_m^{i'}\}_{m=1}^{M-1}, \boldsymbol{\hat{BQ}}^{i'},\boldsymbol{\hat{TR}}^{i'}\right] ... \\
    &\qquad + (1-\xi_{tpi})\left[\boldsymbol{r}_p^{i}, \boldsymbol{r}^{i}, \boldsymbol{\hat{w}}^{i}, \{\boldsymbol{p}_m^{i}\}_{m=1}^{M-1}, \boldsymbol{\hat{BQ}}^{i},\boldsymbol{\hat{TR}}^{i}\right]
+   \end{aligned}
   $$
 
 24. If the maximum absolute error among the general-equilibrium paths, including $error_G$, is less-than-or-equal-to $toler_{tpi,out}$ in every period, then the non-steady-state equilibrium has been found.

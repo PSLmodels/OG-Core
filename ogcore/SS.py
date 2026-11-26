@@ -31,6 +31,35 @@ ENFORCE_SOLUTION_CHECKS = True
 """
 
 
+def theta_in_solve(nssmat, w, factor, j, p):
+    """
+    Replacement rates needed while the steady state is being solved.
+
+    Only the US-Style Social Security benefit uses ``theta``, so for the
+    other pension systems this skips ``pensions.replacement_rate_vals``
+    (which the household problem would otherwise call on every
+    evaluation) and returns zeros. ``SS_solver`` still computes
+    ``theta`` at the solution for every system, so the saved steady
+    state is unchanged.
+
+    Args:
+        nssmat (Numpy array): labor supply, length S or size S x J
+        w (scalar): real wage rate
+        factor (scalar): scaling factor converting model units to
+            dollars
+        j (int): index of lifetime income group, None if all groups
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        theta (Numpy array): replacement rates, length 1 if j is given,
+            else length J
+
+    """
+    if p.pension_system == "US-Style Social Security":
+        return pensions.replacement_rate_vals(nssmat, w, factor, j, p)
+    return np.zeros(1 if j is not None else p.J)
+
+
 def euler_equation_solver(guesses, *args):
     """
     Finds the euler errors for certain b and n, one ability type at a
@@ -61,7 +90,7 @@ def euler_equation_solver(guesses, *args):
     b_s = np.array([0] + list(b_guess[:-1]))
     b_splus1 = b_guess
 
-    theta = pensions.replacement_rate_vals(n_guess, w, factor, j, p)
+    theta = theta_in_solve(n_guess, w, factor, j, p)
 
     error1 = household.FOC_savings(
         r,
@@ -141,6 +170,7 @@ def euler_equation_solver(guesses, *args):
         p.etr_params[-1],
         p,
     )
+    fdc = household.get_fdc(r, w, n_guess, p.e[-1, :, j], j, p, "SS")
     cons = household.get_cons(
         r,
         w,
@@ -151,7 +181,7 @@ def euler_equation_solver(guesses, *args):
         n_guess,
         bq,
         rm,
-        taxes,
+        taxes + household.fdc_net_flow(fdc),
         p.e[-1, :, j],
         p.tau_c[-1, :],
         p,
@@ -272,8 +302,8 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
 
     Args:
         outer_loop_vars (tuple): tuple of outer loop variables,
-            (bssmat, nssmat, r_p, r, w, p_m, BQ, RM, TR, factor) or
-            (bssmat, nssmat, r_p, r, w, p_m, BQ, RM, Y, TR, factor)
+            (bssmat, nssmat, r_p, r, w, p_m, Y, BQ, TR, Ig_baseline,
+            FA_baseline, factor)
         bssmat (Numpy array): initial guess at savings, size = SxJ
         nssmat (Numpy array): initial guess at labor supply, size = SxJ
         r_p (scalar): return on household investment portfolio
@@ -283,6 +313,10 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         BQ (array_like): aggregate bequest amount(s)
         TR (scalar): lump sum transfer amount
         Y (scalar): real GDP
+        Ig_baseline (scalar): public infrastructure investment in the
+            baseline steady state, used only if baseline_spending=True
+        FA_baseline (scalar): foreign aid in the baseline steady
+            state, used only if baseline_spending=True
         factor (scalar): scaling factor converting model units to dollars
         p (OG-Core Specifications object): model parameters
         client (Dask client object): client
@@ -316,9 +350,21 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
 
     """
     # unpack variables to pass to function
-    bssmat, nssmat, r_p, r, w, p_m, Y, BQ, G, TR, Ig_baseline, factor = (
-        outer_loop_vars
-    )
+    (
+        bssmat,
+        nssmat,
+        r_p,
+        r,
+        w,
+        p_m,
+        Y,
+        BQ,
+        G,
+        TR,
+        Ig_baseline,
+        FA_baseline,
+        factor,
+    ) = outer_loop_vars
 
     p_m = np.array(p_m)  # TODO: why is this a list otherwise?
     p_i, p_g, p_Ig = aggr.get_io_prices(p_m, p, "SS")
@@ -425,7 +471,7 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     b_splus1 = bssmat
     b_s = np.array(list(np.zeros(p.J).reshape(1, p.J)) + list(bssmat[:-1, :]))
 
-    theta = pensions.replacement_rate_vals(nssmat, w, factor, None, p)
+    theta = theta_in_solve(nssmat, w, factor, None, p)
 
     num_params = len(p.etr_params[-1][0])
     etr_params_3D = [
@@ -454,6 +500,17 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         etr_params_3D,
         p,
     )
+    # funded defined contribution accounts at the prices households
+    # solved for (None when the pillar is off)
+    fdc = household.get_fdc(
+        r_p,
+        w,
+        nssmat,
+        np.squeeze(p.e[-1, :, :]).reshape((p.S, p.J)),
+        None,
+        p,
+        "SS",
+    )
     c_s = household.get_cons(
         r_p,
         w,
@@ -464,7 +521,7 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         nssmat,
         bq,
         rm,
-        net_tax,
+        net_tax + household.fdc_net_flow(fdc),
         np.squeeze(p.e[-1, :, :]).reshape((p.S, p.J)),
         p.tau_c[-1, :],
         p,
@@ -474,6 +531,16 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     )
     L = aggr.get_L(nssmat, p, "SS")
     B = aggr.get_B(bssmat, p, "SS", False)
+    F = aggr.get_F(fdc, p, "SS")
+    # the FDC fund holds no reserve in the steady state: the spread
+    # between r_p and r_fdc on the balances it owes goes to the
+    # government budget each period
+    Z_fdc, Psi, Phi = aggr.get_fdc_fund_reserves(
+        r_p, aggr.get_fdc_spread(fdc, p, "SS"), Y, p, "SS"
+    )
+    # net FDC fund revenue: the spread, paid to the government if
+    # positive and covered by it if negative
+    fdc_fund_revenue = Psi - Phi
 
     # Find gov't debt
     r_gov = fiscal.get_r_gov(r, p.debt_ratio_ss, p, "scalar", t=-1)
@@ -498,7 +565,14 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         C_vec[i_ind] = aggr.get_C(c_i[i_ind, :, :], p, "SS").item()
     I_g = fiscal.get_I_g(Y, Ig_baseline, p, "SS")
     I_g_vec = p.io_matrix[p.I + 1, :] * I_g
-    I_d = aggr.get_I(b_splus1, K_d, K_d, p, "SS")
+    # immigrants arrive with the savings and FDC holdings of their age
+    I_d = aggr.get_I(
+        b_splus1 + pensions.fdc_survivor_claims(fdc, p.rho[-1, :, :], p),
+        K_d,
+        K_d,
+        p,
+        "SS",
+    )
     I_d_vec = p.io_matrix[p.I + 2, :] * I_d
     G_vec = p.io_matrix[p.I, :] * G
     C_m_vec = np.dot(p.io_matrix[: p.I, :].T, C_vec)
@@ -520,12 +594,15 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
             p.world_int_rate[-1], w_open, L_vec[m_ind], p, "SS", m_ind
         )
     # Find capital splits
+    # the FDC fund's assets (owed balances and reserve) add to
+    # domestic savings
     K, K_d, K_f = aggr.get_K_splits(
-        B, K_demand_open_vec.sum(), D_d, p.zeta_K[-1]
+        B + F + Z_fdc, K_demand_open_vec.sum(), D_d, p.zeta_K[-1]
     )
     # Find GDP
     Y = (p_m * Y_vec).sum()
     K_g = fiscal.get_K_g(0, I_g, p, "SS")
+    foreign_aid = fiscal.get_foreign_aid(Y, FA_baseline, p, "SS")
     if p.zeta_K[-1] == 1.0:
         new_r = p.world_int_rate[-1]
     else:
@@ -560,12 +637,20 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         new_factor = p.mean_income_data / average_income_model
     else:
         new_factor = factor
-    new_BQ = aggr.get_BQ(new_r_p, bssmat, None, p, "SS", False)
+    # FDC balances of those who die before retirement are bequeathed
+    new_BQ = aggr.get_BQ(
+        new_r_p,
+        bssmat + pensions.fdc_bequeathable(fdc, new_r_p, p),
+        None,
+        p,
+        "SS",
+        False,
+    )
     new_bq = household.get_bq(new_BQ, None, p, "SS")
     new_RM = aggr.get_RM(Y, p, "SS")
     new_rm = household.get_rm(new_RM, None, p, "SS")
     tr = household.get_tr(TR, None, p, "SS")
-    theta = pensions.replacement_rate_vals(nssmat, new_w, new_factor, None, p)
+    theta = theta_in_solve(nssmat, new_w, new_factor, None, p)
 
     # Find updated goods prices
     new_p_m = firm.get_pm(new_w, Y_vec, L_vec, p, "SS")
@@ -600,6 +685,15 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         etr_params_3D,
         p,
     )
+    new_fdc = household.get_fdc(
+        new_r_p,
+        new_w,
+        nssmat,
+        np.squeeze(p.e[-1, :, :]).reshape((p.S, p.J)),
+        None,
+        p,
+        "SS",
+    )
     cssmat = household.get_cons(
         new_r_p,
         new_w,
@@ -610,7 +704,7 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         nssmat,
         new_bq,
         new_rm,
-        taxss,
+        taxss + household.fdc_net_flow(new_fdc),
         np.squeeze(p.e[-1, :, :]).reshape((p.S, p.J)),
         p.tau_c[-1, :],
         p,
@@ -653,11 +747,13 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         TR,
         UBI_outlays,
         I_g,
+        foreign_aid,
         new_p_g,
         new_p_Ig,
         new_borrowing,
         debt_service,
         p,
+        fdc_fund_revenue,
     )
     new_TR = fiscal.get_TR(
         Y,
@@ -667,10 +763,12 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         agg_pension_outlays,
         UBI_outlays,
         I_g,
+        foreign_aid,
         new_p_g,
         new_p_Ig,
         p,
         "SS",
+        fdc_fund_revenue,
     )
     debt_service_f = fiscal.get_debt_service_f(r_p, D_f)
     net_capital_outflows = aggr.get_capital_outflows(
@@ -678,9 +776,21 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     )
     net_capital_outflows_vec = np.zeros(p.M)
     net_capital_outflows_vec[-1] = net_capital_outflows
-    rc_error = (
-        Y_vec - C_m_vec - G_vec - I_d_vec - I_g_vec - net_capital_outflows_vec
+    RM_vec = np.zeros(p.M)
+    RM_vec[-1] = new_RM
+    foreign_aid_vec = np.zeros(p.M)
+    foreign_aid_vec[-1] = foreign_aid
+    rc_error = aggr.resource_constraint(
+        Y_vec,
+        C_m_vec,
+        G_vec,
+        I_d_vec,
+        I_g_vec,
+        net_capital_outflows_vec,
+        RM_vec,
+        foreign_aid_vec,
     )
+    logger.debug(f"Inner loop resource constraint error: {rc_error}")
 
     return (
         euler_errors,
@@ -716,6 +826,7 @@ def SS_solver(
     G,
     TR,
     Ig_baseline,
+    FA_baseline,
     factor,
     p,
     client,
@@ -736,6 +847,10 @@ def SS_solver(
         Y (scalar): real GDP
         BQ (array_like): aggregate bequest amount(s)
         TR (scalar): lump sum transfer amount
+        Ig_baseline (scalar): public infrastructure investment in the
+            baseline steady state, used only if baseline_spending=True
+        FA_baseline (scalar): foreign aid in the baseline steady
+            state, used only if baseline_spending=True
         factor (scalar): scaling factor converting model units to dollars
         p (OG-Core Specifications object): model parameters
         client (Dask client object): client
@@ -779,6 +894,7 @@ def SS_solver(
             G,
             TR,
             Ig_baseline,
+            FA_baseline,
             factor,
         )
 
@@ -886,7 +1002,25 @@ def SS_solver(
     I_g_ss = fiscal.get_I_g(Yss, Ig_baseline, p, "SS")
     K_g_ss = fiscal.get_K_g(0, I_g_ss, p, "SS")
     Lss = aggr.get_L(nssmat, p, "SS")
+    Nss = aggr.get_N(nssmat, p, "SS")
     Bss = aggr.get_B(bssmat_splus1, p, "SS", False)
+    # funded defined contribution accounts (None when the pillar is off)
+    fdc_ss = household.get_fdc(
+        new_r_p,
+        new_w,
+        nssmat,
+        np.squeeze(p.e[-1, :, :]).reshape((p.S, p.J)),
+        None,
+        p,
+        "SS",
+    )
+    Fss = aggr.get_F(fdc_ss, p, "SS")
+    fdc_spread_ss = aggr.get_fdc_spread(fdc_ss, p, "SS")
+    (
+        Zss,
+        fdc_fund_revenue_ss,
+        fdc_fund_transfer_ss,
+    ) = aggr.get_fdc_fund_reserves(new_r_p, fdc_spread_ss, Yss, p, "SS")
     (
         Dss,
         D_d_ss,
@@ -903,11 +1037,12 @@ def SS_solver(
             p.world_int_rate[-1], w_open, L_vec_ss[m], p, "SS", m
         )
     Kss, K_d_ss, K_f_ss = aggr.get_K_splits(
-        Bss, K_demand_open_ss.sum(), D_d_ss, p.zeta_K[-1]
+        Bss + Fss + Zss, K_demand_open_ss.sum(), D_d_ss, p.zeta_K[-1]
     )
     # Yss = firm.get_Y(Kss, K_g_ss, Lss, p, 'SS')
     I_g_ss = fiscal.get_I_g(Yss, Ig_baseline, p, "SS")
     K_g_ss = fiscal.get_K_g(0, I_g_ss, p, "SS")
+    foreign_aid_ss = fiscal.get_foreign_aid(Yss, FA_baseline, p, "SS")
     MPKg_vec = np.zeros(p.M)
     for m in range(p.M):
         MPKg_vec[m] = firm.get_MPx(
@@ -919,8 +1054,12 @@ def SS_solver(
     r_p_ss = new_r_p
     # Note that implicitly in this computation is that immigrants'
     # wealth is all in the form of private capital
-    I_d_ss = aggr.get_I(bssmat_splus1, K_d_ss, K_d_ss, p, "SS")
-    Iss = aggr.get_I(bssmat_splus1, Kss, Kss, p, "SS")
+    # wealth of immigrants includes their FDC holdings
+    imm_wealth_ss = bssmat_splus1 + pensions.fdc_survivor_claims(
+        fdc_ss, p.rho[-1, :, :], p
+    )
+    I_d_ss = aggr.get_I(imm_wealth_ss, K_d_ss, K_d_ss, p, "SS")
+    Iss = aggr.get_I(imm_wealth_ss, Kss, Kss, p, "SS")
     BQss = new_BQ
     factor_ss = factor
     bqssmat = household.get_bq(BQss, None, p, "SS")
@@ -1042,7 +1181,7 @@ def SS_solver(
         r_p_ss,
         wss,
         nssmat,
-        1,
+        None,
         theta,
         0,
         None,
@@ -1066,7 +1205,7 @@ def SS_solver(
         nssmat,
         bqssmat,
         rmssmat,
-        taxss,
+        taxss + household.fdc_net_flow(fdc_ss),
         np.squeeze(p.e[-1, :, :]).reshape((p.S, p.J)),
         p.tau_c[-1, :],
         p,
@@ -1140,11 +1279,13 @@ def SS_solver(
         TR_ss,
         UBI_outlays,
         I_g_ss,
+        foreign_aid_ss,
         p_g_ss,
         p_Ig_ss,
         new_borrowing,
         debt_service,
         p,
+        fdc_fund_revenue_ss - fdc_fund_transfer_ss,
     )
 
     # Compute total investment (not just domestic)
@@ -1169,7 +1310,7 @@ def SS_solver(
     RM_vec_ss = np.zeros(p.M)
     RM_vec_ss[-1] = RM_ss
     foreign_aid_vec_ss = np.zeros(p.M)
-    foreign_aid_vec_ss[-1] = p.alpha_FA[-1] * Yss
+    foreign_aid_vec_ss[-1] = foreign_aid_ss
     RC = aggr.resource_constraint(
         Y_vec_ss,
         C_m_vec_ss,
@@ -1208,6 +1349,12 @@ def SS_solver(
         f"Maximum error in savings FOC = {np.absolute(euler_savings).max()}"
     )
 
+    # FDC accounts by age and group (zeros when the pillar is off)
+    zeros_SJ = np.zeros((p.S, p.J))
+    fdc_contrib_ss = zeros_SJ if fdc_ss is None else fdc_ss.contrib
+    fdc_benefits_ss = zeros_SJ if fdc_ss is None else fdc_ss.benefit
+    fdc_holdings_ss = pensions.fdc_holdings(fdc_ss) + zeros_SJ
+
     # Return dictionary of SS results
     output = {
         "Y": Yss,
@@ -1216,12 +1363,14 @@ def SS_solver(
         "K_f": K_f_ss,
         "K_d": K_d_ss,
         "L": Lss,
+        "N": Nss,
         "C": Css,
         "I": Iss,
         "I_total": Iss_total,
         "I_d": I_d_ss,
         "K_g": K_g_ss,
         "I_g": I_g_ss,
+        "foreign_aid": foreign_aid_ss,
         "BQ": BQss,
         "RM": RM_ss,
         "Y_m": Y_vec_ss,
@@ -1289,6 +1438,17 @@ def SS_solver(
         "wealth_tax": wealth_tax_ss[: p.T, ...],
         "bequest_tax": bq_tax_ss[: p.T, ...],
         "pension_benefits": pension_ss[: p.T, ...],
+        "F": Fss,
+        "fdc_spread": fdc_spread_ss,
+        "fdc_fund_reserves": Zss,
+        "fdc_fund_revenue": fdc_fund_revenue_ss,
+        "fdc_fund_transfer": fdc_fund_transfer_ss,
+        "fdc_contrib": fdc_contrib_ss,
+        "fdc_benefits": fdc_benefits_ss,
+        "fdc_holdings": fdc_holdings_ss,
+        "agg_fdc_contrib": (fdc_contrib_ss * p.omega_SS).sum(),
+        "agg_fdc_benefits": (fdc_benefits_ss * p.omega_SS).sum(),
+        "fdc_R": p.S if fdc_ss is None else fdc_ss.R,
         "etr": etr_ss,
         "mtrx": mtrx_ss,
         "mtry": mtry_ss,
@@ -1311,14 +1471,19 @@ def SS_fsolve(guesses, *args):
         guesses (list): initial guesses outer loop variables (r_p, r,
             w, p_m, BQ, TR (or Y), factor)
         args (tuple): tuple of arguments (bssmat, nssmat, TR_ss,
-            factor_ss, p, client)
+            Ig_baseline, FA_baseline, factor_ss, p, client[,
+            scattered_p])
         bssmat (Numpy array): initial guess at savings, size = SxJ
         nssmat (Numpy array): initial guess at labor supply, size = SxJ
         TR_ss (scalar): lump sum transfer amount
+        Ig_baseline (scalar): public infrastructure investment in the
+            baseline steady state, used only if baseline_spending=True
+        FA_baseline (scalar): foreign aid in the baseline steady
+            state, used only if baseline_spending=True
         factor_ss (scalar): scaling factor converting model units to dollars
         p (OG-Core Specifications object): model parameters
         client (Dask client object): client
-        scattered_p (Dask Future or None): optional eighth element of
+        scattered_p (Dask Future or None): optional ninth element of
             args, a future pointing to the model parameters already
             scattered to the Dask workers
 
@@ -1327,19 +1492,29 @@ def SS_fsolve(guesses, *args):
             implied outer loop variables
 
     """
-    if len(args) == 8:
+    if len(args) == 9:
         (
             bssmat,
             nssmat,
             TR_ss,
             Ig_baseline,
+            FA_baseline,
             factor_ss,
             p,
             client,
             scattered_p,
         ) = args
     else:
-        bssmat, nssmat, TR_ss, Ig_baseline, factor_ss, p, client = args
+        (
+            bssmat,
+            nssmat,
+            TR_ss,
+            Ig_baseline,
+            FA_baseline,
+            factor_ss,
+            p,
+            client,
+        ) = args
         scattered_p = None
 
     # Rename the inputs
@@ -1375,6 +1550,7 @@ def SS_fsolve(guesses, *args):
         G,
         TR,
         Ig_baseline,
+        FA_baseline,
         factor,
     )
 
@@ -1444,15 +1620,20 @@ def SS_fsolve(guesses, *args):
     return errors
 
 
-def SS_initial_guesses(p, b_val=0.0055, n_val=0.4, r_tr_scalars=[1.0, 1.0]):
+def SS_initial_guesses(p, b_val=None, n_val=None, r_tr_scalars=[1.0, 1.0]):
     """
     Finds the initial guesses for b, n and for the steady state outer
     loop variables.
 
     Args:
         p (OG-Core Specifications object): model parameters
-        b_val (float): initial guess value for savings
-        n_val (float): initial guess value for labor supply
+        b_val (float): initial guess value for savings; if None, the value
+            is taken from the model parameters (``initial_guess_b_SS`` when
+            ``use_zeta`` is True, ``initial_guess_b_SS_no_zeta`` otherwise)
+        n_val (float): initial guess value for labor supply; if None, the
+            value is taken from the model parameters (``initial_guess_n_SS``
+            when ``use_zeta`` is True, ``initial_guess_n_SS_no_zeta``
+            otherwise)
         r_tr_scalars (list): scalars to adjust initial guesses for r and TR
 
     Returns:
@@ -1471,14 +1652,16 @@ def SS_initial_guesses(p, b_val=0.0055, n_val=0.4, r_tr_scalars=[1.0, 1.0]):
     # create guesses list
     # Note that BQ is an vector of lenght J if use_zeta=False
     if p.use_zeta:
-        b_guess = np.ones((p.S, p.J)) * b_val
-        n_guess = np.ones((p.S, p.J)) * n_val * p.ltilde
+        b0 = p.initial_guess_b_SS if b_val is None else b_val
+        n0 = p.initial_guess_n_SS if n_val is None else n_val
+        b_guess = np.ones((p.S, p.J)) * b0
+        n_guess = np.ones((p.S, p.J)) * n0 * p.ltilde
         BQguess = 0.12231465279007188
     else:
-        b_guess = (
-            np.ones((p.S, p.J)) * 0.07
-        )  # TODO: remove hardcode here and next line
-        n_guess = np.ones((p.S, p.J)) * 0.35 * p.ltilde
+        b0 = p.initial_guess_b_SS_no_zeta if b_val is None else b_val
+        n0 = p.initial_guess_n_SS_no_zeta if n_val is None else n_val
+        b_guess = np.ones((p.S, p.J)) * b0
+        n_guess = np.ones((p.S, p.J)) * n0 * p.ltilde
         BQguess = aggr.get_BQ(rguess, b_guess, None, p, "SS", False)
         # append factor guess if baseline
     BQ_items = [BQguess] if p.use_zeta else list(BQguess)
@@ -1556,9 +1739,13 @@ def run_SS(p, client=None):
                 if p.baseline_spending:
                     TR_baseline = TRguess
                     Ig_baseline = ss_solutions["I_g"]
+                    FA_baseline = utils.get_baseline_foreign_aid(
+                        ss_solutions, p, "SS"
+                    )
                 else:
                     TR_baseline = None
                     Ig_baseline = None
+                    FA_baseline = None
                 BQ_items = [BQguess] if p.use_zeta else list(BQguess)
                 guesses = (
                     [r_p_guess, rguess, wguess]
@@ -1577,6 +1764,7 @@ def run_SS(p, client=None):
                     n_guess,
                     TR_baseline,
                     Ig_baseline,
+                    FA_baseline,
                     factor_ss,
                     p,
                     client,
@@ -1620,6 +1808,7 @@ def run_SS(p, client=None):
                     None,
                     None,
                     None,
+                    None,
                     p,
                     client,
                 )
@@ -1634,9 +1823,13 @@ def run_SS(p, client=None):
                 if p.baseline_spending:
                     TR_baseline = ss_solutions["TR"]
                     Ig_baseline = ss_solutions["I_g"]
+                    FA_baseline = utils.get_baseline_foreign_aid(
+                        ss_solutions, p, "SS"
+                    )
                 else:
                     TR_baseline = None
                     Ig_baseline = None
+                    FA_baseline = None
                 # Scatter the parameters to the workers once, rather
                 # than once per residual evaluation
                 scattered_p = scatter_params(p, client)
@@ -1645,6 +1838,7 @@ def run_SS(p, client=None):
                     n_guess,
                     TR_baseline,
                     Ig_baseline,
+                    FA_baseline,
                     factor_ss,
                     p,
                     client,
@@ -1683,6 +1877,7 @@ def run_SS(p, client=None):
     # Return SS values of variables
     if p.baseline or not p.baseline_spending:
         Ig_baseline = None
+        FA_baseline = None
     output = SS_solver(
         b_guess,
         n_guess,
@@ -1695,6 +1890,7 @@ def run_SS(p, client=None):
         Gss,
         TR_ss,
         Ig_baseline,
+        FA_baseline,
         factor_ss,
         p,
         client,

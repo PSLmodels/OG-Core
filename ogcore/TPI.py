@@ -18,6 +18,7 @@ from ogcore import tax, utils, household, firm, fiscal, pensions, solvers
 from ogcore import aggregates as aggr
 from ogcore.constants import SHOW_RUNTIME
 import os
+import uuid
 import warnings
 import logging
 from distributed import wait
@@ -51,15 +52,30 @@ Set flag for enforcement of solution check
 ENFORCE_SOLUTION_CHECKS = True
 
 
+# Cache of detected sparsity patterns, keyed by (function name, problem
+# size, lifetime income group) and scoped to a single run_TPI call (see
+# _BANDED_JAC_SCOPE): the pattern depends on the parameterization, e.g. a
+# Defined Benefits pension couples retirement-age conditions to
+# working-age labor, so a pattern detected for an earlier run in this
+# process, or on a long-lived dask worker, must not be reused for a later
+# one. The income group is part of the key because the pattern can differ
+# by group within a run: a group whose pension replacement rate is zero
+# has no such coupling. Problems of the same size and group can still
+# differ (cohorts with different pension rules, or a link that is zero at
+# the point where the pattern was detected), so when a household solve
+# fails with a cached pattern, the pattern is checked again at that
+# problem and any missing links are added (_refresh_jac_sparsity).
 _BANDED_JAC_CACHE = {}
+_BANDED_JAC_SCOPE = None
 
 
-def _detect_jac_sparsity(fun, x0, args, thr_rel=1e-9):
+def _detect_jac_sparsity(fun, x0, args, scope=None, thr_rel=1e-9, group=None):
     """Auto-detect the Jacobian sparsity of `fun` near x0 and return a
     (csr_pattern, groups) coloring for sparse finite differences, or None if
     the Jacobian is too dense to benefit (caller then uses plain dense FD).
 
-    One-time per problem dimension (cached). The pattern is unioned over two
+    One-time per problem dimension within a run (cached; the cache is
+    emptied when ``scope`` changes). The pattern is unioned over two
     nearby points so a coupling that happens to vanish at one point is not
     missed. Portable across countries/calibrations/pensions: it reads the
     *actual* structure each run rather than assuming a stencil, so a
@@ -70,41 +86,184 @@ def _detect_jac_sparsity(fun, x0, args, thr_rel=1e-9):
         fun (function): the residual function whose Jacobian is probed
         x0 (array_like): point at which to probe the sparsity
         args (tuple): extra arguments passed to ``fun``
-        thr_rel (float): relative threshold below which an entry is treated
-            as a structural zero
+        scope (hashable or None): identifier of the run the pattern
+            belongs to (``p._jac_cache_scope``, set by ``run_TPI``);
+            cached patterns from a different scope are discarded
+        thr_rel (float): threshold, relative to the largest entry in its
+            row, below which an entry is treated as a structural zero
+        group (hashable or None): lifetime income group of the household
+            problem; patterns are cached separately for each group
 
     Returns:
         result (tuple or None): ``(csr_pattern, groups)`` coloring for sparse
             finite differences, or None if the Jacobian is not sparse enough
             to benefit
     """
+    global _BANDED_JAC_SCOPE
+    if scope != _BANDED_JAC_SCOPE:
+        _BANDED_JAC_CACHE.clear()
+        _BANDED_JAC_SCOPE = scope
     n = len(x0)
-    key = (getattr(fun, "__name__", repr(fun)), n)
+    key = (getattr(fun, "__name__", repr(fun)), n, group)
     cached = _BANDED_JAC_CACHE.get(key, "miss")
     if cached != "miss":
         return cached
-    result = None
     try:
         x = np.asarray(x0, dtype=float)
-        mask = np.zeros((n, n), dtype=bool)
-        for xp in (x, x * 1.05 + 0.01):
-            Jd = approx_derivative(fun, xp, args=args, method="2-point")
-            sc = max(float(np.max(np.abs(Jd))), 1e-300)
-            mask |= np.abs(Jd) > thr_rel * sc
-        P = csr_matrix(mask.astype(int))
-        groups = group_columns(P)
-        if int(groups.max()) + 1 < n // 2:
-            result = (P, groups)
-        # else: pattern not sparse enough to benefit (expected at small
-        # firstdoughnutring dims); silently return None so the caller uses
-        # dense FD without surfacing a noisy notice.
+        mask = _jac_mask(fun, (x, x * 1.05 + 0.01), args, thr_rel)
+        result = _pattern_from_mask(mask)
     except Exception:
         result = None
     _BANDED_JAC_CACHE[key] = result
     return result
 
 
-def _banded_jac_for(fun, x0, args, enabled):
+def _jac_mask(fun, points, args, thr_rel=1e-9):
+    """Nonzero entries of the finite-difference Jacobian of `fun`, unioned
+    over ``points``.
+
+    Each entry is compared with the largest entry in its own row. The
+    conditions of one household differ in scale by orders of magnitude
+    (more for high-productivity groups), so a threshold relative to the
+    largest entry of the whole matrix drops real couplings of the
+    smaller-scale conditions.
+
+    Args:
+        fun (function): the residual function whose Jacobian is probed
+        points (iterable): points at which to probe the Jacobian
+        args (tuple): extra arguments passed to ``fun``
+        thr_rel (float): threshold, relative to the largest entry in its
+            row, below which an entry is treated as a structural zero
+
+    Returns:
+        mask (Numpy array): boolean n x n array of nonzero entries
+    """
+    mask = None
+    for xp in points:
+        Jd = approx_derivative(fun, xp, args=args, method="2-point")
+        sc = np.maximum(np.max(np.abs(Jd), axis=1, keepdims=True), 1e-300)
+        found = np.abs(Jd) > thr_rel * sc
+        mask = found if mask is None else mask | found
+    return mask
+
+
+def _pattern_from_mask(mask):
+    """Coloring for sparse finite differences from a boolean pattern, or
+    None if it is too dense to benefit (expected at small
+    firstdoughnutring dims; the caller then uses dense finite
+    differences)."""
+    P = csr_matrix(mask.astype(int))
+    groups = group_columns(P)
+    if int(groups.max()) + 1 < mask.shape[0] // 2:
+        return (P, groups)
+    return None
+
+
+def _refresh_jac_sparsity(fun, x, args, p, group=None, thr_rel=1e-9):
+    """Check a cached sparsity pattern again at ``x`` and add any links it
+    is missing.
+
+    Called when a household solve with the cached pattern has failed. The
+    pattern was detected at another household's problem, which can be
+    coupled differently (for example a cohort with different pension
+    rules), or at a point where a link happened to be zero.
+
+    Args:
+        fun (function): the residual function whose Jacobian is probed
+        x (array_like): point at which to probe the Jacobian
+        args (tuple): extra arguments passed to ``fun``
+        p (OG-Core Specifications object): model parameters
+        group (hashable or None): lifetime income group of the household
+            problem
+        thr_rel (float): threshold, relative to the largest entry in its
+            row, below which an entry is treated as a structural zero
+
+    Returns:
+        (tuple): (changed, jac): whether links were added, and the
+            ``jac`` callable for ``opt.root`` with the updated pattern (None
+            for dense finite differences)
+    """
+    if getattr(p, "_jac_cache_scope", None) != _BANDED_JAC_SCOPE:
+        # the cache belongs to another run
+        return False, None
+    key = (getattr(fun, "__name__", repr(fun)), len(x), group)
+    cached = _BANDED_JAC_CACHE.get(key)
+    if cached is None:
+        # no pattern cached, or the cached one already means dense
+        # finite differences
+        return False, None
+    try:
+        old = cached[0].toarray().astype(bool)
+        new = _jac_mask(fun, (np.asarray(x, dtype=float),), args, thr_rel)
+    except Exception:
+        return False, None
+    if not np.any(new & ~old):
+        return False, None
+    result = _pattern_from_mask(old | new)
+    _BANDED_JAC_CACHE[key] = result
+    return True, _jac_from_pattern(fun, result)
+
+
+def _jac_from_pattern(fun, pattern):
+    """``jac`` callable for ``opt.root`` building the Jacobian by sparse
+    finite differences with ``pattern``, or None for dense finite
+    differences."""
+    if pattern is None:
+        return None
+    P, groups = pattern
+
+    def _jac(_x, *_a):
+        return approx_derivative(
+            fun, _x, args=_a, method="2-point", sparsity=(P, groups)
+        ).toarray()
+
+    return _jac
+
+
+def _root_converged(solutions, p):
+    """Whether a household root-find reached a root within tolerance."""
+    return solutions.success and np.abs(solutions.fun).max() <= p.mindist_TPI
+
+
+def _retry_with_refreshed_pattern(solutions, fun, x0, args, p, group, jac):
+    """Re-solve a household problem whose solve with a cached sparsity
+    pattern failed, if checking the pattern at that problem finds links it
+    was missing. Returns the better of the two results.
+
+    Args:
+        solutions (OptimizeResult): result of the first root-finding call
+        fun (function): the residual function
+        x0 (array_like): the initial guess used in the first call
+        args (tuple): extra arguments passed to ``fun``
+        p (OG-Core Specifications object): model parameters
+        group (hashable or None): lifetime income group of the household
+            problem
+        jac (function or None): the ``jac`` used in the first call; None
+            if it used dense finite differences, in which case there is
+            no pattern to check
+
+    Returns:
+        solutions (OptimizeResult): the better of the two results
+    """
+    if jac is None or _root_converged(solutions, p):
+        return solutions
+    changed, new_jac = _refresh_jac_sparsity(fun, solutions.x, args, p, group)
+    if not changed:
+        return solutions
+    retry = opt.root(
+        fun,
+        x0,
+        args=args,
+        method=p.FOC_root_method,
+        tol=MINIMIZER_TOL,
+        jac=new_jac,
+    )
+    if np.abs(retry.fun).max() < np.abs(solutions.fun).max():
+        return retry
+    return solutions
+
+
+def _banded_jac_for(fun, x0, args, p, group=None):
     """Return a sparse finite-difference `jac` callable for ``opt.root`` when
     ``enabled`` (``p.use_sparse_FOC_jac``) and the Jacobian is sparse enough to
     benefit; otherwise None, so the caller uses the default dense solver. Used
@@ -114,26 +273,26 @@ def _banded_jac_for(fun, x0, args, enabled):
         fun (function): the residual function passed to ``opt.root``
         x0 (array_like): initial guess for the root-find
         args (tuple): extra arguments passed to ``fun``
-        enabled (bool): value of ``p.use_sparse_FOC_jac``
+        p (OG-Core Specifications object): model parameters; the sparse
+            Jacobian is used when ``p.use_sparse_FOC_jac`` is True
+        group (hashable or None): lifetime income group of the household
+            problem, so that each group gets its own sparsity pattern
 
     Returns:
         _jac (function or None): a callable returning the dense Jacobian built
             by sparse finite differences, or None to use dense finite
             differences
     """
-    if not enabled or not _HAVE_SPARSE_FD:
+    if not p.use_sparse_FOC_jac or not _HAVE_SPARSE_FD:
         return None
-    bj = _detect_jac_sparsity(fun, x0, args)
-    if bj is None:
-        return None
-    P, groups = bj
-
-    def _jac(_x, *_a):
-        return approx_derivative(
-            fun, _x, args=_a, method="2-point", sparsity=(P, groups)
-        ).toarray()
-
-    return _jac
+    bj = _detect_jac_sparsity(
+        fun,
+        x0,
+        args,
+        scope=getattr(p, "_jac_cache_scope", None),
+        group=group,
+    )
+    return _jac_from_pattern(fun, bj)
 
 
 def get_initial_SS_values(p):
@@ -148,22 +307,70 @@ def get_initial_SS_values(p):
         (tuple): initial period and steady state values:
 
             * initial_values (tuple): initial period variable values,
-                (b_sinit, b_splus1init, factor, initial_b, initial_n)
+                (B0, b_sinit, b_splus1init, factor, initial_n), where
+                B0 is aggregate household wealth and b_sinit and
+                b_splus1init the S x J wealth held and savings chosen in
+                the initial period
             * ss_vars (dictionary): dictionary with steady state
                 solution results
             * theta (Numpy array): steady-state retirement replacement
                 rates, length J
             * baseline_values (tuple): (Ybaseline, TRbaseline, Gbaseline,
-                D0_baseline), GDP, lump sum transfer, and government spending
-                amounts from the baseline model run
+                Ig_baseline, FAbaseline, D0_baseline, Kg0_baseline), GDP,
+                lump sum transfer, government spending, infrastructure
+                investment, and foreign aid paths and initial government
+                debt and public capital from the baseline model run
 
     """
     baseline_ss = os.path.join(p.baseline_dir, "SS", "SS_vars.pkl")
     ss_baseline_vars = utils.safe_read_pickle(baseline_ss)
     factor = ss_baseline_vars["factor"]
+    # Initial distribution of savings, b_sp1 chosen at age s and held at
+    # s+1, scaled so that aggregate household wealth evaluated with the
+    # period-0 population equals the steady-state aggregate. Its shape is
+    # the steady-state distribution unless initial_hhwealth_dist (an S x J
+    # matrix of shares of aggregate wealth) is given. When
+    # initial_wealth_ratio is given, the level is revised inside run_TPI
+    # so that initial wealth is that ratio times initial GDP.
     B0 = aggr.get_B(ss_baseline_vars["b_sp1"], p, "SS", True)
-    initial_b = ss_baseline_vars["b_sp1"] * (ss_baseline_vars["B"] / B0)
+    if p.initial_hhwealth_dist is None:
+        initial_b_sp1 = ss_baseline_vars["b_sp1"] * (
+            ss_baseline_vars["B"] / B0
+        )
+    else:
+        initial_b_sp1_prelim = (
+            p.initial_hhwealth_dist * ss_baseline_vars["B"]
+        ) / p.omega[0, :, :]
+        initial_b_sp1 = initial_b_sp1_prelim * (
+            ss_baseline_vars["B"]
+            / aggr.get_B(initial_b_sp1_prelim, p, "SS", True)
+        )
+    initial_b = np.zeros((p.S, p.J))
+    initial_b[1:, :] = initial_b_sp1[:-1, :]
     initial_n = ss_baseline_vars["n"]
+    # Funded defined contribution (FDC) holdings of the households alive
+    # at t=0 come from the baseline steady state (zero if the baseline
+    # had no FDC pillar), scaled for the period-0 population like
+    # private savings. They are stored on p, as n_preTP is below, for
+    # the household problem and the aggregates.
+    pop_scale = ss_baseline_vars["B"] / B0
+    H0, claims0, bq0 = pensions.fdc_initial_holdings(ss_baseline_vars, p)
+    p.fdc_claims_preTP = claims0 * pop_scale
+    p.fdc_bequeathable_preTP = bq0 * pop_scale
+    omega_ext = np.append(p.omega_S_preTP[1:, :], np.zeros((1, p.J)), axis=0)
+    imm_ext = np.append(p.imm_rates_preTP[1:, :], np.zeros((1, p.J)), axis=0)
+    fdc_terms0 = (
+        H0 * pop_scale * np.exp(-p.g_y) * p.omega_S_preTP
+        + p.fdc_claims_preTP * omega_ext * imm_ext
+    ) / (1.0 + p.g_n_preTP)
+    p.fdc_F0 = fdc_terms0.sum()
+    # spread the fund earns in period 0 on the balances it owes: those
+    # carried out of age s - 1 earn the period-0 return of age s
+    wedge0 = np.append(pensions.fdc_wedge_path(p)[0, 1:], 0.0)
+    p.fdc_spread0 = float((wedge0[:, None] * fdc_terms0).sum())
+    # the FDC fund reserve at t=0 is the baseline steady-state reserve,
+    # which is zero (the steady state holds no reserve)
+    p.fdc_Z0 = float(ss_baseline_vars.get("fdc_fund_reserves", 0.0))
     # The DB/NDC/PS pension formulas need the labor supplied before the
     # time path begins by cohorts alive at t=0. Use the model's initial
     # labor condition (the same baseline object that initializes wealth);
@@ -176,6 +383,7 @@ def get_initial_SS_values(p):
     TRbaseline = None
     Gbaseline = None
     Ig_baseline = None
+    FAbaseline = None
     if not p.baseline:
         baseline_tpi = os.path.join(p.baseline_dir, "TPI", "TPI_vars.pkl")
         tpi_baseline_vars = utils.safe_read_pickle(baseline_tpi)
@@ -186,6 +394,9 @@ def get_initial_SS_values(p):
         TRbaseline = tpi_baseline_vars["TR"]
         Gbaseline = tpi_baseline_vars["G"]
         Ig_baseline = tpi_baseline_vars["I_g"]
+        FAbaseline = utils.get_baseline_foreign_aid(
+            tpi_baseline_vars, p, "TPI"
+        )
 
     if p.baseline:
         ss_vars = ss_baseline_vars
@@ -202,30 +413,48 @@ def get_initial_SS_values(p):
     # Get an initial distribution of wealth with the initial population
     # distribution. When small_open=True, the value of K0 is used as a
     # placeholder for first-period wealth
-    B0 = aggr.get_B(initial_b, p, "SS", True)
+    B0 = aggr.get_B(initial_b_sp1, p, "SS", True)
 
-    b_sinit = np.array(
-        list(np.zeros(p.J).reshape(1, p.J)) + list(initial_b[:-1])
-    )
-    b_splus1init = initial_b
+    b_sinit = initial_b.copy()
+    b_splus1init = initial_b_sp1.copy()
 
     # Intial gov't debt and capital stock must match that in the baseline
     if not p.baseline:
         baseline_tpi = os.path.join(p.baseline_dir, "TPI", "TPI_vars.pkl")
         tpi_baseline_vars = utils.safe_read_pickle(baseline_tpi)
+        if (
+            p.initial_wealth_ratio is not None
+            or p.initial_hhwealth_dist is not None
+        ):
+            # The baseline's initial wealth was set by the initial wealth
+            # parameters (and, for the ratio, solved for along with the
+            # baseline path), so the reform must start from the same
+            # period-0 wealth rather than from the steady-state values.
+            # b_sp1_preTP is the savings chosen before the time path
+            # began (held at t=0); an older baseline pickle without it is
+            # rebuilt from the wealth held at t=0, keeping the current
+            # last row (savings of the oldest cohort, which only enter
+            # period-0 bequests)
+            B0 = tpi_baseline_vars["B"][0]
+            b_sinit = tpi_baseline_vars["b_s"][0, :, :]
+            if "b_sp1_preTP" in tpi_baseline_vars:
+                b_splus1init = tpi_baseline_vars["b_sp1_preTP"]
+            else:
+                b_splus1init = b_splus1init.copy()
+                b_splus1init[:-1, :] = b_sinit[1:, :]
         D0_baseline = tpi_baseline_vars["D"][0]
         Kg0_baseline = tpi_baseline_vars["K_g"][0]
     else:
-        RM0_baseline = None
         D0_baseline = None
         Kg0_baseline = None
 
-    initial_values = (B0, b_sinit, b_splus1init, factor, initial_b, initial_n)
+    initial_values = (B0, b_sinit, b_splus1init, factor, initial_n)
     baseline_values = (
         Ybaseline,
         TRbaseline,
         Gbaseline,
         Ig_baseline,
+        FAbaseline,
         D0_baseline,
         Kg0_baseline,
     )
@@ -248,6 +477,7 @@ def firstdoughnutring(
     j,
     initial_b,
     p,
+    ndc_rates=None,
 ):
     """
     Solves the first entries of the upper triangle of the twist doughnut. This
@@ -270,6 +500,9 @@ def firstdoughnutring(
         j (int): index of ability type
         initial_b (Numpy array): SxJ matrix, savings of agents alive at T=0
         p (OG-Core Specifications object): model parameters
+        ndc_rates (NDCRates): calendar paths of the NDC credited and
+            discount rates (``pensions.ndc_rates_path``); None for the
+            steady-state rates
 
     Returns:
         euler errors (Numpy array): errors from first order conditions,
@@ -302,6 +535,7 @@ def firstdoughnutring(
         j,
         p,
         "TPI_scalar",
+        ndc_rates,
     )
 
     error2 = household.FOC_labor(
@@ -325,6 +559,7 @@ def firstdoughnutring(
         j,
         p,
         "TPI_scalar",
+        ndc_rates,
     )
 
     if n <= 0 or n >= 1:
@@ -355,6 +590,7 @@ def twist_doughnut(
     mtry_params,
     initial_b,
     p,
+    ndc_rates=None,
 ):
     """
     Solves the upper triangle of time path iterations. These are the agents who
@@ -370,7 +606,8 @@ def twist_doughnut(
         bq (Numpy array): bequest amounts by age, length s
         rm (Numpy array): remittance amounts by age, length s
         tr (Numpy array): government transfer amount
-        theta (Numpy array): retirement replacement rates, length J
+        theta (scalar): retirement replacement rate for ability type j,
+            before any replacement_rate_adjust scaling
         factor (scalar): scaling factor converting model units to dollars
         ubi (Numpy array): length remaining periods of life UBI payout
             to household
@@ -386,6 +623,9 @@ def twist_doughnut(
         initial_b (Numpy array): savings of agents alive at T=0,
             size = SxJ
         p (OG-Core Specifications object): model parameters
+        ndc_rates (NDCRates): calendar paths of the NDC credited and
+            discount rates (``pensions.ndc_rates_path``); None for the
+            steady-state rates
 
     Returns:
         euler errors (Numpy array): errors from first order conditions,
@@ -409,6 +649,31 @@ def twist_doughnut(
     n_s = n_guess
     chi_n_s = np.diag(p.chi_n[t : t + p.S, :], max(p.S - length, 0))
     rho_s = np.diag(p.rho[t : t + p.S, :, j], max(p.S - length, 0))
+    # Both first order conditions need the household's net taxes, which
+    # include the pension; compute them once per evaluation and pass them
+    # to both, rather than letting each condition recompute them
+    e_s = np.diag(
+        household._get_e_long(p)[t : t + p.S, :, j], max(p.S - length, 0)
+    )
+    net_tax = tax.net_taxes(
+        r_s,
+        w_s,
+        b_s,
+        n_s,
+        bq,
+        factor,
+        tr,
+        ubi,
+        theta,
+        t,
+        j,
+        False,
+        "TPI",
+        e_s,
+        etr_params,
+        p,
+        ndc_rates,
+    )
 
     error1 = household.FOC_savings(
         r_s,
@@ -431,6 +696,8 @@ def twist_doughnut(
         j,
         p,
         "TPI",
+        ndc_rates,
+        net_tax=net_tax,
     )
 
     error2 = household.FOC_labor(
@@ -454,6 +721,8 @@ def twist_doughnut(
         j,
         p,
         "TPI",
+        ndc_rates,
+        net_tax=net_tax,
     )
 
     # Check and punish constraint violations
@@ -482,6 +751,42 @@ def _params_to_array(nested, tax_func_type):
     return np.array(nested)
 
 
+def _retry_root_if_failed(solutions, fun, x0, args, p):
+    """
+    Re-solve a household problem with Levenberg-Marquardt when the
+    configured root finder stops short of a root.
+
+    ``hybr`` can return "not making good progress" after a few evaluations
+    when the starting point is far from the solution, which happens for the
+    short partial-lifetime problems of households alive at t=0. In that
+    case ``solutions.x`` is just the initial guess. ``lm`` is more robust
+    from such starting points, so it is tried next and the result with the
+    smaller maximum residual is kept.
+
+    Args:
+        solutions (OptimizeResult): result of the first root-finding call
+        fun (function): the residual function
+        x0 (array_like): the initial guess used in the first call
+        args (tuple): extra arguments passed to ``fun``
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        solutions (OptimizeResult): the better of the two results
+    """
+    max_resid = np.abs(solutions.fun).max()
+    if _root_converged(solutions, p):
+        return solutions
+    retry = opt.root(fun, x0, args=args, method="lm", tol=MINIMIZER_TOL)
+    if np.abs(retry.fun).max() < max_resid:
+        logger.debug(
+            "Household root finder did not converge (max residual "
+            f"{max_resid:.2e}); the Levenberg-Marquardt retry reached "
+            f"{np.abs(retry.fun).max():.2e}"
+        )
+        return retry
+    return solutions
+
+
 def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
     """
     Given path of economic aggregates and factor prices, solves
@@ -494,7 +799,9 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
             guesses_n)
         outer_loop_vars (tuple): values for factor prices and economic
             aggregates used in household problem
-            (r_p, r, w, p_m, BQ, RM, TR, theta)
+            (r_p, r, w, p_m, BQ, RM, TR, theta), optionally followed by
+            ndc_rates (NDCRates), the calendar paths of the NDC credited
+            and discount rates
         r_p (Numpy array): real interest rate on household portfolio
         r (Numpy array): real interest rate on private capital
         w (Numpy array): real wage rate
@@ -503,8 +810,7 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
         TR (Numpy array): lump sum transfer amount
         theta (Numpy array): retirement replacement rates, length J
         initial_values (tuple): initial period variable values,
-            (b_sinit, b_splus1init, factor, initial_b, initial_n,
-            D0_baseline)
+            (b_sinit, b_splus1init, factor, initial_n, D0_baseline)
         ubi (array_like): T+S x S x J array time series of UBI transfers in
             model units for each type-j age-s household in every period t
         j (int): index of ability type
@@ -514,14 +820,20 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
     Returns:
         (tuple): household solution results:
 
-            * euler_errors (Numpy array): errors from FOCs, size = Tx2S
-            * b_mat (Numpy array): savings amounts, size = TxS
-            * n_mat (Numpy array): labor supply amounts, size = TxS
+            * euler_errors (Numpy array): errors from FOCs, size =
+              (T+S)x2S. Row t holds the period-t residuals by age: the
+              savings FOCs in the first S columns and the labor FOCs in
+              the last S, so that entry [t, s] (or [t, S+s]) lines up
+              with b_mat[t, s] and n_mat[t, s]. This includes the
+              partial-lifetime problems of the households alive at t=0.
+            * b_mat (Numpy array): savings amounts, size = (T+S)xS
+            * n_mat (Numpy array): labor supply amounts, size = (T+S)xS
 
     """
-    K0, b_sinit, b_splus1init, factor, initial_b, initial_n = initial_values
+    K0, b_sinit, b_splus1init, factor, initial_n = initial_values
     guesses_b, guesses_n = guesses
-    r_p, r, w, p_m, BQ, RM, TR, theta = outer_loop_vars
+    r_p, r, w, p_m, BQ, RM, TR, theta = outer_loop_vars[:8]
+    ndc_rates = outer_loop_vars[8] if len(outer_loop_vars) > 8 else None
 
     # compute composite good price
     p_i, _, _ = aggr.get_io_prices(p_m, p, "TPI")
@@ -536,36 +848,50 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
     # initialize arrays
     b_mat = np.zeros((p.T + p.S, p.S))
     n_mat = np.zeros((p.T + p.S, p.S))
-    euler_errors = np.zeros((p.T, 2 * p.S))
+    # Euler errors are stored in the same (period, age) layout as b_mat
+    # and n_mat, with the savings FOC residuals in the first S columns
+    # and the labor FOC residuals in the last S columns
+    euler_errors = np.zeros((p.T + p.S, 2 * p.S))
 
+    _fdr_x0 = [guesses_b[0, -1], guesses_n[0, -1]]
+    _fdr_args = (
+        r_p[0],
+        w[0],
+        p_tilde[0],
+        p_i[0, :],
+        bq[0, -1, j],
+        rm[0, -1, j],
+        tr[0, -1, j],
+        theta,
+        factor,
+        ubi[0, -1, j],
+        j,
+        b_splus1init,
+        p,
+        ndc_rates,
+    )
     solutions = opt.root(
         firstdoughnutring,
-        [guesses_b[0, -1], guesses_n[0, -1]],
-        args=(
-            r_p[0],
-            w[0],
-            p_tilde[0],
-            p_i[0, :],
-            bq[0, -1, j],
-            rm[0, -1, j],
-            tr[0, -1, j],
-            theta * p.replacement_rate_adjust[0, j],
-            factor,
-            ubi[0, -1, j],
-            j,
-            initial_b,
-            p,
-        ),
+        _fdr_x0,
+        args=_fdr_args,
         method=p.FOC_root_method,
         tol=MINIMIZER_TOL,
     )
+    solutions = _retry_root_if_failed(
+        solutions, firstdoughnutring, _fdr_x0, _fdr_args, p
+    )
     b_mat[0, -1], n_mat[0, -1] = solutions.x[0], solutions.x[1]
+    euler_errors[0, p.S - 1] = solutions.fun[0]
+    euler_errors[0, 2 * p.S - 1] = solutions.fun[1]
 
     for s in range(p.S - 2):  # Upper triangle
         ind2 = np.arange(s + 2)
         b_guesses_to_use = np.diag(guesses_b[: p.S, :], p.S - (s + 2))
         n_guesses_to_use = np.diag(guesses_n[: p.S, :], p.S - (s + 2))
-        theta_to_use = theta[j] * p.replacement_rate_adjust[: p.S, j]
+        # Pass the unadjusted replacement rate. pensions.SS_amount applies
+        # the replacement rate adjustment for each year of payment, so
+        # scaling theta here would apply the factor twice.
+        theta_to_use = theta[j]
         bq_to_use = np.diag(bq[: p.S, :, j], p.S - (s + 2))
         rm_to_use = np.diag(rm[: p.S, :, j], p.S - (s + 2))
         tr_to_use = np.diag(tr[: p.S, :, j], p.S - (s + 2))
@@ -610,12 +936,11 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
             etr_params_to_use,
             mtrx_params_to_use,
             mtry_params_to_use,
-            initial_b,
+            b_splus1init,
             p,
+            ndc_rates,
         )
-        _tri_jac = _banded_jac_for(
-            twist_doughnut, _tri_x0, _tri_args, p.use_sparse_FOC_jac
-        )
+        _tri_jac = _banded_jac_for(twist_doughnut, _tri_x0, _tri_args, p, j)
         try:
             solutions = opt.root(
                 twist_doughnut,
@@ -633,16 +958,25 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
                 method=p.FOC_root_method,
                 tol=MINIMIZER_TOL,
             )
+            _tri_jac = None
+        solutions = _retry_with_refreshed_pattern(
+            solutions, twist_doughnut, _tri_x0, _tri_args, p, j, _tri_jac
+        )
+        solutions = _retry_root_if_failed(
+            solutions, twist_doughnut, _tri_x0, _tri_args, p
+        )
 
-        b_vec = solutions.x[: int(len(solutions.x) / 2)]
+        b_vec = solutions.x[: s + 2]
         b_mat[ind2, p.S - (s + 2) + ind2] = b_vec
-        n_vec = solutions.x[int(len(solutions.x) / 2) :]
+        n_vec = solutions.x[s + 2 :]
         n_mat[ind2, p.S - (s + 2) + ind2] = n_vec
+        euler_errors[ind2, p.S - (s + 2) + ind2] = solutions.fun[: s + 2]
+        euler_errors[ind2, 2 * p.S - (s + 2) + ind2] = solutions.fun[s + 2 :]
 
     for t in range(0, p.T):
         b_guesses_to_use = 0.75 * np.diag(guesses_b[t : t + p.S, :])
         n_guesses_to_use = np.diag(guesses_n[t : t + p.S, :])
-        theta_to_use = theta[j] * p.replacement_rate_adjust[t : t + p.S, j]
+        theta_to_use = theta[j]
         bq_to_use = np.diag(bq[t : t + p.S, :, j])
         rm_to_use = np.diag(rm[t : t + p.S, :, j])
         tr_to_use = np.diag(tr[t : t + p.S, :, j])
@@ -689,8 +1023,9 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
             etr_params_to_use,
             mtrx_params_to_use,
             mtry_params_to_use,
-            initial_b,
+            b_splus1init,
             p,
+            ndc_rates,
         )
         _td_x0 = list(b_guesses_to_use) + list(n_guesses_to_use)
         # When p.use_sparse_FOC_jac is set, supply a banded finite-difference
@@ -698,9 +1033,7 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
         # and opt.root uses its default dense finite differences. The except
         # clause is a safety net: any solver failure retries with the dense
         # Jacobian, so the result is unchanged.
-        _bj_jac = _banded_jac_for(
-            twist_doughnut, _td_x0, _td_args, p.use_sparse_FOC_jac
-        )
+        _bj_jac = _banded_jac_for(twist_doughnut, _td_x0, _td_args, p, j)
         try:
             solutions = opt.root(
                 twist_doughnut,
@@ -718,14 +1051,56 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
                 method=p.FOC_root_method,
                 tol=MINIMIZER_TOL,
             )
-        euler_errors[t, :] = solutions.fun
-
+            _bj_jac = None
+        solutions = _retry_with_refreshed_pattern(
+            solutions, twist_doughnut, _td_x0, _td_args, p, j, _bj_jac
+        )
+        solutions = _retry_root_if_failed(
+            solutions, twist_doughnut, _td_x0, _td_args, p
+        )
         b_vec = solutions.x[: p.S]
         b_mat[t + ind, ind] = b_vec
         n_vec = solutions.x[p.S :]
         n_mat[t + ind, ind] = n_vec
+        euler_errors[t + ind, ind] = solutions.fun[: p.S]
+        euler_errors[t + ind, p.S + ind] = solutions.fun[p.S :]
 
     return euler_errors, b_mat, n_mat
+
+
+def _euler_error_message(eul_savings, eul_laborleisure):
+    """
+    Build the message for a household first order condition failure along
+    the transition path.
+
+    Reports the largest absolute savings and labor FOC residuals and the
+    (period, age, income group) at which each occurs. Residuals at ages
+    greater than the period index belong to households already alive when
+    the time path begins, whose partial-lifetime problems are the ones
+    most sensitive to the initial guesses.
+
+    Args:
+        eul_savings (Numpy array): savings FOC residuals, (T+S) x S x J
+        eul_laborleisure (Numpy array): labor FOC residuals, (T+S) x S x J
+
+    Returns:
+        msg (str): the diagnostic error message
+    """
+    msg = "Transition path equilibrium not found (eulers)."
+    for name, err in (
+        ("savings", eul_savings),
+        ("labor", eul_laborleisure),
+    ):
+        abs_err = np.absolute(err)
+        t, s, j = np.unravel_index(np.nanargmax(abs_err), abs_err.shape)
+        msg += (
+            f" Max {name} FOC error = {abs_err[t, s, j]:.2e} at period "
+            f"t={t}, age s={s}, income group j={j}"
+        )
+        if s > t:
+            msg += " (household alive at t=0)"
+        msg += "."
+    return msg
 
 
 def _rc_error_message(RC_error, RC_TPI):
@@ -773,14 +1148,19 @@ def run_TPI(p, client=None):
     """
     if p.use_sparse_FOC_jac and not _HAVE_SPARSE_FD:
         print("[TPI] sparse FOC jacobian unavailable; using dense")
+    # Scope the Jacobian sparsity cache to this solve (see
+    # _detect_jac_sparsity); set before p is scattered so that every copy
+    # of p on the dask workers carries the same identifier
+    p._jac_cache_scope = uuid.uuid4().hex
     # unpack tuples of parameters
     initial_values, ss_vars, theta, baseline_values = get_initial_SS_values(p)
-    B0, b_sinit, b_splus1init, factor, initial_b, initial_n = initial_values
+    B0, b_sinit, b_splus1init, factor, initial_n = initial_values
     (
         Ybaseline,
         TRbaseline,
         Gbaseline,
         Ig_baseline,
+        FAbaseline,
         D0_baseline,
         Kg0_baseline,
     ) = baseline_values
@@ -795,32 +1175,65 @@ def run_TPI(p, client=None):
 
     # Initialize guesses at time paths
     # Make array of initial guesses for labor supply and savings
-    guesses_b = utils.get_initial_path(initial_b, ss_vars["b_sp1"], p, "ratio")
-    guesses_n = utils.get_initial_path(initial_n, ss_vars["n"], p, "ratio")
+    guesses_b = utils.get_initial_path(
+        b_splus1init, ss_vars["b_sp1"], p, "quadratic"
+    )
+    guesses_n = utils.get_initial_path(initial_n, ss_vars["n"], p, "quadratic")
     b_mat = guesses_b
     n_mat = guesses_n
     ind = np.arange(p.S)
 
     # Get path for aggregate savings and labor supply
     L_init = np.ones((p.T + p.S,)) * ss_vars["L"]
-    B_init = np.ones((p.T + p.S,)) * ss_vars["B"]
+    B_init = utils.get_initial_path(B0, ss_vars["B"], p, "quadratic")
     L_init[: p.T] = aggr.get_L(n_mat[: p.T], p, "TPI")
-    B_init[1 : p.T] = aggr.get_B(b_mat[: p.T], p, "TPI", False)[: p.T - 1]
-    B_init[0] = B0
+    # Get initial paths for aggregate capital by scaling the steady-state
+    # capital stocks with the path of B. These paths only serve as guesses
+    # for the first iteration: inside the loop K, K_d, K_f, and K_m are
+    # recomputed from household wealth and K_g from the fiscal rule.
+    # Starting a reform instead from the period-0 capital stocks of the
+    # baseline time path was found to send the outer loop off on a
+    # divergent track in the multi-industry example, so the same guesses
+    # are used for baseline and reform runs.
     K_init = B_init * ss_vars["K"] / ss_vars["B"]
-    K = K_init
+    # Assets of the funded defined contribution (FDC) fund: zero when
+    # the pillar is off; otherwise F[0] is fixed by the initial holdings
+    # and the rest of the path is recomputed in each iteration
+    fdc_on = household.fdc_active(p)
+    F = np.zeros(p.T + p.S)
+    # FDC fund reserve (assets beyond the balances owed) and its flows
+    Z_fdc = np.zeros(p.T + p.S)
+    fdc_spread = np.zeros(p.T)
+    fdc_fund_payment = np.zeros(p.T)
+    fdc_fund_transfer = np.zeros(p.T)
+    fdc_fund_revenue = np.zeros(p.T)
+    if fdc_on:
+        F_ss = ss_vars.get("F", 0.0)
+        Z_ss = ss_vars.get("fdc_fund_reserves", 0.0)
+        F = utils.get_initial_path(p.fdc_F0, F_ss, p, "quadratic")
+        Z_fdc = utils.get_initial_path(p.fdc_Z0, Z_ss, p, "quadratic")
+        K_init = (
+            (B_init + F + Z_fdc) * ss_vars["K"] / (ss_vars["B"] + F_ss + Z_ss)
+        )
     K_d = K_init * ss_vars["K_d"] / ss_vars["K"]
-    K_f = K_init * ss_vars["K_f"] / ss_vars["K"]
+    K_g = np.ones_like(K_init) * ss_vars["K_g"]
+    K_vec_init = (
+        np.ones((p.T + p.S, p.M))
+        * ss_vars["K_m"].reshape(1, p.M)
+        * np.tile((K_init / ss_vars["K"]).reshape(p.T + p.S, 1), (1, p.M))
+    )
+    K = K_init
+    K_f = K_init - K_d
     L = L_init
     B = B_init
-    K_g = np.ones_like(K) * ss_vars["K_g"]
-    Y = np.zeros_like(K)
-    Y[: p.T] = firm.get_Y(K[: p.T], K_g[: p.T], L[: p.T], p, "TPI")
-    Y[p.T :] = ss_vars["Y"]
-    # path for industry specific aggregates
-    K_vec_init = np.ones((p.T + p.S, p.M)) * ss_vars["K_m"].reshape(1, p.M)
+    # Get initial paths for industry specific labor
     L_vec_init = np.ones((p.T + p.S, p.M)) * ss_vars["L_m"].reshape(1, p.M)
+    # Get the initial paths for industry specific output
     Y_vec_init = np.ones((p.T + p.S, p.M)) * ss_vars["Y_m"].reshape(1, p.M)
+    for m in range(p.M):
+        Y_vec_init[: p.T, m] = firm.get_Y(
+            K_vec_init[: p.T, m], K_g[: p.T], L_vec_init[: p.T, m], p, "TPI", m
+        )
     # compute w
     w = np.ones_like(K) * ss_vars["w"]
     # compute goods prices
@@ -831,6 +1244,13 @@ def run_TPI(p, client=None):
     p_m = p_m / p_m[:, -1].reshape(
         p.T + p.S, 1
     )  # normalize prices by industry M
+    Y = (
+        (Y_vec_init * p_m)
+        .sum(axis=1)
+        .reshape(
+            p.T + p.S,
+        )
+    )
     p_i, p_g, p_Ig = aggr.get_io_prices(p_m, p, "TPI")
     p_tilde = aggr.get_ptilde(p_i[:, :], p.tau_c[:, :], p.alpha_c, "TPI")
     if not any(p.zeta_K == 1):
@@ -869,7 +1289,7 @@ def run_TPI(p, client=None):
         D = np.zeros(p.T + p.S)
         D_d = np.zeros(p.T + p.S)
         D_f = np.zeros(p.T + p.S)
-        I_g = fiscal.get_I_g(Y[: p.T], None, p, "TPI")
+        I_g = fiscal.get_I_g(Y[: p.T], Ig_baseline, p, "TPI")
     else:
         if p.baseline_spending:
             # Will set to TRbaseline here, but will be updated in TPI loop
@@ -877,10 +1297,13 @@ def run_TPI(p, client=None):
             TR = np.concatenate(
                 (TRbaseline[: p.T], np.ones(p.S) * ss_vars["TR"])
             )
-            # Will set to Ig_baseline here, but will be updated in TPI loop
-            # with call to fiscal.get_I_g
+            # Infrastructure investment is the baseline path scaled by
+            # alpha_bs_I
             I_g = np.concatenate(
-                (Ig_baseline[: p.T], np.ones(p.S) * ss_vars["I_g"])
+                (
+                    fiscal.get_I_g(Y[: p.T], Ig_baseline, p, "TPI"),
+                    np.ones(p.S) * ss_vars["I_g"],
+                )
             )
             # Will set to Gbaseline here, but will be updated in TPI loop
             # with call to fiscal.D_G_path, which also does closure rule
@@ -892,6 +1315,9 @@ def run_TPI(p, client=None):
         D = np.ones(p.T + p.S) * ss_vars["D"]
         D_d = D * ss_vars["D_d"] / ss_vars["D"]
         D_f = D * ss_vars["D_f"] / ss_vars["D"]
+    # Foreign aid is alpha_FA * Y, or the baseline path scaled by
+    # alpha_bs_FA if baseline_spending=True
+    foreign_aid = fiscal.get_foreign_aid(Y[: p.T], FAbaseline, p, "TPI")
     if p.baseline:
         K_g0 = p.initial_Kg_ratio * Y[0]
     else:
@@ -923,7 +1349,7 @@ def run_TPI(p, client=None):
     )
 
     # Initialize bequests
-    BQ0 = aggr.get_BQ(r_p[0], initial_b, None, p, "SS", True)
+    BQ0 = aggr.get_BQ(r_p[0], b_splus1init, None, p, "SS", True)
     if not p.use_zeta:
         BQ = np.zeros((p.T + p.S, p.J))
         for j in range(p.J):
@@ -950,7 +1376,7 @@ def run_TPI(p, client=None):
     # Start transition path iteration (TPI)
     TPIiter = 0
     TPIdist = 10
-    euler_errors = np.zeros((p.T, 2 * p.S, p.J))
+    euler_errors = np.zeros((p.T + p.S, 2 * p.S, p.J))
     TPIdist_vec = np.zeros(p.maxiter)
     stall = None
     stall_reported = None
@@ -975,6 +1401,8 @@ def run_TPI(p, client=None):
     trust_radius_min = getattr(p, "TPI_trust_radius_min", 0.1)
     trust_radius_max = getattr(p, "TPI_trust_radius_max", 10.0)
     prev_accel_dist = np.inf
+    # whether the initial-wealth anchor (initial_wealth_ratio) is active
+    anchor_wealth = p.baseline and p.initial_wealth_ratio is not None
 
     if client:
         # Before scattering, temporarily remove unpicklable schema objects
@@ -999,13 +1427,23 @@ def run_TPI(p, client=None):
 
     # TPI loop
     while (TPIiter < p.maxiter) and (TPIdist >= p.mindist_TPI):
-        outer_loop_vars = (r_p, r, w, p_m, BQ, RM, TR, theta)
+        # NDC credited and discount rates by period, from this
+        # iteration's interest rate, GDP, wage, and labor paths
+        # the hybrid DB-NDC system credits its NDC accounts the same way
+        if p.pension_system in (
+            "Notional Defined Contribution",
+            "Hybrid DB-NDC",
+        ):
+            ndc_rates = pensions.ndc_rates_path(r_p, Y, w, L, p, "TPI")
+        else:
+            ndc_rates = None
+        outer_loop_vars = (r_p, r, w, p_m, BQ, RM, TR, theta, ndc_rates)
         # compute composite good price
         p_i, p_g, p_Ig = aggr.get_io_prices(p_m, p, "TPI")
         p_tilde = aggr.get_ptilde(p_i[:, :], p.tau_c[:, :], p.alpha_c, "TPI")
 
         # Initialize Euler errors
-        euler_errors = np.zeros((p.T, 2 * p.S, p.J))
+        euler_errors = np.zeros((p.T + p.S, 2 * p.S, p.J))
         # Solve for household decisions
         results = []
         if client:
@@ -1070,9 +1508,14 @@ def run_TPI(p, client=None):
                 results.append(res)
         for j, result in enumerate(results):
             euler_errors[:, :, j], b_mat[:, :, j], n_mat[:, :, j] = result
+        # FDC accounts along the path (None when the pillar is off)
+        fdc_path = pensions.fdc_tpi(r_p, w, n_mat, p) if fdc_on else None
+        fdc_net = (
+            0.0 if fdc_path is None else fdc_path.contrib - fdc_path.benefit
+        )
 
         bmat_s = np.zeros((p.T, p.S, p.J))
-        bmat_s[0, 1:, :] = initial_b[:-1, :]
+        bmat_s[0, 1:, :] = b_splus1init[:-1, :]
         bmat_s[1:, 1:, :] = b_mat[: p.T - 1, :-1, :]
         bmat_splus1 = np.zeros((p.T, p.S, p.J))
         bmat_splus1[:, :, :] = b_mat[: p.T, :, :]
@@ -1109,6 +1552,7 @@ def run_TPI(p, client=None):
             p.e,
             etr_params_4D,
             p,
+            ndc_rates,
         )
         income_tax_mat = tax.income_tax_liab(
             r_p[: p.T],
@@ -1127,7 +1571,7 @@ def run_TPI(p, client=None):
             r_p[: p.T],
             w[: p.T],
             n_mat[: p.T, :, :],
-            1,
+            ndc_rates,
             theta,
             0,
             None,
@@ -1157,7 +1601,7 @@ def run_TPI(p, client=None):
             n_mat[: p.T, :, :],
             bqmat[: p.T, :, :],
             rmmat[: p.T, :, :],
-            tax_mat,
+            tax_mat + fdc_net,
             p.e,
             p.tau_c[: p.T, :],
             p,
@@ -1201,6 +1645,27 @@ def run_TPI(p, client=None):
         # Update aggregate variables
         L[: p.T] = aggr.get_L(n_mat[: p.T], p, "TPI")
         B[1 : p.T] = aggr.get_B(bmat_splus1[: p.T], p, "TPI", False)[: p.T - 1]
+        if fdc_on:
+            F[1 : p.T] = aggr.get_F(fdc_path, p, "TPI")[: p.T - 1]
+            # FDC fund reserve the fund holds beyond the balances it
+            # owes, from the spread between r_p and r_fdc, until the
+            # budget closure rule begins in period tG1, when it is paid
+            # to the government; the spread goes to the government from
+            # then on
+            fdc_spread[0] = p.fdc_spread0
+            fdc_spread[1:] = aggr.get_fdc_spread(fdc_path, p, "TPI")[: p.T - 1]
+            (
+                Z_fdc[: p.T],
+                fdc_fund_payment,
+                fdc_fund_transfer,
+            ) = aggr.get_fdc_fund_reserves(
+                r_p[: p.T], fdc_spread, Y[: p.T], p, "TPI", Z0=p.fdc_Z0
+            )
+            # net FDC fund revenue: payments above the ceiling, the
+            # balance paid at tG1, and the spread after it, less the
+            # government's transfers (a deficit at tG1, or a negative
+            # spread after it)
+            fdc_fund_revenue = fdc_fund_payment - fdc_fund_transfer
         w_open = firm.get_w_from_r(p.world_int_rate[: p.T], p, "TPI")
 
         # Find output, labor demand, capital demand for M industries
@@ -1243,7 +1708,7 @@ def run_TPI(p, client=None):
 
         # Find capital splits for domestic and foreign capital
         K[: p.T], K_d[: p.T], K_f[: p.T] = aggr.get_K_splits(
-            B[: p.T],
+            B[: p.T] + F[: p.T] + Z_fdc[: p.T],
             K_demand_open_vec[: p.T, :].sum(-1),
             D_d[: p.T],
             p.zeta_K[: p.T],
@@ -1281,10 +1746,11 @@ def run_TPI(p, client=None):
             p,
             None,
             "TPI",
+            ndc_rates,
         )
         total_tax_revenue[: p.T] = total_tax_rev
-        if not p.baseline_spending:
-            I_g = fiscal.get_I_g(Y[: p.T], None, p, "TPI")
+        I_g = fiscal.get_I_g(Y[: p.T], Ig_baseline, p, "TPI")
+        foreign_aid = fiscal.get_foreign_aid(Y[: p.T], FAbaseline, p, "TPI")
         if p.baseline:
             K_g0 = p.initial_Kg_ratio * Y[0]
         K_g = fiscal.get_K_g(K_g0, I_g, p, "TPI")
@@ -1295,6 +1761,7 @@ def run_TPI(p, client=None):
             UBI_outlays,
             TR,
             I_g,
+            foreign_aid,
             p_g,
             p_Ig,
             Gbaseline,
@@ -1310,7 +1777,9 @@ def run_TPI(p, client=None):
             new_borrowing,
             debt_service,
             new_borrowing_f,
-        ) = fiscal.D_G_path(r, dg_fixed_values, p)
+        ) = fiscal.D_G_path(
+            r, dg_fixed_values, p, fdc_fund_revenue=fdc_fund_revenue
+        )
         G_dist = np.abs(G[: p.T] - G_old) / np.maximum.reduce(
             [np.abs(G[: p.T]), np.abs(G_old), np.ones(p.T)]
         )
@@ -1332,7 +1801,10 @@ def run_TPI(p, client=None):
             )
 
         K[: p.T], K_d[: p.T], K_f[: p.T] = aggr.get_K_splits(
-            B[: p.T], K_demand_open_vec.sum(-1), D_d[: p.T], p.zeta_K[: p.T]
+            B[: p.T] + F[: p.T] + Z_fdc[: p.T],
+            K_demand_open_vec.sum(-1),
+            D_d[: p.T],
+            p.zeta_K[: p.T],
         )
         r_gov_new = fiscal.get_r_gov(
             rnew[: p.T], Dnew[: p.T] / Y[: p.T], p, "TPI"
@@ -1364,10 +1836,23 @@ def run_TPI(p, client=None):
         _, new_p_g, new_p_Ig = aggr.get_io_prices(new_p_m, p, "TPI")
 
         b_mat_shift = np.append(
-            np.reshape(initial_b, (1, p.S, p.J)),
+            np.reshape(b_splus1init, (1, p.S, p.J)),
             b_mat[: p.T - 1, :, :],
             axis=0,
         )
+        if fdc_on:
+            # FDC balances of members who die before retirement are
+            # bequeathed with the private savings, credited r_fdc (the
+            # fund keeps the spread)
+            b_mat_shift = b_mat_shift + pensions.fdc_bequeathable_tpi(
+                np.append(
+                    np.reshape(p.fdc_bequeathable_preTP, (1, p.S, p.J)),
+                    fdc_path.bequeathable[: p.T - 1, :, :],
+                    axis=0,
+                ),
+                r_p_new[: p.T],
+                p,
+            )
         BQnew = aggr.get_BQ(r_p_new[: p.T], b_mat_shift, None, p, "TPI", False)
         bqmat_new = household.get_bq(BQnew, None, p, "TPI")
         (
@@ -1400,6 +1885,7 @@ def run_TPI(p, client=None):
             p,
             None,
             "TPI",
+            ndc_rates,
         )
         total_tax_revenue[: p.T] = total_tax_rev
         TR_new = fiscal.get_TR(
@@ -1410,10 +1896,12 @@ def run_TPI(p, client=None):
             agg_pension_outlays[: p.T],
             UBI_outlays[: p.T],
             I_g[: p.T],
+            foreign_aid[: p.T],
             new_p_g[: p.T],
             new_p_Ig[: p.T],
             p,
             "TPI",
+            fdc_fund_revenue,
         )
         RM = aggr.get_RM(Y[: p.T], p, "TPI")
         RM = np.concatenate([RM, np.ones(p.S) * RM[-1]])
@@ -1434,8 +1922,8 @@ def run_TPI(p, client=None):
                 TR[: p.T] = utils.convex_combo(TR_new[: p.T], TR[: p.T], p.nu)
         else:
             # Accelerated outer step on the packed macro/price vector
-            # {r_p, r, w, p_m, BQ[, TR]}; the update rule (Anderson) uses the
-            # recent residual history. Auxiliaries stay damped below.
+            # {r_p, r, w, p_m, BQ[, TR][, B0]}; the update rule (Anderson)
+            # uses the recent residual history. Auxiliaries stay damped below.
             blocks = [
                 (r_p, r_p_new),
                 (r, rnew),
@@ -1445,6 +1933,16 @@ def run_TPI(p, client=None):
             ]
             if not p.baseline_spending:
                 blocks.append((TR, TR_new))
+            if anchor_wealth:
+                # Initial household wealth targets a ratio to initial GDP,
+                # which the prices determine, so it belongs to the same fixed
+                # point. Damped on its own it closes only nu of its gap per
+                # iteration and keeps shifting the map the accelerator
+                # extrapolates, so it is accelerated with the prices.
+                B0_iter = np.array([B[0]])
+                blocks.append(
+                    (B0_iter, np.array([p.initial_wealth_ratio * Y[0]]))
+                )
             x, gx = solvers.pack_outer_vars(blocks, p.T)
             # True fixed-point residual (implied vs the PRE-update guess). The
             # post-update TPIdist below is spuriously ~0 for steps that set
@@ -1494,8 +1992,36 @@ def run_TPI(p, client=None):
             solvers.unpack_outer_vars(x_next, blocks, p.T)
         # Auxiliaries (unchanged): government rate, debt, and the household
         # policy warm-starts stay on the damped update.
-        r_gov[: p.T] = utils.convex_combo(r_gov_new[: p.T], r_gov[: p.T], p.nu)
+        if outer_updater is None:
+            r_gov[: p.T] = utils.convex_combo(
+                r_gov_new[: p.T], r_gov[: p.T], p.nu
+            )
+        else:
+            # Only the reported path: the solve uses the implied rate
+            # (r_p and the budget), so with the prices accelerated the
+            # damped copy would lag the solution it reports.
+            r_gov[: p.T] = r_gov_new[: p.T]
         D[: p.T] = Dnew[: p.T]
+        if anchor_wealth:
+            # Initial aggregate household wealth is a target ratio to
+            # initial GDP, which is endogenous: move B[0] toward the
+            # target (with the outer-loop damping, or with the accelerated
+            # step above) and scale the initial distribution of savings
+            # (whose shape is fixed) to match, so that the next inner loop
+            # starts households from it
+            if outer_updater is None:
+                B0 = utils.convex_combo(
+                    p.initial_wealth_ratio * Y[0], B[0], p.nu
+                )
+            else:
+                B0 = float(B0_iter[0])
+            B[0] = B0
+            b_splus1init = b_splus1init * (
+                B0 / aggr.get_B(b_splus1init, p, "SS", True)
+            )
+            b_sinit = np.zeros((p.S, p.J))
+            b_sinit[1:, :] = b_splus1init[:-1, :]
+            initial_values = (B0, b_sinit, b_splus1init, factor, initial_n)
         guesses_b = utils.convex_combo(b_mat, guesses_b, p.nu)
         guesses_n = utils.convex_combo(n_mat, guesses_n, p.nu)
         logger.info(
@@ -1678,10 +2204,20 @@ def run_TPI(p, client=None):
     )
     # Note that implicitly in this computation is that immigrants'
     # wealth is all in the form of private capital
-    I_d = aggr.get_I(
-        bmat_splus1[: p.T], K_d[1 : p.T + 1], K_d[: p.T], p, "TPI"
+    # FDC accounts by period, age, and group (zeros when the pillar is
+    # off)
+    zeros_TSJ = np.zeros((p.T, p.S, p.J))
+    fdc_contrib_path = zeros_TSJ if not fdc_on else fdc_path.contrib
+    fdc_benefits_path = zeros_TSJ if not fdc_on else fdc_path.benefit
+    fdc_holdings_path = zeros_TSJ if not fdc_on else fdc_path.holdings
+    # immigrants arrive with the savings and FDC holdings of their age
+    imm_wealth = bmat_splus1[: p.T]
+    if fdc_on:
+        imm_wealth = imm_wealth + fdc_path.claims
+    I_d = aggr.get_I(imm_wealth, K_d[1 : p.T + 1], K_d[: p.T], p, "TPI")
+    I = aggr.get_I(  # noqa: E741
+        imm_wealth, K[1 : p.T + 1], K[: p.T], p, "TPI"
     )
-    I = aggr.get_I(bmat_splus1[: p.T], K[1 : p.T + 1], K[: p.T], p, "TPI")  # noqa: E741
     # solve resource constraint
     # foreign debt service costs
     debt_service_f = fiscal.get_debt_service_f(r_p, D_f)
@@ -1707,7 +2243,7 @@ def run_TPI(p, client=None):
     RM_vec = np.zeros((p.T, p.M))
     RM_vec[:, -1] = RM[: p.T]
     foreign_aid_vec = np.zeros((p.T, p.M))
-    foreign_aid_vec[:, -1] = p.alpha_FA[: p.T] * Y[: p.T]
+    foreign_aid_vec[:, -1] = foreign_aid[: p.T]
     RC_error = aggr.resource_constraint(
         Y_vec,
         C_m_vec,
@@ -1739,6 +2275,9 @@ def run_TPI(p, client=None):
         f"Max Euler error labor supply: {np.abs(eul_laborleisure).max()}"
     )
 
+    # Aggregate hours worked (not weighted by effective-labor units).
+    N = aggr.get_N(n_mat[: p.T], p, "TPI")
+
     """
     ------------------------------------------------------------------------
     Save variables/values so they can be used in other modules
@@ -1752,12 +2291,14 @@ def run_TPI(p, client=None):
         "K_f": K_f[: p.T],
         "K_d": K_d[: p.T, ...],
         "L": L[: p.T, ...],
+        "N": N[: p.T, ...],
         "C": C[: p.T, ...],
         "I": I[: p.T, ...],
         "I_total": I_total[: p.T, ...],
         "I_d": I_d[: p.T, ...],
         "K_g": K_g[: p.T, ...],
         "I_g": I_g[: p.T, ...],
+        "foreign_aid": foreign_aid[: p.T, ...],
         "BQ": BQ[: p.T, ...],
         "RM": RM[: p.T, ...],
         "Y_m": Y_vec[: p.T, ...],
@@ -1809,6 +2350,7 @@ def run_TPI(p, client=None):
         "p_tilde": p_tilde[: p.T, ...],
         "b_sp1": bmat_splus1[: p.T, ...],
         "b_s": bmat_s[: p.T, ...],
+        "b_sp1_preTP": b_splus1init,
         "n": n_mat[: p.T, ...],
         "c": c_mat[: p.T, ...],
         "c_i": c_i[: p.T, ...],
@@ -1825,6 +2367,14 @@ def run_TPI(p, client=None):
         "wealth_tax": wealth_tax_mat[: p.T, ...],
         "bequest_tax": bq_tax_mat[: p.T, ...],
         "pension_benefits": pension_mat[: p.T, ...],
+        "F": F[: p.T],
+        "fdc_spread": fdc_spread,
+        "fdc_fund_reserves": Z_fdc[: p.T],
+        "fdc_fund_revenue": fdc_fund_payment,
+        "fdc_fund_transfer": fdc_fund_transfer,
+        "fdc_contrib": fdc_contrib_path,
+        "fdc_benefits": fdc_benefits_path,
+        "fdc_holdings": fdc_holdings_path,
         "etr": etr_path[: p.T, ...],
         "mtrx": mtrx_path[: p.T, ...],
         "mtry": mtry_path[: p.T, ...],
@@ -1870,8 +2420,6 @@ def run_TPI(p, client=None):
         np.any(np.absolute(eul_savings) >= p.mindist_TPI)
         or (np.any(np.absolute(eul_laborleisure) > p.mindist_TPI))
     ) and ENFORCE_SOLUTION_CHECKS:
-        raise RuntimeError(
-            "Transition path equlibrium not found " + "(eulers)"
-        )
+        raise RuntimeError(_euler_error_message(eul_savings, eul_laborleisure))
 
     return output

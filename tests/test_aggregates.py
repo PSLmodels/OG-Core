@@ -57,6 +57,30 @@ def test_get_L(n, p, method, expected):
     assert np.allclose(L, expected)
 
 
+# Aggregate hours worked is the same population-weighted sum as get_L but
+# without the effective-labor-units (p.e) weighting.
+N_loop = np.ones(p.T * p.S * p.J).reshape(p.T, p.S, p.J)
+for t in range(p.T):
+    for i in range(p.S):
+        for k in range(p.J):
+            N_loop[t, i, k] *= p.omega[t, i, k].item() * n[t, i, k].item()
+expected_N_SS = N_loop[-1, :, :].sum()
+expected_N_TPI = N_loop.sum(1).sum(1)
+test_data_N = [
+    (n[-1, :, :], p, "SS", expected_N_SS),
+    (n, p, "TPI", expected_N_TPI),
+]
+
+
+@pytest.mark.parametrize("n,p,method,expected", test_data_N, ids=["SS", "TPI"])
+def test_get_N(n, p, method, expected):
+    """
+    Test aggregate hours-worked function.
+    """
+    N = aggr.get_N(n, p, method)
+    assert np.allclose(N, expected)
+
+
 def test_get_L_J1_regression():
     """
     Regression test for issue #1143: aggregate labor for J=1 must use a
@@ -1286,7 +1310,7 @@ new_param_values = {
     "eta": (np.ones((20, 2)) / (20 * 2)),
     "lambdas": [0.6, 0.4],
     "tau_bq": [0.17],
-    "tau_payroll": [0.5],
+    "tau_payroll": [[0.5]],
     "h_wealth": [0.1],
     "p_wealth": [0.2],
     "m_wealth": [1.0],
@@ -1356,7 +1380,7 @@ new_param_values3 = {
     "eta": (np.ones((20, 2)) / (20 * 2)),
     "lambdas": [0.6, 0.4],
     "tau_bq": [0.17],
-    "tau_payroll": [0.5],
+    "tau_payroll": [[0.5]],
     "h_wealth": [0.1],
     "p_wealth": [0.2],
     "m_wealth": [1.0],
@@ -1407,7 +1431,7 @@ new_param_values_ubi = {
     "eta": (np.ones((20, 2)) / (20 * 2)),
     "lambdas": [0.6, 0.4],
     "tau_bq": [0.17],
-    "tau_payroll": [0.5],
+    "tau_payroll": [[0.5]],
     "h_wealth": [0.1],
     "p_wealth": [0.2],
     "m_wealth": [1.0],
@@ -1755,33 +1779,65 @@ def test_get_payroll_tax_revenue():
     """
     p = Specifications()
     p.T = 3
+    p.S = 2
+    p.J = 2
     iit_payroll_ss = 10.0
     iit_payroll_tpi = np.array([10.0, 11.0, 12.0])
     w_ss = 1.2
-    L_ss = np.array([2.0, 3.0])  # labor by industry
     w_tpi = np.array([1.0, 1.1, 1.2])
-    L_tpi = np.array([[1.0, 2.0], [1.5, 2.5], [2.0, 3.0]])  # (T, M)
+    # household labor supply, effective labor, and population weights
+    # (S x J for SS and T x S x J for TPI)
+    n_ss = np.array([[0.5, 0.4], [0.3, 0.2]])
+    e_ss = np.array([[1.0, 2.0], [1.5, 2.5]])
+    omega_ss = np.array([[0.3, 0.2], [0.3, 0.2]])
+    n_tpi = np.tile(n_ss.reshape(1, 2, 2), (p.T + 1, 1, 1))
+    n_tpi[1, :, :] *= 2.0
+    e_tpi = np.tile(e_ss.reshape(1, 2, 2), (p.T + 1, 1, 1))
+    omega_tpi = np.tile(omega_ss.reshape(1, 2, 2), (p.T + 1, 1, 1))
 
     # Payroll taxes embedded in the tax functions (tau_payroll == 0)
-    p.tau_payroll = np.zeros(p.T)
+    p.tau_payroll = np.zeros((p.T, p.J))
     p.frac_tax_payroll = np.array([0.5, 0.5, 0.5])
-    pr_ss = aggr.get_payroll_tax_revenue(w_ss, L_ss, iit_payroll_ss, p, "SS")
+    pr_ss = aggr.get_payroll_tax_revenue(
+        w_ss, n_ss, e_ss, omega_ss, iit_payroll_ss, p, "SS"
+    )
     assert np.allclose(pr_ss, 0.5 * iit_payroll_ss)
     pr_tpi = aggr.get_payroll_tax_revenue(
-        w_tpi, L_tpi, iit_payroll_tpi, p, "TPI"
+        w_tpi, n_tpi, e_tpi, omega_tpi, iit_payroll_tpi, p, "TPI"
     )
     assert np.allclose(pr_tpi, 0.5 * iit_payroll_tpi)
 
-    # Payroll taxes modeled explicitly via tau_payroll
-    p.tau_payroll = np.array([0.1, 0.2, 0.3])
-    pr_ss = aggr.get_payroll_tax_revenue(w_ss, L_ss, iit_payroll_ss, p, "SS")
-    assert np.allclose(pr_ss, 0.3 * w_ss * L_ss.sum())
+    # Payroll taxes modeled explicitly via tau_payroll, with the rate
+    # varying over time and across lifetime income groups
+    p.tau_payroll = np.array([[0.1, 0.4], [0.2, 0.5], [0.3, 0.6]])
+    pr_ss = aggr.get_payroll_tax_revenue(
+        w_ss, n_ss, e_ss, omega_ss, iit_payroll_ss, p, "SS"
+    )
+    # hand computation: sum_{s,j} omega_{s,j} tau_j w e_{s,j} n_{s,j}
+    # using the last period rates, tau = [0.3, 0.6]
+    expected_ss = w_ss * (
+        0.3 * 0.3 * 1.0 * 0.5
+        + 0.3 * 0.3 * 1.5 * 0.3
+        + 0.6 * 0.2 * 2.0 * 0.4
+        + 0.6 * 0.2 * 2.5 * 0.2
+    )
+    assert np.allclose(pr_ss, expected_ss)
     pr_tpi = aggr.get_payroll_tax_revenue(
-        w_tpi, L_tpi, iit_payroll_tpi, p, "TPI"
+        w_tpi, n_tpi, e_tpi, omega_tpi, iit_payroll_tpi, p, "TPI"
     )
-    assert np.allclose(
-        pr_tpi, np.array([0.1, 0.2, 0.3]) * w_tpi * L_tpi.sum(-1)
-    )
+    expected_tpi = np.zeros(p.T)
+    for t in range(p.T):
+        for s in range(p.S):
+            for j in range(p.J):
+                expected_tpi[t] += (
+                    omega_tpi[t, s, j]
+                    * p.tau_payroll[t, j]
+                    * w_tpi[t]
+                    * e_tpi[t, s, j]
+                    * n_tpi[t, s, j]
+                )
+    assert pr_tpi.shape == (p.T,)
+    assert np.allclose(pr_tpi, expected_tpi)
 
 
 test_data = [
@@ -2046,3 +2102,184 @@ def test_get_ptilde(p_m, tau_c, alpha_c, method, expected):
     test_vals = aggr.get_ptilde(p_m, tau_c, alpha_c, method)
 
     assert np.allclose(test_vals, expected)
+
+
+def test_get_F_off():
+    assert aggr.get_F(None, Specifications(), "SS") == 0.0
+
+
+@pytest.mark.parametrize("wedge", [0.0, 0.01], ids=["no wedge", "wedge"])
+def test_get_F_fund_identity(wedge):
+    """
+    The fund's owed balances earn r_p; less the bequests of members who
+    die before retirement (credited r_fdc) and the spread kept for the
+    FDC fund reserve, they pay for the start-of-period balances of the
+    members alive (and the immigrants who arrive), each in the period's
+    detrended units.
+    """
+    from ogcore import pensions
+
+    p_f = Specifications()
+    p_f.update_specifications({"fdc_tau": 0.08, "r_fdc_wedge": [wedge]})
+    r_p, w = 0.05, 1.1
+    n = np.linspace(0.3, 0.5, p_f.S)[:, None] * np.ones((1, p_f.J))
+    fdc = pensions.fdc_ss(r_p, w, p_f.e[-1], n, p_f)
+    F = aggr.get_F(fdc, p_f, "SS")
+    spread = aggr.get_fdc_spread(fdc, p_f, "SS")
+    BQ_f = np.sum(
+        aggr.get_BQ(
+            r_p,
+            pensions.fdc_bequeathable(fdc, r_p, p_f),
+            None,
+            p_f,
+            "SS",
+            False,
+        )
+    )
+    balances = (p_f.omega_SS * fdc.balance).sum()
+    assert F > 0 and BQ_f > 0
+    assert np.isclose(spread, wedge * F, rtol=1e-10)
+    assert np.isclose((1 + r_p) * F - spread - BQ_f, balances, rtol=1e-7)
+    with pytest.raises(ValueError):
+        aggr.get_F(fdc, p_f, "total_ss")
+
+
+@pytest.mark.parametrize("wedge", [0.0, 0.01], ids=["no wedge", "wedge"])
+def test_get_F_time_path_fund_identity(wedge):
+    """
+    Along the time path, the fund's assets, with the period's return
+    and less the bequests of members who die before retirement
+    (credited r_fdc) and the spread kept for the FDC fund reserve, pay
+    for the start-of-period balances of the members alive in each
+    period, starting from the holdings of the households alive at t=0.
+    """
+    from ogcore import pensions
+
+    p_f = Specifications()
+    p_f.update_specifications({"fdc_tau": 0.08, "r_fdc_wedge": [wedge]})
+    T, S, J = p_f.T, p_f.S, p_f.J
+    H_ss = np.linspace(0.05, 1.0, S)[:, None] * np.ones((1, J))
+    R = int(p_f.retire[-1, 0])
+    H_ss[R:] = np.linspace(1.0, 0.0, S - R)[:, None]
+    H0, claims0, bq0 = pensions.fdc_initial_holdings(
+        {"fdc_holdings": H_ss, "fdc_R": R}, p_f
+    )
+    p_f.fdc_claims_preTP = claims0
+    omega_ext = np.append(p_f.omega_S_preTP[1:], np.zeros((1, J)), axis=0)
+    imm_ext = np.append(p_f.imm_rates_preTP[1:], np.zeros((1, J)), axis=0)
+    terms0 = (
+        H0 * np.exp(-p_f.g_y) * p_f.omega_S_preTP
+        + claims0 * omega_ext * imm_ext
+    ) / (1 + p_f.g_n_preTP)
+    wedge0 = np.append(pensions.fdc_wedge_path(p_f)[0, 1:], 0.0)
+    r_p = np.linspace(0.04, 0.06, T + S)
+    w = np.linspace(1.0, 1.1, T + S)
+    n_mat = np.full((T + S, S, J), 0.4)
+    path = pensions.fdc_tpi(r_p, w, n_mat, p_f)
+    F = np.zeros(T)
+    F[0] = terms0.sum()
+    F[1:] = aggr.get_F(path, p_f, "TPI")[: T - 1]
+    spread = np.zeros(T)
+    spread[0] = (wedge0[:, None] * terms0).sum()
+    spread[1:] = aggr.get_fdc_spread(path, p_f, "TPI")[: T - 1]
+    assert np.allclose(spread, wedge * F, rtol=1e-10)
+    bq_shift = pensions.fdc_bequeathable_tpi(
+        np.append(bq0[None], path.bequeathable[: T - 1], axis=0),
+        r_p[:T],
+        p_f,
+    )
+    BQ_f = aggr.get_BQ(r_p[:T], bq_shift, None, p_f, "TPI", False)
+    BQ_f = BQ_f.sum(1) if np.ndim(BQ_f) > 1 else BQ_f
+    balances = (
+        p_f.omega[:T] * (path.holdings - path.contrib + path.benefit)
+    ).sum((1, 2))
+    assert np.allclose((1 + r_p[:T]) * F - spread - BQ_f, balances, rtol=1e-6)
+
+
+def test_get_fdc_spread_off():
+    assert aggr.get_fdc_spread(None, Specifications(), "SS") == 0.0
+
+
+@pytest.mark.parametrize(
+    "spread", [0.02, 0.0, -0.02], ids=["positive", "zero", "negative"]
+)
+def test_get_fdc_fund_reserves(spread):
+    """
+    In the steady state the FDC fund holds no reserve: the spread is
+    paid to the government each period, or, if negative, covered by a
+    transfer from the government, whatever the ceiling.
+    """
+    for ratio in (0.5, 0.0):
+        p_z = Specifications()
+        p_z.update_specifications({"fdc_fund_reserve_max_GDPratio": ratio})
+        Z, revenue, transfer = aggr.get_fdc_fund_reserves(
+            0.05, spread, 2.0, p_z, "SS"
+        )
+        assert Z == 0.0
+        assert revenue == max(spread, 0.0)
+        assert transfer == max(-spread, 0.0)
+    with pytest.raises(ValueError):
+        aggr.get_fdc_fund_reserves(0.05, spread, 2.0, p_z, "total_ss")
+
+
+@pytest.mark.parametrize(
+    "r_p,spread,ratio,Z0",
+    [
+        (0.05, 0.02, 0.5, 0.0),
+        (0.05, 0.02, 0.05, 0.0),
+        (0.05, -0.02, 0.5, 0.0),
+        (0.05, 0.0, 0.5, 0.3),
+        (0.05, 0.02, 0.0, 0.0),
+    ],
+    ids=[
+        "below ceiling",
+        "at ceiling",
+        "deficit",
+        "initial reserve",
+        "zero ceiling",
+    ],
+)
+def test_get_fdc_fund_reserves_time_path(r_p, spread, ratio, Z0):
+    """
+    On the time path the reserve follows its flow identity in every
+    period from its initial value. Before tG1 it has no floor (a
+    negative spread runs a deficit), never exceeds the ceiling, and pays
+    only what exceeds the ceiling; at the end of period tG1 - 1 the
+    whole balance is paid to the government (or the deficit covered by
+    it); from tG1 on it is zero and the spread goes to the government
+    each period, as in the steady state.
+    """
+    p_z = Specifications()
+    p_z.update_specifications({"fdc_fund_reserve_max_GDPratio": ratio})
+    T, tG1 = p_z.T, p_z.tG1
+    Y = np.full(T, 2.0)
+    Z, revenue, transfer = aggr.get_fdc_fund_reserves(
+        np.full(T, r_p), np.full(T, spread), Y, p_z, "TPI", Z0=Z0
+    )
+    assert Z.shape == revenue.shape == transfer.shape == (T,)
+    assert Z[0] == Z0
+    growth = (1.0 + np.hstack((p_z.g_n[: T - 1], p_z.g_n_ss))) * np.exp(
+        p_z.g_y
+    )
+    Z_next = np.append(Z[1:], 0.0)
+    assert np.allclose(
+        growth * Z_next, (1 + r_p) * Z + spread - revenue + transfer
+    )
+    assert np.all(revenue >= 0.0) and np.all(transfer >= 0.0)
+    assert np.all((revenue == 0.0) | (transfer == 0.0))
+    # before tG1: below the ceiling, no transfers from the government
+    assert np.all(Z[1:tG1] <= ratio * Y[1:tG1] + 1e-12)
+    assert np.all(transfer[: tG1 - 1] == 0.0)
+    if spread < 0.0:
+        assert np.all(Z[1:tG1] < 0.0)
+    # at tG1 - 1 the balance is paid out; from tG1 on the reserve is
+    # zero and the spread is paid to (or covered by) the government
+    free = (1 + r_p) * Z[tG1 - 1] + spread
+    assert np.isclose(revenue[tG1 - 1] - transfer[tG1 - 1], free)
+    assert np.all(Z[tG1:] == 0.0)
+    assert np.allclose(revenue[tG1:] - transfer[tG1:], spread)
+    _, revenue_ss, transfer_ss = aggr.get_fdc_fund_reserves(
+        r_p, spread, 2.0, p_z, "SS"
+    )
+    assert np.isclose(revenue[-1], revenue_ss)
+    assert np.isclose(transfer[-1], transfer_ss)

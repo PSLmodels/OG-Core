@@ -1,9 +1,7 @@
 """
-------------------------------------------------------------------------
 This script takes a Frisch elasticity parameter and then estimates the
 parameters of the elliptical utility fuction that correspond to a
 constant Frisch elasticity function with the input Frisch elasticity.
-------------------------------------------------------------------------
 """
 
 # Import packages
@@ -159,9 +157,12 @@ def estimation(frisch, l_tilde):
         l_tilde (scalar): maximum amount of labor supply
 
     Returns:
-        b_MU_til (scalar): estimated b from elliptical utility function
-        upsilon_MU_til (scalar): estimated upsilon from elliptical
-            utility function
+        (tuple): estimated elliptical utility parameters:
+
+            * b_MU_til (scalar): estimated b from elliptical utility
+              function
+            * upsilon_MU_til (scalar): estimated upsilon from elliptical
+              utility function
 
     """
     # Set parameters

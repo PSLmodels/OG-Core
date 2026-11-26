@@ -868,9 +868,9 @@
         }
     },
     "alpha_bs_T": {
-        "title": "Proportional adjustment to government transfers relative to baseline amount when budget balance is true",
-        "description": "Proportional adjustment to government transfers relative to baseline amount when budget balance is true. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
-        "short_description": "Proportional adjustment to government transfers relative to baseline amount when budget balance is true",
+        "title": "Proportional adjustment to government transfers relative to baseline amount when baseline_spending is True",
+        "description": "Proportional adjustment to government transfers relative to baseline amount when baseline_spending is True. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
+        "short_description": "Proportional adjustment to government transfers relative to baseline amount when baseline_spending is True",
         "param_notation": "$\\alpha^{BS}_{T,t}$",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Spending",
@@ -892,9 +892,9 @@
         }
     },
     "alpha_bs_G": {
-        "title": "Proportional adjustment to government consumption expenditures relative to baseline amount when budget balance is true",
-        "description": "Proportional adjustment to government consumption expenditures relative to baseline amount when budget balance is true. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
-        "short_description": "Proportional adjustment to government consumption expenditures relative to baseline amount when budget balance is true",
+        "title": "Proportional adjustment to government consumption expenditures relative to baseline amount when baseline_spending is True",
+        "description": "Proportional adjustment to government consumption expenditures relative to baseline amount when baseline_spending is True. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
+        "short_description": "Proportional adjustment to government consumption expenditures relative to baseline amount when baseline_spending is True",
         "param_notation": "$\\alpha^{BS}_{G,t}$",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Spending",
@@ -916,10 +916,34 @@
         }
     },
     "alpha_bs_I": {
-        "title": "Proportional adjustment to  infrastructure (public capital) spending relative to baseline amount when balanced budget is true",
-        "description": "Proportional adjustment to  infrastructure (public capital) spending relative to baseline amount when balanced budget is true.",
-        "short_description": "Proportional adjustment to infrastructure spending relative to baseline amount when budget balance is true",
+        "title": "Proportional adjustment to infrastructure (public capital) spending relative to baseline amount when baseline_spending is True",
+        "description": "Proportional adjustment to infrastructure (public capital) spending relative to baseline amount when baseline_spending is True.",
+        "short_description": "Proportional adjustment to infrastructure spending relative to baseline amount when baseline_spending is True",
         "param_notation": "$\\alpha^{BS}_{I,t}$",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Spending",
+        "notes": "",
+        "type": "float",
+        "number_dims": 1,
+        "value": [
+            {
+                "value": [
+                    1.0
+                ]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 99999e99
+            }
+        }
+    },
+    "alpha_bs_FA": {
+        "title": "Proportional adjustment to foreign aid payments to the domestic government relative to baseline amount when baseline_spending is True",
+        "description": "Proportional adjustment to foreign aid payments to the domestic government relative to baseline amount when baseline_spending is True. In that case, foreign aid in the reform is this factor times the level of foreign aid in the baseline equilibrium, and alpha_FA is not used.",
+        "short_description": "Proportional adjustment to foreign aid relative to baseline amount when baseline_spending is True",
+        "param_notation": "$\\alpha^{BS}_{FA,t}$",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Spending",
         "notes": "",
@@ -962,7 +986,7 @@
     },
     "alpha_FA": {
         "title": "Foreign aid payments to domestic government as a share of GDP",
-        "description": "Foreign aid payments to domestic government as a share of GDP. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
+        "description": "Foreign aid payments to domestic government as a share of GDP. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered. Not used when baseline_spending=True, in which case foreign aid is the baseline level of foreign aid scaled by alpha_bs_FA.",
         "short_description": "Foreign aid as a share of GDP",
         "param_notation": "$\\alpha_{FA,t}$",
         "section_1": "Fiscal Policy Parameters",
@@ -1068,6 +1092,49 @@
             "range": {
                 "min": 0.0,
                 "max": 5.0
+            }
+        }
+    },
+    "initial_hhwealth_dist": {
+        "title": "Distribution of household wealth across ages and lifetime income groups in the initial period",
+        "description": "Shape of the distribution of household wealth across ages and lifetime income groups in the initial period of the transition path.",
+        "short_description": "Initial period household wealth distribution",
+        "param_notation": "$\\Gamma_{1}$",
+        "section_1": "Household Parameters",
+        "section_2": "Endowments",
+        "notes": "An S x J matrix proportional to the wealth held by households in each age and lifetime income group at the start of the transition path, normalized so that its elements sum to one; it sets only the shape of the initial distribution, whose level is set so that aggregate household wealth matches its initial value. When null (the default), the shape is that of the steady-state distribution of savings. Should be calibrated from household wealth data by age and lifetime income group; shapes far from the steady state can leave the oldest cohorts without enough wealth to solve their remaining lifetimes.",
+        "type": "float",
+        "number_dims": 2,
+        "value": [
+            {
+                "value": null
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 1.0
+            }
+        }
+    },
+    "initial_wealth_ratio": {
+        "title": "Aggregate household wealth to GDP ratio in the initial period",
+        "description": "Aggregate household wealth to GDP ratio in the initial period of the transition path.",
+        "short_description": "Initial period wealth-to-GDP ratio",
+        "param_notation": "$\\alpha_{B,1}$",
+        "section_1": "Household Parameters",
+        "section_2": "Endowments",
+        "notes": "When null (the default), aggregate household wealth in the initial period is the level implied by the steady-state distribution of savings. Otherwise the time path solution sets initial aggregate household wealth to this ratio times initial GDP, scaling the initial distribution of wealth up or down. Should be calibrated from total household wealth over GDP in the model start year.",
+        "type": "float",
+        "value": [
+            {
+                "value": null
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.8,
+                "max": 7.0
             }
         }
     },
@@ -1437,17 +1504,17 @@
         "title": "Linear payroll tax rate",
         "description": "Linear payroll tax rate. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
         "short_description": "Payroll tax rate",
-        "param_notation": "$\\tau^{p}_{t}$",
+        "param_notation": "$\\tau^{p}_{j,t}$",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Taxes",
-        "notes": "Set to zero as default since tax functions include income and payroll taxes.",
+        "notes": "Set to zero as default since tax functions include income and payroll taxes. Can be specified to vary by type J and over year T.",
         "type": "float",
-        "number_dims": 1,
+        "number_dims": 2,
         "value": [
             {
-                "value": [
+                "value": [[
                     0.0
-                ]
+                ]]
             }
         ],
         "validators": {
@@ -4003,13 +4070,13 @@
             }
     },
     "retirement_age": {
-        "title": "Age at which agents can collect Social Security benefits",
-        "description": "Age at which agents can collect Social Security benefits. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
+        "title": "Age at which agents can collect public pension benefits",
+        "description": "Age at which agents can collect public pension benefits. A single value. The retirement age belongs to a birth cohort, so changes along the time path are entered through pension_regimes.",
         "short_description": "Retirement age",
         "param_notation": "$R$",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "",
+        "notes": "Internally expanded to the array retire of retirement periods by model period and age, which the household problem, the aggregates, and the steady state (final period) all read. pension_regimes is a list of dicts, each with a calendar year, an optional max_age_at_start, and the new values of the parameters it sets (retirement_age, the defined benefit and notional defined contribution parameters, fdc_tau, the earnings cutoff factors db_earn_cap_factor, dc_earn_cap_factor, and fdc_earn_floor_factor, and the FDC return wedge r_fdc_wedge), applied in order.",
         "type": "int",
         "number_dims": 1,
         "value": [
@@ -4044,17 +4111,51 @@
                     "US-Style Social Security",
                     "Defined Benefits",
                     "Notional Defined Contribution",
-                    "Points System"
+                    "Points System",
+                    "Hybrid DB-NDC",
+                    "Hybrid DB-FDC"
                 ]
             }
         }
+    },
+    "pension_earn_cap": {
+        "title": "Cap the labor income that earns a benefit under the defined benefit and defined contribution systems",
+        "description": "Whether the labor income that earns a pension benefit is capped under the Defined Benefits and Notional Defined Contribution systems. When true, under the Defined Benefits system only labor income up to db_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) enters the benefit, and under the Notional Defined Contribution system only labor income up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units is credited to the notional account. When true, funded defined contribution (FDC) contributions are also paid only on labor income up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units. When false, all labor income enters the benefit and all labor income above the FDC floor (fdc_earn_floor_factor) is subject to FDC contributions.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Used when pension_system is 'Defined Benefits' or 'Notional Defined Contribution', and for the funded defined contribution pillar under any pension_system other than 'Hybrid DB-FDC'; the 'Hybrid DB-NDC' and 'Hybrid DB-FDC' systems always apply their cutoffs. These are the same cutoffs, set and indexed in the same way, that bound the defined benefit and notional defined contribution bands of the hybrid system. The cutoff that applies to any labor income is the one in effect in the period in which it was earned. The cap applies to the income that earns a benefit, not to the payroll tax base: tau_payroll applies to all labor income under every system.",
+        "type": "bool",
+        "value": [
+            {
+                "value": false
+            }
+        ],
+        "validators": {
+           "choice": {"choices": [true, false]}
+            }
+    },
+    "pension_FOC_linkage": {
+        "title": "Households value the pension benefit their labor earns",
+        "description": "Whether the household's first order condition for labor supply includes the value of the additional pension benefit that an extra unit of labor earns. When false, households choose labor as if their pension benefits did not depend on their earnings, although benefits are still computed from actual earnings. Pension contributions that come out of household income (the funded defined contribution pillar, fdc_tau) enter the labor first order condition regardless of this setting.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Currently affects only the funded defined contribution (FDC) pillar, whose accrual term (the value of the annuity bought by a marginal contribution) is included in the labor first order condition only when this is true. The pay-as-you-go systems (US Social Security, Defined Benefits, Notional Defined Contribution, Points System, and the hybrid systems) do not yet include an accrual term in the labor first order condition, so this setting does not affect them.",
+        "type": "bool",
+        "value": [
+            {
+                "value": false
+            }
+        ],
+        "validators": {
+           "choice": {"choices": [true, false]}
+            }
     },
     "tau_p": {
         "title": "Pension system contribution tax rate under a notional defined contribution system.",
         "description": "Pension system contribution tax rate under a notional defined contribution system.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "",
+        "notes": "A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are credited at the rate the household's cohort faced at the age they were made.",
         "type": "float",
         "value": [
             {
@@ -4068,12 +4169,157 @@
             }
         }
     },
+    "fdc_tau": {
+        "title": "Contribution rate to funded defined contribution accounts.",
+        "description": "Share of labor income in the funded defined contribution (FDC) earnings band that households pay into individual FDC accounts before the retirement age. Accounts earn the FDC return r_fdc = r_p - r_fdc_wedge (the household portfolio return r_p less the wedge r_fdc_wedge) and, at the retirement age, buy an actuarially fair life annuity. The FDC pillar runs alongside whichever pension_system is selected; a rate of zero (the default) turns it off. Under the 'Hybrid DB-FDC' pension_system, the FDC earnings band is the labor income between db_earn_cap_factor and dc_earn_cap_factor times avg_labor_inc_t1_model_units, and fdc_tau should be positive.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are not government revenue and benefits are not government outlays: the accounts are held by a fund outside the government budget.",
+        "type": "float",
+        "value": [
+            {
+                "value": 0.0
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 1.0
+            }
+        }
+    },
+    "fdc_earn_floor_factor": {
+        "title": "Lower cutoff of the labor income on which funded defined contribution contributions are paid, as a multiple of initial-period average labor income.",
+        "description": "FDC contributions are paid only on labor income above fdc_earn_floor_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period). Setting it to the upper cutoff of another pension system's band makes the FDC pillar cover the earnings above that band. The upper cutoff is the shared dc_earn_cap_factor when pension_earn_cap is true (and there is none otherwise). Under the 'Hybrid DB-FDC' pension_system, the band is set by db_earn_cap_factor and dc_earn_cap_factor instead, and this floor is not used.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Only used when fdc_tau is positive and pension_system is not 'Hybrid DB-FDC'. May vary over time: set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered. The cutoff that applies to any labor income is the one the earner's cohort faces in the period in which it was earned. Changes by birth cohort are entered through pension_regimes with a single number, indexed like a single value below. Entered and indexed in the same way as db_earn_cap_factor and dc_earn_cap_factor: a single value is the initial factor of a path indexed to remove trend growth, value / e^(g_y t) in model period t, so the cutoff is fixed in real terms; enter two or more values to supply your own path. With pension_earn_cap true, must be no greater than dc_earn_cap_factor wherever fdc_tau is positive.",
+        "type": "float",
+        "number_dims": 1,
+        "value": [
+            {
+                "value": [
+                    0.0
+                ]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 100.0
+            }
+        }
+    },
+    "r_fdc_wedge": {
+        "title": "Wedge between the household portfolio return and the return on funded defined contribution accounts.",
+        "description": "Percentage point wedge between the return households earn on savings r_p and the return earned on funded defined contribution (FDC) account balances, r_fdc = r_p - r_fdc_wedge. A positive value means FDC accounts earn less than household savings (for example, because of fund management fees); a negative value means they earn more.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Only used when fdc_tau is positive. May vary over time: set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered. A single value is held constant over the time path (it is not indexed to trend growth). The wedge that applies to an FDC account is the one the account holder's cohort faces in each period. Changes by birth cohort are entered through pension_regimes with a single number. The fund invests the balances it owes in the household portfolio, which earns r_p, so it keeps the spread r_fdc_wedge times those balances: as a reserve (see fdc_fund_reserve_max_GDPratio) on the time path until the budget closure rule begins in period tG1, when the reserve is paid to the government (or its deficit covered), and as FDC fund revenue paid to the government each period after that and in the steady state (a transfer from the government if the wedge is negative).",
+        "type": "float",
+        "number_dims": 1,
+        "value": [
+            {
+                "value": [
+                    0.0
+                ]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": -0.1,
+                "max": 0.1
+            }
+        }
+    },
+    "fdc_fund_reserve_max_GDPratio": {
+        "title": "Ceiling on the reserve of the funded defined contribution (FDC) fund as a share of GDP.",
+        "description": "Maximum reserve, as a share of GDP, that the funded defined contribution (FDC) fund may hold beyond the balances it owes households. The fund invests the balances it owes in the household portfolio, which earns r_p, but credits the accounts only r_fdc = r_p - r_fdc_wedge, and keeps the spread as a reserve that also earns r_p. Reserves above this ceiling are paid to the government as FDC fund revenue, which enters the government budget constraint but is not tax revenue. The reserve has no floor: with a negative wedge it runs a deficit.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Only used when fdc_tau is positive. The reserve is temporary: on the time path it builds up (or runs a deficit) until the budget closure rule begins in period tG1, when its whole balance is paid to the government (or its deficit covered by the government), and from then on the spread goes to the government budget each period. So the reserve is zero from tG1 on and in the steady state, and this ceiling only applies on the time path before tG1. A value of zero means the fund never holds a reserve.",
+        "type": "float",
+        "value": [
+            {
+                "value": 0.5
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 0.8
+            }
+        }
+    },
+    "db_earn_cap_factor": {
+        "title": "Cap on the labor income that earns a defined benefit, as a multiple of initial-period average labor income.",
+        "description": "Labor income up to db_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) earns a defined benefit (computed with the Defined Benefits parameters). Under the Defined Benefits system with pension_earn_cap true, labor income above this cap earns no benefit. Under the hybrid defined benefit and notional defined contribution system, this is the upper cutoff of the defined benefit band and the lower cutoff of the notional defined contribution band, and labor income up to it is subject to the payroll tax tau_payroll. Under the hybrid defined benefit and funded defined contribution system, it is the upper cutoff of the defined benefit band and the lower cutoff of the funded defined contribution (FDC) band.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Used when pension_system is 'Hybrid DB-NDC' or 'Hybrid DB-FDC', and when pension_earn_cap is true and pension_system is 'Defined Benefits'. Formerly factor1_db_ndc_hybrid, which is still accepted with a deprecation warning. May vary over time: set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered. The cutoffs that apply to any labor income are those the earner's cohort faces in the period in which it was earned. Changes by birth cohort are entered through pension_regimes with a single number, indexed like a single value below. Under the hybrid systems, must be no greater than dc_earn_cap_factor in every period. A single value is the initial factor of a path indexed to remove trend growth, value / e^(g_y t) in model period t, so the cutoff is fixed in real terms; enter two or more values to supply your own path.",
+        "type": "float",
+        "number_dims": 1,
+        "value": [
+            {
+                "value": [
+                    1.0
+                ]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 100.0
+            }
+        }
+    },
+    "dc_earn_cap_factor": {
+        "title": "Cap on the labor income credited to a defined contribution account, as a multiple of initial-period average labor income.",
+        "description": "Labor income up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) is credited to a notional defined contribution account (computed with the Notional Defined Contribution parameters). Under the Notional Defined Contribution system with pension_earn_cap true, labor income above this cap is not credited. Under the hybrid defined benefit and notional defined contribution system, labor income between db_earn_cap_factor and dc_earn_cap_factor times avg_labor_inc_t1_model_units is subject to the contribution rate tau_p and earns a notional defined contribution benefit in addition to the defined benefit, and labor income above dc_earn_cap_factor times avg_labor_inc_t1_model_units earns no benefit. Under the hybrid defined benefit and funded defined contribution system, labor income between db_earn_cap_factor and dc_earn_cap_factor times avg_labor_inc_t1_model_units pays the funded defined contribution (FDC) rate fdc_tau into an individual account, and labor income above it earns no benefit. With pension_earn_cap true, it is also the cap on the labor income on which FDC contributions are paid, under any other pension_system.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Used when pension_system is 'Hybrid DB-NDC' or 'Hybrid DB-FDC', when pension_earn_cap is true and pension_system is 'Notional Defined Contribution', and when pension_earn_cap is true and fdc_tau is positive. Formerly factor2_db_ndc_hybrid, which is still accepted with a deprecation warning. May vary over time: set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered. The cutoffs that apply to any labor income are those the earner's cohort faces in the period in which it was earned. Changes by birth cohort are entered through pension_regimes with a single number, indexed like a single value below. Under the hybrid systems, must be at least db_earn_cap_factor in every period. With pension_earn_cap true (and a pension_system other than 'Hybrid DB-FDC'), must be at least fdc_earn_floor_factor wherever fdc_tau is positive. A single value is the initial factor of a path indexed to remove trend growth, value / e^(g_y t) in model period t, so the cutoff is fixed in real terms; enter two or more values to supply your own path.",
+        "type": "float",
+        "number_dims": 1,
+        "value": [
+            {
+                "value": [
+                    2.0
+                ]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 100.0
+            }
+        }
+    },
+    "avg_labor_inc_t1_model_units": {
+        "title": "Average labor income in the first model period, in model units.",
+        "description": "Average labor income in the first model period, in model units, taken from an outside model. The earnings cutoffs of the hybrid DB-NDC and DB-FDC pension systems, and the caps applied by pension_earn_cap under the Defined Benefits and Notional Defined Contribution systems, are db_earn_cap_factor and dc_earn_cap_factor times this value, so the cutoffs do not depend on endogenous model variables such as the wage.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Used when pension_system is 'Hybrid DB-NDC' or 'Hybrid DB-FDC', when pension_earn_cap is true under 'Defined Benefits' or 'Notional Defined Contribution' or with a funded defined contribution pillar (fdc_tau positive), and to set the lower cutoff of the funded defined contribution earnings band (fdc_earn_floor_factor). Must be expressed in the same (stationarized) model units as labor income w * e * n.",
+        "type": "float",
+        "value": [
+            {
+                "value": 1.0
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 1000.0
+            }
+        }
+    },
     "indR": {
         "title": "Adjustment for survivor benefits under a notional defined contribution system.",
         "description": "Adjustment for survivor benefits under a notional defined contribution system.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "indR = 0.0 for no survivor benefits, indR = 0.5 for survivor benefits",
+        "notes": "indR = 0.0 for no survivor benefits, indR = 0.5 for survivor benefits. A single base value; changes by birth cohort or calendar year are entered through pension_regimes.",
         "type": "float",
         "value": [
             {
@@ -4092,7 +4338,7 @@
         "description": "Adjustment for frequency of pension payments under a notional defined contribution system.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "k = 0.5 - (6/13n), where n is the number of payments per year",
+        "notes": "k = 0.5 - (6/13n), where n is the number of payments per year. A single base value; changes by birth cohort or calendar year are entered through pension_regimes.",
         "type": "float",
         "value": [
             {
@@ -4111,7 +4357,7 @@
         "description": "Growth rate applied to contributions under a notional defined contribution system.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "'r' uses the model interest rate, 'Curr GDP' the current GDP growth rate, and 'LR GDP' the long-run GDP growth rate.",
+        "notes": "The rate credited in each period is the growth realized from the previous period: 'r' the interest rate on household savings, 'Curr GDP' the growth of real GDP, 'wage bill' the growth of total real labor earnings, 'avg wage' the growth of real labor earnings per person, 'LR GDP' the constant long-run real GDP growth rate exp(g_y)(1 + g_n_ss) - 1, and 'exogenous' the user-specified path ndc_growth_rate_exog_annual, which is not tied to any variable in the model. Each contribution compounds at the rates credited in the periods between the contribution and retirement. See also ndc_growth_avg_years.",
         "type": "str",
         "value": [
             {
@@ -4123,8 +4369,52 @@
                 "choices": [
                     "r",
                     "Curr GDP",
-                    "LR GDP"
+                    "LR GDP",
+                    "wage bill",
+                    "avg wage",
+                    "exogenous"
                 ]
+            }
+        }
+    },
+    "ndc_growth_rate_exog_annual": {
+        "title": "Exogenous annual rate credited to notional defined contribution balances.",
+        "description": "Real annual rate credited to notional defined contribution balances in each year when ndc_growth_rate is 'exogenous'. Set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Used only when ndc_growth_rate is 'exogenous'. The path is specified by the user and is not tied to any variable in the model. Annual rates are converted to model-period rates, and the steady state uses the last value of the path.",
+        "type": "float",
+        "number_dims": 1,
+        "value": [
+            {
+                "value": [
+                    0.02
+                ]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": -0.1,
+                "max": 0.2
+            }
+        }
+    },
+    "ndc_growth_avg_years": {
+        "title": "Number of years averaged in the rate credited to notional defined contribution balances.",
+        "description": "Number of years over which the growth rate set by ndc_growth_rate is averaged to give the rate credited to notional defined contribution balances in each year.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "The rate credited in a year is the arithmetic mean of the growth rates of that year and the preceding ndc_growth_avg_years - 1 years, converted to model periods. Years before the transition path use the first period's rate. 1 means no averaging; e.g., Italy credits the 5-year average of GDP growth.",
+        "type": "int",
+        "value": [
+            {
+                "value": 1
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 1,
+                "max": 20
             }
         }
     },
@@ -4133,7 +4423,7 @@
         "description": "Growth rate used in the conversion coefficient of a notional defined contribution system.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "'r' uses the model interest rate, 'Curr GDP' the current GDP growth rate, and 'LR GDP' the long-run GDP growth rate.",
+        "notes": "Payments in the conversion coefficient are discounted at the chosen rate in the period the household retires, held fixed over its retirement: 'r' the interest rate on household savings, 'Curr GDP' the growth of real GDP, 'wage bill' the growth of total real labor earnings, 'avg wage' the growth of real labor earnings per person, 'LR GDP' the constant long-run real GDP growth rate exp(g_y)(1 + g_n_ss) - 1, and 'exogenous' the user-specified path dir_growth_rate_exog_annual, which is not tied to any variable in the model.",
         "type": "str",
         "value": [
             {
@@ -4145,21 +4435,72 @@
                 "choices": [
                     "r",
                     "Curr GDP",
-                    "LR GDP"
+                    "LR GDP",
+                    "wage bill",
+                    "avg wage",
+                    "exogenous"
+                ]
+            }
+        }
+    },
+    "dir_growth_rate_exog_annual": {
+        "title": "Exogenous annual rate used in the conversion coefficient of a notional defined contribution system.",
+        "description": "Real annual rate used in the conversion coefficient of a notional defined contribution system in each year when dir_growth_rate is 'exogenous'. Set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Used only when dir_growth_rate is 'exogenous'. The path is specified by the user and is not tied to any variable in the model. Annual rates are converted to model-period rates, and the steady state uses the last value of the path.",
+        "type": "float",
+        "number_dims": 1,
+        "value": [
+            {
+                "value": [
+                    0.02
+                ]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": -0.1,
+                "max": 0.2
+            }
+        }
+    },
+    "ndc_mortality": {
+        "title": "Mortality rates used in the conversion coefficient of a notional defined contribution system.",
+        "description": "Mortality rates used to compute the annuity factor in the conversion coefficient of a notional defined contribution system.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "'cohort' uses the mortality rates the retiring cohort faces at each age after retirement, 'period' the mortality rates by age in the period of retirement, and 'steady state' the steady-state mortality rates for every cohort. All three are averaged over lifetime income groups with the weights lambdas and coincide in the steady state.",
+        "type": "str",
+        "value": [
+            {
+                "value": "cohort"
+            }
+        ],
+        "validators": {
+            "choice": {
+                "choices": [
+                    "cohort",
+                    "period",
+                    "steady state"
                 ]
             }
         }
     },
     "alpha_db": {
-        "title": "Replacement rate under a defined contribution system.",
-        "description": "Replacement rate under a defined contribution system.",
+        "title": "Replacement rate under a defined benefits system.",
+        "description": "Replacement rate per year of contribution under a defined benefits system. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
+        "param_notation": "$\\alpha^{DB}_{j,t}$",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "",
+        "notes": "Can be specified to vary by type J and over year T. The rate applied is the one in effect in the period the benefit is paid. To change the rate only for cohorts not yet retired, enter the change through pension_regimes with a max_age_at_start.",
         "type": "float",
+        "number_dims": 2,
         "value": [
             {
-                "value": 0.0
+                "value": [[
+                    0.0
+                ]]
             }
         ],
         "validators": {
@@ -4215,7 +4556,7 @@
         "description": "Number of years of contributions made to defined benefits pension system.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "Since there is not exit from the labor force in the model, the number of years of contributions is set exogenously.",
+        "notes": "Since there is not exit from the labor force in the model, the number of years of contributions is set exogenously. A single base value; changes by birth cohort or calendar year are entered through pension_regimes.",
         "type": "int",
         "value": [
             {
@@ -4236,7 +4577,7 @@
         "param_notation": "$\\texttt{avg_earn_num_years}$",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "US-styel Social Security AIME is computed using average earnings from the highest earnings years for the number of years specified here.",
+        "notes": "US-style Social Security AIME is computed using average earnings from the highest earnings years for the number of years specified here; the defined benefit system averages the last years before retirement. A single base value; changes by birth cohort or calendar year are entered through pension_regimes.",
         "type": "int",
         "value": [
             {
@@ -4404,7 +4745,7 @@
         "param_notation": "$\\theta_{adj,t}$",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "This parameter willy only vary along the time path.  It is assumed to be one in the steady state.  The steady state retirement rate can be adjusted by changing the parameters of the retirement benefits function.",
+        "notes": "This parameter varies along the time path and is indexed by the year the benefit is paid. The steady state uses the final value entered, so a permanent adjustment carries into the steady state that the time path converges to. The steady state replacement rate itself can also be adjusted by changing the parameters of the retirement benefits function.",
         "type": "float",
         "number_dims": 2,
         "value": [
@@ -5019,6 +5360,86 @@
             "range": {
                 "min": 1.0,
                 "max": 500000
+            }
+        }
+    },
+    "initial_guess_b_SS": {
+        "title": "Initial guess for household savings in the SS solution when use_zeta is True",
+        "description": "Constant used as the initial guess for the household savings distribution in the steady-state solution when use_zeta is True.",
+        "short_description": "Initial guess for SS savings (use_zeta True)",
+        "param_notation": "\\texttt{initial\\_guess\\_b\\_SS}",
+        "section_1": "Model Solution Parameters",
+        "notes": "",
+        "type": "float",
+        "value": [
+            {
+                "value": 0.0055
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 1e-13,
+                "max": 100.0
+            }
+        }
+    },
+    "initial_guess_n_SS": {
+        "title": "Initial guess for household labor supply in the SS solution when use_zeta is True",
+        "description": "Constant (as a fraction of the labor endowment ltilde) used as the initial guess for the household labor-supply distribution in the steady-state solution when use_zeta is True.",
+        "short_description": "Initial guess for SS labor supply (use_zeta True)",
+        "param_notation": "\\texttt{initial\\_guess\\_n\\_SS}",
+        "section_1": "Model Solution Parameters",
+        "notes": "",
+        "type": "float",
+        "value": [
+            {
+                "value": 0.4
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 1e-13,
+                "max": 1.0
+            }
+        }
+    },
+    "initial_guess_b_SS_no_zeta": {
+        "title": "Initial guess for household savings in the SS solution when use_zeta is False",
+        "description": "Constant used as the initial guess for the household savings distribution in the steady-state solution when use_zeta is False.",
+        "short_description": "Initial guess for SS savings (use_zeta False)",
+        "param_notation": "\\texttt{initial\\_guess\\_b\\_SS\\_no\\_zeta}",
+        "section_1": "Model Solution Parameters",
+        "notes": "",
+        "type": "float",
+        "value": [
+            {
+                "value": 0.07
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 1e-13,
+                "max": 100.0
+            }
+        }
+    },
+    "initial_guess_n_SS_no_zeta": {
+        "title": "Initial guess for household labor supply in the SS solution when use_zeta is False",
+        "description": "Constant (as a fraction of the labor endowment ltilde) used as the initial guess for the household labor-supply distribution in the steady-state solution when use_zeta is False.",
+        "short_description": "Initial guess for SS labor supply (use_zeta False)",
+        "param_notation": "\\texttt{initial\\_guess\\_n\\_SS\\_no\\_zeta}",
+        "section_1": "Model Solution Parameters",
+        "notes": "",
+        "type": "float",
+        "value": [
+            {
+                "value": 0.35
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 1e-13,
+                "max": 1.0
             }
         }
     },

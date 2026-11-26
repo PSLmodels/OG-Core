@@ -18,10 +18,12 @@ Income taxes are modeled through the net tax liability function for each househo
 
 ```{math}
 :label: EqHHBC2_gov
+\begin{aligned}
   p_t c_{j,s,t} + &\sum_{i=1}^I (1 + \tau^{c}_{i,t})p_{i,t}c_{min,i} + b_{j,s+1,t+1} = \\
   &(1 + r_{p,t})b_{j,s,t} + w_t e_{j,s} n_{j,s,t} ... \\
   &\qquad +\: bq_{j,s,t} + rm_{j,s,t} + tr_{j,s,t} + ubi_{j,s,t} + pension_{j,s,t} - tax_{j,s,t}  \\
   &\qquad\quad\forall j,t\quad\text{and}\quad E+1\leq s\leq E+S \quad\text{where}\quad b_{j,E+1,t}=0
+\end{aligned}
 ```
 
 Incorporating realistic tax and incentive detail into a general equilibrium model is notoriously difficult for two reasons. First, it is impossible in a dynamic general equilibrium model to capture all of the dimensions of heterogeneity on which the real-world tax rate depends. For example, a household's tax liability in reality depends on filing status, number of dependents, many types of income, and some characteristics correlated with age. A good heterogeneous agent DGE model tries to capture the most important dimensions of heterogeneity, and necessarily neglects the other dimensions.
@@ -48,8 +50,10 @@ The second difficulty in modeling realistic tax and incentive detail is the need
 
   ```{math}
   :label: EqTaxCalcLiabETR2
+  \begin{aligned}
     tax_{j,s,t} &= tax^{x+y}_{j,s,t} + tax^w_{j,s,t} \\
     &=\tau^{etr,xy}_{s,t}(x_{j,s,t}, y_{j,s,t})\left(x_{j,s,t} + y_{j,s,t}\right) + \tau^{etr,w}_{t}\bigl(b_{j,s,t}\bigr)b_{j,s,t}
+  \end{aligned}
   ```
 
   where the wealth tax function is described in Section {ref}`SecGovWealthTax` of this chapter. Rearranging the first term on the right-hand-side of {eq}`EqTaxCalcLiabETR2` gives the definition of an effective tax rate on income ($\tau_{s,t}^{etr,xy}$) as total tax liability, minus the wealth tax liability, divided by unadjusted gross income. And the definition of the effective tax rate on wealth ($\tau_{t}^{etr,w}$) as total tax liability, minus the income tax liability, divided by wealth.
@@ -97,11 +101,13 @@ The second difficulty in modeling realistic tax and incentive detail is the need
   For the default option, `OG-Core` follows the approach of {cite}`DeBackerEtAl:2019` in using the following functional form to estimate tax functions for each age $s=E+1, E+2, ... E+S$ in each time period $t$. This option can be manually selected by setting the parameter `tax_func_type="DEP"`. Alternative specifications are outlined in Section {ref}`SecTaxCalcFuncs_Alt` below. Equation {eq}`EqTaxCalcTaxFuncForm` is written as a generic tax rate, but we use this same functional form for $ETR$'s, $MTRx$'s, and $MTRy$'s.
   ```{math}
   :label: EqTaxCalcTaxFuncForm
+  \begin{aligned}
     \tau(x,y) = &\Bigl[\tau(x) + shift_x\Bigr]^\phi\Bigl[\tau(y) + shift_y\Bigr]^{1-\phi} + shift \\
     &\text{where}\quad \tau(x) \equiv (max_x - min_x)\left(\frac{Ax^2 + Bx}{Ax^2 + Bx + 1}\right) + min_x \\
     &\quad\text{and}\quad \tau(y) \equiv (max_y - min_y)\left(\frac{Cy^2 + Dy}{Cy^2 + Dy + 1}\right) + min_y \\
     &\text{where}\quad A,B,C,D,max_x,max_y,shift_x,shift_y > 0 \quad\text{and}\quad\phi\in[0,1] \\
     &\quad\text{and}\quad max_x > min_x \quad\text{and}\quad max_y > min_y
+  \end{aligned}
   ```
 
   The parameters values will, in general, differ across the different functions (effective and marginal rate functions) and by age, $s$, and tax year, $t$.  We drop the subscripts for age and year from the above exposition for clarity.
@@ -128,17 +134,17 @@ The second difficulty in modeling realistic tax and incentive detail is the need
   * - $D$
     - Coefficient on capital income term *y* in $\tau(y)$
   * - $max_{x}$
-    - Maximum tax rate on labor income $x$ given $y$ = 0
+    - Maximum tax rate on labor income $x$ given $y = 0$
   * - $min_{x}$
-    - Minimum tax rate on labor income $x$ given $y$ = 0
+    - Minimum tax rate on labor income $x$ given $y = 0$
   * - $max_{y}$
-    - Maximum tax rate on capital income $y$ given $x$ = 0
+    - Maximum tax rate on capital income $y$ given $x = 0$
   * - $min_{y}$
-    - Minimum tax rate on capital income $y$ given $x$ = 0
+    - Minimum tax rate on capital income $y$ given $x = 0$
   * - $shift_{x}$
-    - shifter  $> \|min_{x}\|$ ensures that $\tau(x,y)$ + $shift_{x} \geq 0$ despite potentially negative values for $\tau(x)$
+    - shifter $>\,\|min_{x}\|$ ensures that $\tau(x,y)$ + $shift_{x}\,\geq\,0$ despite potentially negative values for $\tau(x)$
   * - $shift_{y}$
-    - shifter  $> \|min_{y}\|$ ensures that $\tau(x,y)$ + $shift_{y} \geq 0$ despite potentially negative values for $\tau(y)$
+    - shifter $>\,\|min_{y}\|$ ensures that $\tau(x,y)$ + $shift_{y}\,\geq\,0$ despite potentially negative values for $\tau(y)$
   * - $shift$
     - shifter (can be negative) allows for support of $\tau(x,y)$ to include negative tax rates
   * - $\phi$
@@ -232,8 +238,10 @@ The second difficulty in modeling realistic tax and incentive detail is the need
 
   ```{math}
   :label: EqTaxCalcThetaWSSQ
+  \begin{aligned}
       \boldsymbol{\hat{\theta}}_{s,t} = \tilde{\boldsymbol{\theta}}_{s,t}:\quad &\min_{\tilde{\boldsymbol{\theta}}_{s,t}}\sum_{i=1}^{N} \Bigl[\tau_{i}-\tau_{s,t}\bigl(x_i,y_i|\tilde{\boldsymbol{\theta}}_{s,t},\bar{\boldsymbol{\theta}}_{s,t}\bigr)\Bigr]^{2} w_i, \\
       &\qquad\text{subject to}\quad A, B, C, D > 0 \quad\text{and}\quad \phi\in[0,1]
+  \end{aligned}
   ```
 
   where $\tau_{i}$ is the tax rate for observation $i$ from the microsimulation output, $\tau_{s,t}(x_i,y_i|\tilde{\boldsymbol{\theta}}_{s,t},\bar{\boldsymbol{\theta}}_{s,t})$ is the predicted tax rate for filing-unit $i$ with $x_{i}$ labor income and $y_{i}$ capital income given parameters $\boldsymbol{\theta}_{s,t}$, and $w_{i}$ is the CPS sampling weight of this observation. The number $N$ is the total number of observations from the microsimulation output for age $s$ and year $t$. {numref}`Figure %s <FigTaxCalc3DvsPred>` shows the typical fit of an estimated tax function $\tau_{s,t}\bigl(x,y|\hat{\boldsymbol{\theta}}_{s,t}\bigr)$ to the data for $s=42$ and year $t=2017$.
@@ -345,20 +353,22 @@ Businesses face a linear tax rate $\tau^{corp}_{m,t}$, which can vary by industr
 (SecGovPensions)=
 #### Pensions
 
-The `OG-Core` model allows for four different systems for public pensions:
+The `OG-Core` model allows for six different systems for public pensions:
 
 1. U.S.-style social security system
 2. Defined benefit system
 3. Notional defined contribution system
 4. Points system
+5. Hybrid defined benefit and notional defined contribution system
+6. Hybrid defined benefit and funded defined contribution system
 
-These can be selected with the `pension_system` parameter.  Accepted values are `US-Style Social Security`, `Defined Benefits`, `Notional Defined Contribution`, `Points System`.  We discuss each of these in turn below.
+These can be selected with the `pension_system` parameter.  Accepted values are `US-Style Social Security`, `Defined Benefits`, `Notional Defined Contribution`, `Points System`, `Hybrid DB-NDC`, `Hybrid DB-FDC`.  We discuss each of these in turn below. Any of them can be combined with a {ref}`funded defined contribution pillar <SecGovPensionsFDC>` of individual accounts, which is not part of the government budget and is turned on with `fdc_tau`.
 
-For all systems, $R$ represents the age at which the individual becomes eligible to receive the government provided retirement benefit.
+For all systems, $R$ represents the age at which the individual becomes eligible to receive the government provided retirement benefit. The retirement age is a property of a birth cohort rather than of a calendar year: a household born in period $t-s$ (of age $s$ in period $t$) faces the retirement age $R_{t-s}$, and it faces the same $R_{t-s}$ in every period of its life unless a reform moves its cohort to a new value. The base value is the parameter `retirement_age`. Changes are entered through `pension_regimes`, a list of reforms applied in order, each with a calendar `year` from which it applies, an optional `max_age_at_start` (the oldest age, in that calendar year, to which the reform applies; cohorts not yet born always qualify, and leaving it out applies the reform to everyone including current retirees), and the new parameter values. This is how a phased-in increase in the retirement age that exempts those near retirement is expressed. The model expands these inputs into an array over periods and ages, so the household problem, the aggregates, and the steady state (which uses the final period's value) all read the same cohort-specific retirement age. The parameters of the defined benefit system (`alpha_db`, `avg_earn_num_years`, `yr_contrib`), of the notional defined contribution system (`tau_p`, `k_ret`, `indR`), and the contribution rate of the {ref}`funded defined contribution pillar <SecGovPensionsFDC>` (`fdc_tau`) can be changed by cohort in the same way, so a reform of the benefit formula can also be phased in by birth cohort. So can the earnings cap factors `db_earn_cap_factor` and `dc_earn_cap_factor` (used by the hybrid systems and by `pension_earn_cap`) and the floor of the funded defined contribution earnings band `fdc_earn_floor_factor`, so that a change in a cutoff can exempt older workers; the cutoff that applies to labor income is the one the earner's cohort faces in the period in which the income is earned. With no regimes, the base `alpha_db` is a path by lifetime income group and the calendar year in which a benefit is paid, the base earnings cutoff factors are paths by calendar year (see the [hybrid system](#hybrid-defined-benefit-and-notional-defined-contribution-system)), and the other parameters are single values. A regime sets an earnings cutoff factor with a single number, which is indexed to remove trend growth in the same way as a single base value, $f e^{-g_y t}$, so the cutoff it sets is fixed in real terms. The replacement-rate adjustment `replacement_rate_adjust` is, by contrast, always indexed by the calendar year in which a benefit is paid.
 
 ##### US-style social security system
 
-Under the U.S.-style social security system, households over age $R$ received a pension amount that is a function of their earnings history.  The earings history includes the highest earning `AIME_num_periods` prior to retirement (which OG-Core assumes happens at age $R$).  This history determines the Average Indexed Monthly Earnings (AIME):
+Under the U.S.-style social security system, households over age $R$ received a pension amount that is a function of their earnings history.  The earnings history includes the highest earning `avg_earn_num_years` prior to retirement (which OG-Core assumes happens at age $R$).  This history determines the Average Indexed Monthly Earnings (AIME):
 
   ```{math}
   :label: eqn:AIME
@@ -368,16 +378,16 @@ Under the U.S.-style social security system, households over age $R$ received a 
  The AIME in turn, determines a household's (PIA) based on three rates and brackets:
 
    ```{math}
-  :label: eqn:PIA
+   :label: eqn:PIA
     PIAbase_{j,R,t+R} =
       \begin{cases}
         PIArate_1 \times AIME_{j,R,t+R}, \text{for } AIME_{j,R,t+R} \leq AIMEbkt_1 \\
-        PIArate_2 \times AIME_{j,R,t+R}, \text{for } AIMEbkt_1 < AIME_{j,R,t+R} \leq AIMEbkt_2 \\
-        PIArate_3 \times AIME_{j,R,t+R}, \text{for } AIMEbkt_2 < AIME_{j,R,t+R} \\
+        PIArate_1 \times AIMEbkt_1 + PIArate_2 \times (AIME_{j,R,t+R} - AIMEbkt_1), \text{for } AIMEbkt_1 < AIME_{j,R,t+R} \leq AIMEbkt_2 \\
+        PIArate_1 \times AIMEbkt_1 + PIArate_2 \times (AIMEbkt_2 - AIMEbkt_1) + PIArate_3 \times (AIME_{j,R,t+R} - AIMEbkt_2), \text{for } AIMEbkt_2 < AIME_{j,R,t+R} \\
       \end{cases}
   ```
 
- The PIA is then capped at a maximum, set by the parameter `PIA_maxpayment`, $PIA_{j,R,t+R} = \max\{PIAbase_{j,R,t+R}, \text{ PIA max payment amount}\}$.
+ The PIA is then capped at a maximum, set by the parameter `PIA_maxpayment`, and, when the parameter `PIA_minpayment` is nonzero, floored at that minimum: $PIA_{j,R,t+R} = \max\{\min\{PIAbase_{j,R,t+R}, \text{ PIA max payment amount}\}, \text{ PIA min payment amount}\}$.
 
   The replacement rate, $\theta_j$ is then calculated as annual earnings, with an adjustment for the wage rate.:
 
@@ -392,7 +402,7 @@ Under the U.S.-style social security system, households over age $R$ received a 
 
   ```{math}
   :label: eqn:ss_pension
-    pension_{j,s,t} = \theta_j \times w_t \quad \forall s > R
+    pension_{j,s,t} = \theta_j \times w_t \quad \forall s \geq R_{t-s}
   ```
 
 
@@ -402,13 +412,14 @@ The defined benefit system pension amount is given as:
 
   ```{math}
   :label: eqn:db_pension
-  pension_{j,s,t} = \biggl[\frac{\sum_{s=R-ny}^{R-1}w_{t}e_{j,s,t}n_{j,s,t}}{ny}\biggr]\times Cy \times \alpha_{DB} \quad \forall s > R
+  pension_{j,s,t} = \biggl[\frac{\sum_{u=R-ny}^{R-1}w_{t-s+u}e_{j,u,t-s+u}n_{j,u,t-s+u}}{ny}\biggr]\times Cy \times \alpha^{DB}_{j,s,t} \quad \forall s \geq R
   ```
 
-where:
-  - $ny$ are the number of years over which average earnings are calculated
-  - $Cy$ are the number of years of contributions.  In our model, there is no exit from the labor force, so workers will contribute for $R$ years, but $Cy$ could be some number less than $R$ if there is a maximum number of years of contributions one can accrue under the DB system.
-  - $\alpha_{DB}$ is the replacement rate per year of contribution.
+where the sum runs over the household's own earnings history (the wage, effective labor units, and labor supply at each working age $u$ were those of period $t-s+u$), and:
+  - $ny$ are the number of years over which average earnings are calculated (`avg_earn_num_years`)
+  - $Cy$ are the number of years of contributions (`yr_contrib`).  In our model, there is no exit from the labor force, so workers will contribute for $R$ years, but $Cy$ could be some number less than $R$ if there is a maximum number of years of contributions one can accrue under the DB system.
+  - $\alpha^{DB}_{j,s,t}$ is the replacement rate per year of contribution (`alpha_db`), which may vary across lifetime income groups.
+  - $R$, $ny$, $Cy$, and $\alpha^{DB}$ are the values that apply to the household's birth cohort $t-s$ at the age and period in which the benefit is paid. With no `pension_regimes`, $R$, $ny$, and $Cy$ are the same for every cohort and $\alpha^{DB}_{j,t}$ is a path by the calendar year of payment, so a change in it affects the benefits of current retirees as well as those of future retirees. A regime with a `max_age_at_start` instead changes the formula only for the cohorts it covers, so the benefits of those already retired are unchanged.
 
   Given this pension system and the fact that there is only variation in labor supply along the intensive margin (so we don't need to consider changes in $Cy$), the partial derivatives from the household section are given by:
 
@@ -417,10 +428,12 @@ where:
     \frac{\partial \theta_{j,u,t+u-s}}{\partial n_{j,s,t}} =
       \begin{cases}
         0 , & \text{if}\ s < R - Cy \\
-        w_{t}e_{j,s}\alpha_{DB}\times \frac{Cy}{ny}, & \text{if}\  R - Cy <= s < R  \\
+        w_{t}e_{j,s}\alpha^{DB}_{j,t+R-s}\times \frac{Cy}{ny}, & \text{if}\  R - Cy <= s < R  \\
         0, & \text{if}\ s \geq R \\
       \end{cases}
   ```
+
+By default all labor income enters the defined benefit. Setting the boolean parameter `pension_earn_cap` to `True` caps the labor income that earns a benefit at $f_{1,t}\bar{y}$, where $f_{1,t}$ is the parameter `db_earn_cap_factor` and $\bar{y}$ is the parameter `avg_labor_inc_t1_model_units`, so that $\min\{w_{t-s+u}e_{j,u,t-s+u}n_{j,u,t-s+u}, f_{1,t-s+u}\bar{y}\}$ replaces $w_{t-s+u}e_{j,u,t-s+u}n_{j,u,t-s+u}$ in equation {eq}`eqn:db_pension`. This is the cutoff that bounds the defined benefit band of the [hybrid system](#hybrid-defined-benefit-and-notional-defined-contribution-system), and the path of $f_{1,t}$ is entered and indexed over time in the way described there. The cutoff that applies to any labor income is the one in effect in the period in which it was earned, and the derivative in equation {eq}`eqn:db_deriv` is zero at a working age at which labor income is above the cutoff. The cap applies only to the income that earns a benefit; the payroll tax `tau_payroll` applies to all labor income.
 
 ##### Notional defined contribution system
 
@@ -428,17 +441,28 @@ The pension amount under a notional defined contribution system is given as:
 
   ```{math}
   :label: eqn:ndc_pension
-   pension_{j,s,t} = \biggl[\sum_{s=E}^{R-1}\tau^{p}_{t}w_{t}e_{j,s,t}n_{j,s,t}(1 + g_{NDC,t})^{R-s-1}\biggr]\delta_{R, t} \quad \forall s > R
+   pension_{j,s,t} = \biggl[\sum_{u=E}^{R-1}\tau^{p}_{u,t-s+u}w_{t-s+u}e_{j,u,t-s+u}n_{j,u,t-s+u}\prod_{a=u+1}^{R}(1 + g_{NDC,t-s+a})\biggr]\delta_{R,s,t} \quad \forall s \geq R
   ```
 
-where:
+where the sum runs over the household's own contribution history, quantities are in real, non-stationarized units, and:
 
-  * $\tau^p$ is the pension contribution tax rate
-  * $g_{NDC,t}$ the rate of growth applied to contributions.
-    * For example, In the Italian system, $g_{NDC,t}$ is the mean nominal GDP growth rate in the 5 years before seniority
-    * i.e., $g_{NDC,t}=\prod_{j=i}^{R-1}\bar{g}_{j}$
-    * Note, this is not $g_y$. In the SS, it's $(\bar{g}_{y} + \bar{g}_{n})$, and in the transition path equilibrium, it's not a function of exogenous variables since the growth rate of nominal GDP is endogenous.
-  * $\delta_{R, t}$ is the conversion coefficient at time $t$ and its calculation is detailed below.
+  * $\tau^{p}_{u,t-s+u}$ is the notional contribution rate (`tau_p`) that the household's cohort faced at working age $u$, in period $t-s+u$. It sets the share of labor income credited to the household's notional account. It is not a tax: it is not deducted from household income or counted as government revenue. The only payroll tax households pay is `tau_payroll`, which applies to all labor income under every pension system
+  * $g_{NDC,t}$ is the rate credited to notional balances in period $t$. A contribution made at age $u$ earns the rates credited in each period from the next one through the retirement period $R$, in which the first benefit is paid. This is the timing of private savings in the household's problem, where a stock carried into a period earns that period's return, and it is the timing the conversion coefficient $\delta_{R}$ assumes: its annuity factor $dir_{R}$ values the balance in period $R$ and does not discount the first payment. With the discount rate equal to the credited rate, $k = 0$, and $ind_R = 0$, the expected present value of the benefits in period $R$ therefore equals the notional balance. The credited rate is the growth realized from period $t-1$ to period $t$ of the measure chosen with `ndc_growth_rate`. Because model aggregates are stationarized by $e^{g_y t}$ and by population, the growth of an aggregate $X$ is recovered from its stationarized value $\hat{X}$ as
+
+    ```{math}
+    1 + g_{X,t} = \frac{\hat{X}_{t}}{\hat{X}_{t-1}}e^{g_y}(1 + g_{n,t-1})
+    ```
+
+    where $g_{n,t-1}$ is population growth from period $t-1$ to $t$. The options are:
+    * `'Curr GDP'`: the growth of real GDP, $X = Y$
+    * `'wage bill'`: the growth of total real labor earnings, $X = wL$ (as in Latvia and Poland)
+    * `'avg wage'`: the growth of real labor earnings per person, $\frac{\hat{w}_t\hat{L}_t}{\hat{w}_{t-1}\hat{L}_{t-1}}e^{g_y} - 1$ (as in Sweden and Norway)
+    * `'r'`: the interest rate on household savings, $r_{p,t}$
+    * `'LR GDP'` (the default): the constant long-run growth rate of real GDP, $e^{g_y}(1 + \bar{g}_{n}) - 1$
+    * `'exogenous'`: a path of real annual rates entered with `ndc_growth_rate_exog_annual` and converted to model-period rates, which is not tied to any variable in the model (for example, a rate set by law or a forecast from outside the model)
+
+    All of these equal their long-run values in the steady state, except `'r'`, which equals the steady-state interest rate, and `'exogenous'`, which equals the last value of its path. Growth into period 0 uses the period-0 level as the level of the period before, and periods before the transition path take the period-0 rate. Some countries credit an average of past growth (for example, Italy credits the 5-year average of GDP growth); the parameter `ndc_growth_avg_years` sets the number of years averaged, with the rate credited in period $t$ being the arithmetic mean of the rates in that period and the preceding periods in the window.
+  * $\delta_{R,s,t}$ is the conversion coefficient and its calculation is detailed below. It, like $R$ and $\tau^p$, takes the values (`k_ret`, `indR`) that apply to the household's birth cohort at the age and period in which the benefit is paid, so that a reform entered through `pension_regimes` with a `max_age_at_start` changes the formula only for the cohorts it covers.
 
   ```{math}
   \delta_{R} = (dir_{R} + ind_{R} - k)^{-1}
@@ -446,13 +470,15 @@ where:
 
 where $k$ is an adjustment that takes into account the number of payments per year.  In particular, $k=0.5 - (6/13n)$, where $n$ is the number of payments per year.  So if the payments are made monthly, $n=12$ and thus $k=0.4615$.
 
-The $dir_{R, t}$ term is an adjustment to make the payments actuarially fair given mortality risk:
+The $dir_{R, t}$ term is an adjustment to make the payments actuarially fair given mortality risk. It is the expected discounted number of payments to a household that is alive at retirement age $R$ and retires in period $t$:
 
   ```{math}
-  dir_{R, t} = \sum_{u=0}^{E+S-R}\left[\prod_{s=R}^{u}(1-\hat{\rho}_{s, t})\right](1+\hat{g}_{y, t})^{-u}
+  dir_{R, t} = \sum_{k=0}^{E+S-R}\left[\prod_{i=0}^{k-1}(1-\hat{\rho}_{R+i, t+i})\right](1+\hat{g}_{y, t})^{-k}
   ```
 
-where $\hat{\rho}_{s,t}$ are the mortality tables used in the pension system at time $t$ and $\hat{g}_{y, t}$ is the long run expected nominal GDP growth rate used in the pension system at time $t$.
+where the empty product (for $k=0$) equals one. The timing follows the household's problem: $\rho_{s}$ is the probability that a household of age $s$ dies before reaching age $s+1$, so the first payment, at age $R$, is certain and the payment at age $R+k$ is received only if the household survives ages $R$ through $R+k-1$. $\hat{g}_{y, t}$ is the rate used to discount payments, chosen with `dir_growth_rate` from the same options as `ndc_growth_rate` (without averaging), with an `'exogenous'` path entered with `dir_growth_rate_exog_annual`. A household that retires in period $t$ uses the value of that rate in period $t$ for all of its payments, as countries typically fix a norm rate in the divisor when a pension is awarded.
+
+$\hat{\rho}_{s,t}$ are the mortality rates used in the pension system, the model's mortality rates averaged over lifetime income groups with the population weights $\lambda_j$. The parameter `ndc_mortality` determines which rates apply. With `'cohort'` (the default), $\hat{\rho}_{R+i, t+i}$ are the rates the retiring cohort faces at each age as it ages through the transition path, as written above. With `'period'`, the rates are those of the period of retirement, $\hat{\rho}_{R+i, t}$ (a period life table). With `'steady state'`, every cohort uses the steady-state rates $\hat{\rho}_{R+i}$. The three coincide in the steady state.
 
 Finally, $ind_{R}$ is an adjustment for survivor benefits.  Since we model households (and not individuals), we set $ind_{R} = 0$ by default.  This can be changed with the parameter `indR` if one would like to account for the fact that households lose members over time.
 
@@ -462,10 +488,14 @@ Given this pension system, the partial derivatives from the household section ar
   :label: eqn:ndc_deriv
   \frac{\partial \theta_{j,u,t+u-s}}{\partial n_{j,s,t}} =
     \begin{cases}
-      \tau^{p}_{t}w_{t}e_{j,s}(1+g_{NDC,t})^{u - s}\delta_{R,t}, & \text{if}\ s<R-1 \\
+      \tau^{p}_{t}w_{t}e_{j,s}(1+g_{NDC})^{R - s}\delta_{R}, & \text{if}\ s<R \\
       0, & \text{if}\ s \geq R \\
     \end{cases}
   ```
+
+for every age $u \geq R$ at which a benefit is paid: a contribution at working age $s$ is credited in each period from $s+1$ through $R$. The derivative is evaluated at a single credited rate $g_{NDC}$ and conversion coefficient $\delta_{R}$.
+
+By default all labor income is credited to the notional account. Setting the boolean parameter `pension_earn_cap` to `True` caps the labor income credited to the account at $f_{2,t}\bar{y}$, where $f_{2,t}$ is the parameter `dc_earn_cap_factor` and $\bar{y}$ is the parameter `avg_labor_inc_t1_model_units`, so that $\min\{w_{t-s+u}e_{j,u,t-s+u}n_{j,u,t-s+u}, f_{2,t-s+u}\bar{y}\}$ replaces $w_{t-s+u}e_{j,u,t-s+u}n_{j,u,t-s+u}$ in equation {eq}`eqn:ndc_pension`. This is the upper cutoff of the notional defined contribution band of the [hybrid system](#hybrid-defined-benefit-and-notional-defined-contribution-system), and the path of $f_{2,t}$ is entered and indexed over time in the way described there. The cutoff that applies to any labor income is the one in effect in the period in which it was earned, and the derivative in equation {eq}`eqn:ndc_deriv` is zero at a working age at which labor income is above the cutoff. The cap applies only to the income credited to the account; the payroll tax `tau_payroll` applies to all labor income.
 
 ##### Points system
 
@@ -473,7 +503,7 @@ Under a points system, the pension amount is given as:
 
   ```{math}
   :label: eqn:ps_pension
-  pension_{j,s,t} = \sum_{s=E}^{R-1}w_{t}e_{j,s,t}n_{j,s,t}\times v_{t} \quad \forall s > R
+  pension_{j,s,t} = \sum_{s=E}^{R-1}w_{t}e_{j,s,t}n_{j,s,t}\times v_{t} \quad \forall s \geq R_{t-s}
   ```
 
 where $v_{t}$ is the value of a point at time $t$
@@ -489,9 +519,182 @@ Given this pension system, the partial derivatives from the household section ar
   \end{cases}
  ```
 
+##### Hybrid defined benefit and notional defined contribution system
+
+The hybrid system pays a defined benefit on labor income up to a cutoff and a notional defined contribution benefit on labor income in a band above that cutoff. The two cutoffs are set relative to average labor income in the first model period, $f_{1,t} \bar{y}$ and $f_{2,t} \bar{y}$ with $0 \leq f_{1,t} \leq f_{2,t}$ in every period, where $f_{1,t}$ is the parameter `db_earn_cap_factor`, $f_{2,t}$ is the parameter `dc_earn_cap_factor`, and $\bar{y}$ is the parameter `avg_labor_inc_t1_model_units`. The value $\bar{y}$ is the average labor income in the current (first) period in model units, taken from an outside model, so the cutoffs do not depend on endogenous variables such as the wage. The user must either supply their own series for each of `db_earn_cap_factor` and `dc_earn_cap_factor`, or supply a single scalar in the list. A series is entered as a list of two or more values by year, starting in the base year, and every year after the last value entered keeps that value; the two lists need not have the same length. A single scalar is the initial factor $f_{1,0}$ (or $f_{2,0}$) of a path that has the growth trend removed from it, $f_{1,t} = f_{1,0}/e^{g_y t}$, which reflects a type of inflation indexation (equation {eq}`eqn:hybrid_indexed` below). The defaults are the scalars $f_{1,0} = 1.0$ and $f_{2,0} = 2.0$, with $\bar{y} = 1.0$, so by default the cutoffs are indexed in this way. To hold a factor constant instead, enter the same value twice, for example `[1.0, 1.0]`. The cutoffs that apply to any labor income are those of the period in which it was earned, so a change in the cutoffs affects the benefits of current workers only through the income they earn after the change, and leaves the benefits earned in earlier years unchanged. A change in a cutoff can also be limited to younger cohorts by entering it through `pension_regimes` (see [Pensions](#pensions)); the cutoffs that apply to any labor income are then those the earner's cohort faces in the period in which it was earned, and $f_{1,t} \leq f_{2,t}$ must hold for every cohort.
+
+How the cutoffs are indexed over time is set by the path of the factors. Because $\bar{y}$ is in stationarized model units (labor income divided by $e^{g_y t}$), the cutoffs in levels are $f_{1,t}\bar{y}e^{g_y t}$ and $f_{2,t}\bar{y}e^{g_y t}$:
+
+  * Constant factors, $f_{1,t} = f_{1,0}$, give cutoffs that grow with labor augmenting technological change, at rate $g_y$.
+  * An indexed system, in which the cutoffs stay fixed in real terms at their initial level, sets the factors as below. This is the path the model builds when a factor is entered as a single scalar.
+    ```{math}
+    :label: eqn:hybrid_indexed
+      f_{1,t} = \frac{f_{1,0}}{e^{g_y t}} \quad\text{and}\quad f_{2,t} = \frac{f_{2,0}}{e^{g_y t}}
+    ```
+    so that the cutoffs are $f_{1,t}\bar{y} = f_{1,0}\bar{y}e^{-g_y t}$ and $f_{2,t}\bar{y} = f_{2,0}\bar{y}e^{-g_y t}$ in model units, where $f_{1,0}$ and $f_{2,0}$ are the initial factor values and $g_y$ is the growth rate of labor augmenting technological change per model period. With $g_y > 0$ these factors fall toward zero, and the steady state uses the last value of each path, so in the long run nearly all labor income lies above both cutoffs and earns no benefit.
+  * Any other kind of indexation is some other transformation of the path of $f_{1,t}$ and $f_{2,t}$. For example, cutoffs that grow at rate $g_c$ per model period in real terms have $f_{1,t} = f_{1,0}e^{(g_c - g_y)t}$.
+
+Labor income $y_{j,s,t} = w_t e_{j,s,t} n_{j,s,t}$ is split into the following parts:
+
+  * Labor income up to $f_{1,t} \bar{y}$ earns a defined benefit, computed with the formula and parameters ($R$, $ny$, $Cy$, $\alpha^{DB}$) of the [defined benefit system](#defined-benefit-system) applied to this capped income, $\min\{y_{j,s,t}, f_{1,t} \bar{y}\}$.
+  * Labor income between $f_{1,t} \bar{y}$ and $f_{2,t} \bar{y}$ earns a notional defined contribution benefit, paid in addition to the defined benefit. The household's notional account is credited with $\tau^{p} \max\{\min\{y_{j,s,t}, f_{2,t} \bar{y}\} - f_{1,t} \bar{y}, 0\}$, and the benefit is computed with the formula and parameters ($\tau^p$, the credited rate $g_{NDC}$ set by `ndc_growth_rate` and `ndc_growth_avg_years`, and the conversion coefficient $\delta_R$ with its discount rate `dir_growth_rate`) of the [notional defined contribution system](#notional-defined-contribution-system).
+  * Labor income above $f_{2,t} \bar{y}$ earns no pension benefit.
+
+The cutoffs determine only which income earns which benefit. They do not change what the household pays: as under the other pension systems, the payroll tax `tau_payroll` applies to all labor income $y_{j,s,t}$, with no cap, and the notional rate `tau_p` is used only to credit the notional account, not deducted from household income.
+
+Define the labor income in each band as
+
+  ```{math}
+  :label: eqn:hybrid_bands
+    y^{DB}_{j,s,t} = \min\{w_t e_{j,s,t}n_{j,s,t}, f_{1,t}\bar{y}\} \quad\text{and}\quad y^{NDC}_{j,s,t} = \max\bigl\{\min\{w_t e_{j,s,t}n_{j,s,t}, f_{2,t}\bar{y}\} - f_{1,t}\bar{y}, 0\bigr\}
+  ```
+
+The pension amount under the hybrid system is then the sum of the two benefits:
+
+  ```{math}
+  :label: eqn:hybrid_pension
+  \begin{split}
+   pension_{j,s,t} = &\biggl[\frac{\sum_{u=R-ny}^{R-1}y^{DB}_{j,u,t-s+u}}{ny}\biggr]\times Cy \times \alpha^{DB}_{j,s,t} \\
+   &+ \biggl[\sum_{u=E}^{R-1}\tau^{p}_{u,t-s+u}y^{NDC}_{j,u,t-s+u}\prod_{a=u+1}^{R}(1 + g_{NDC,t-s+a})\biggr]\delta_{R,s,t} \quad \forall s \geq R
+  \end{split}
+  ```
+
+where, as in the separate systems, each sum runs over the household's own earnings history (so $y^{DB}_{j,u,t-s+u}$ and $y^{NDC}_{j,u,t-s+u}$ use the cutoffs $f_{1,t-s+u}\bar{y}$ and $f_{2,t-s+u}\bar{y}$ of the period in which the household was age $u$) and the parameters are those that apply to the household's birth cohort. Along the transition path the notional balances are credited with the same time-varying rates as under the notional defined contribution system. Setting $f_{1,t}$ above all labor income gives the defined benefit system, and setting $f_{1,t} = 0$ with $f_{2,t}$ above all labor income gives the notional defined contribution system. Conversely, setting $f_{1,t} = f_{2,t}$ gives the defined benefit system with its covered earnings capped at $f_{1,t}\bar{y}$, and setting $f_{1,t} = 0$ gives the notional defined contribution system capped at $f_{2,t}\bar{y}$; the same two capped systems are selected directly, without the hybrid, by the parameter `pension_earn_cap` described in the two sections above. As in the other systems, the benefit is scaled by `replacement_rate_adjust`.
+
+Given this pension system, the partial derivative of the benefit with respect to labor supply at a working age $s < R$ is the defined benefit derivative in equation {eq}`eqn:db_deriv` when the household's labor income is below $f_{1,t} \bar{y}$, the notional defined contribution derivative in equation {eq}`eqn:ndc_deriv` when it is between $f_{1,t} \bar{y}$ and $f_{2,t} \bar{y}$, and zero when it is above $f_{2,t} \bar{y}$.
+
+(SecGovPensionsHybridDBFDC)=
+##### Hybrid defined benefit and funded defined contribution system
+
+The hybrid defined benefit and funded defined contribution (DB-FDC) system, selected with `pension_system` set to `Hybrid DB-FDC`, has the same structure as the [hybrid DB-NDC system](#hybrid-defined-benefit-and-notional-defined-contribution-system), with an individual account of the {ref}`funded defined contribution pillar <SecGovPensionsFDC>` in place of the notional account. It uses the same cutoffs, $f_{1,t}\bar{y}$ and $f_{2,t}\bar{y}$ with $0 \leq f_{1,t} \leq f_{2,t}$, set and indexed in the same way by `db_earn_cap_factor`, `dc_earn_cap_factor`, and `avg_labor_inc_t1_model_units`, and they can be changed by cohort through `pension_regimes` in the same way. Labor income $y_{j,s,t} = w_t e_{j,s,t} n_{j,s,t}$ is split into the following parts:
+
+  * Labor income up to $f_{1,t} \bar{y}$ earns a defined benefit, $y^{DB}_{j,s,t}$ in equation {eq}`eqn:hybrid_bands`, computed with the formula and parameters of the [defined benefit system](#defined-benefit-system), exactly as under the hybrid DB-NDC system. This is the public pension:
+
+  ```{math}
+  :label: eqn:hybrid_db_fdc_pension
+   pension_{j,s,t} = \biggl[\frac{\sum_{u=R-ny}^{R-1}y^{DB}_{j,u,t-s+u}}{ny}\biggr]\times Cy \times \alpha^{DB}_{j,s,t} \quad \forall s \geq R
+  ```
+
+  * Labor income between $f_{1,t} \bar{y}$ and $f_{2,t} \bar{y}$ pays the FDC contribution rate $\tau^{fdc}_{s,t}$ (`fdc_tau`) into the household's individual account, so the contribution {eq}`eqn:fdc_contrib` is paid on the band $y^{NDC}_{j,s,t}$ of equation {eq}`eqn:hybrid_bands`, with $f^{lo}_{s,t} = f_{1,t}$ and $f^{hi}_{s,t} = f_{2,t}$ whatever the values of `fdc_earn_floor_factor` and `pension_earn_cap`. The account accumulates, is annuitized at the retirement age, and enters the household problem, the capital market, and bequests as described for the {ref}`funded defined contribution pillar <SecGovPensionsFDC>`.
+  * Labor income above $f_{2,t} \bar{y}$ earns no pension benefit and pays no FDC contribution.
+
+As under the hybrid DB-NDC system, the payroll tax `tau_payroll` applies to all labor income and finances the defined benefit, which is scaled by `replacement_rate_adjust`. Unlike the notional rate `tau_p`, however, FDC contributions are paid out of the household's income into its account, and the annuity bought with the account is paid by the FDC fund, not the government, so it is not part of $pension_{j,s,t}$ or of government pension outlays. The labor supply decision values the FDC band as in equation {eq}`eqn:fdc_foc`, with or without the value of the annuity depending on `pension_FOC_linkage`; the defined benefit band adds no term to it, as under the other pay-as-you-go systems. The FDC contribution rate should be positive under this system: with $\tau^{fdc} = 0$ it is the defined benefit system with covered earnings capped at $f_{1,t}\bar{y}$, and `OG-Core` warns.
+
+The same economy can be specified without this system, by selecting the `Defined Benefits` system with `pension_earn_cap` true and setting the funded defined contribution floor `fdc_earn_floor_factor` equal to `db_earn_cap_factor`. The hybrid DB-FDC system ties the two bands together, so that the funded band always starts where the defined benefit band ends, including when the cutoffs are changed by cohort.
+
+(SecGovPensionsFDC)=
+##### Funded defined contribution pillar
+
+In addition to the public pension system selected with `pension_system`, `OG-Core` can model a funded defined contribution (FDC) pillar: mandatory individual accounts that are invested in the economy's assets and converted to a life annuity at retirement. Unlike the five systems above, which are pay-as-you-go, the FDC pillar is not part of the government budget. Contributions are not government revenue, benefits are not government outlays, and the assets held for the accounts add to the capital stock. The only flows between the fund and the government are the spread the fund earns when the accounts are credited less than the portfolio return (see {ref}`the fund's spread and reserve <fund-spread-and-reserve>` below), which is zero by default. The pillar runs alongside whichever `pension_system` is selected, so it can model, for example, a notional defined contribution system with a funded premium pension (as in Sweden) or a reform that moves younger cohorts from a pay-as-you-go system to individual accounts. It is turned on by a positive contribution rate `fdc_tau` ($\tau^{fdc}$, zero by default), which, like the other cohort pension parameters, can be changed by birth cohort through `pension_regimes`. For example, starting from a baseline with `pension_system` set to `Notional Defined Contribution` and `tau_p` of 0.16, the following reform moves 4 of the 16 percentage points of contributions into funded accounts for cohorts aged 40 or younger in 2025, while older cohorts keep the baseline system:
+
+```python
+p.update_specifications(
+    {
+        "pension_regimes": [
+            {
+                "year": 2025,
+                "max_age_at_start": 40,
+                "tau_p": 0.12,
+                "fdc_tau": 0.04,
+            }
+        ]
+    }
+)
+```
+
+**Contributions.** At each working age $s < R$, a household pays a share $\tau^{fdc}_{s,t}$ of the labor income in the FDC earnings band into its account, out of that period's resources:
+
+  ```{math}
+  :label: eqn:fdc_contrib
+  C^{fdc}_{j,s,t} = \tau^{fdc}_{s,t}\Bigl(\min\bigl\{\max\{y_{j,s,t}, f^{lo}_{s,t}\bar{y}\}, f^{hi}_{s,t}\bar{y}\bigr\} - f^{lo}_{s,t}\bar{y}\Bigr) \quad\text{for}\quad s < R
+  ```
+
+where $y_{j,s,t} = w_t e_{j,s,t} n_{j,s,t}$ is labor income, $\bar{y}$ is `avg_labor_inc_t1_model_units`, and $f^{lo}_{s,t}$ is `fdc_earn_floor_factor` (zero by default). There is no cap specific to the FDC pillar: the cap is the one shared with the [notional defined contribution system](#notional-defined-contribution-system), so $f^{hi}_{s,t}$ is `dc_earn_cap_factor` when `pension_earn_cap` is true, whichever `pension_system` is selected, and infinite otherwise. With `pension_system` set to `Notional Defined Contribution` and `pension_earn_cap` true, the notional and funded accounts are therefore credited on the same capped earnings, as in Sweden. Setting `fdc_earn_floor_factor` to the same values as `db_earn_cap_factor` instead makes the funded accounts cover only the earnings above a defined benefit band. The {ref}`hybrid DB-FDC system <SecGovPensionsHybridDBFDC>` sets this band directly: under it, $f^{lo}_{s,t}$ is `db_earn_cap_factor` and $f^{hi}_{s,t}$ is `dc_earn_cap_factor`, whatever `fdc_earn_floor_factor` and `pension_earn_cap`. The floor is entered and indexed in the same way as the [hybrid system's](#hybrid-defined-benefit-and-notional-defined-contribution-system) cutoffs: a single value $f$ is the path $f e^{-g_y t}$, fixed in real terms, and a list of values by year is used as entered (to hold a cutoff fixed in model units, so that it grows with wages, enter the same value twice). As for the other systems, the cutoffs that apply to any labor income are those the earner's cohort faces in the period in which it is earned, and `pension_regimes` can change them by cohort. With `pension_earn_cap` true, `dc_earn_cap_factor` must be at least `fdc_earn_floor_factor` wherever $\tau^{fdc}$ is positive. No contributions are paid from the retirement age on.
+
+**Return on the accounts.** The accounts are credited the FDC return
+
+  ```{math}
+  :label: eqn:fdc_return
+  r_{fdc,s,t} = r_{p,t} - \varphi_{s,t}
+  ```
+
+where $r_{p,t}$ is the household portfolio return {eq}`eq_portfolio_return` and $\varphi_{s,t}$ is the wedge `r_fdc_wedge` (zero by default) on the return earned at age $s$ in period $t$. A positive wedge represents, for example, the fees charged for managing the accounts; a negative wedge means the accounts earn more than household savings. The wedge is a cohort pension parameter: the wedge that applies to an account in any period is the one the account holder's cohort faces in that period, and `pension_regimes` can change it by cohort. A single value is held constant over the time path (it is not indexed to trend growth).
+
+**Accumulation.** End-of-period holdings $h_{j,s,t} = a_{j,s,t} + C^{fdc}_{j,s,t}$ earn the FDC return with the same timing as private savings: holdings carried from age $s$ in period $t$ earn $r_{fdc,s+1,t+1}$. In stationarized units,
+
+  ```{math}
+  :label: eqn:fdc_accum
+  \hat{a}_{j,s+1,t+1} = (1 + r_{fdc,s+1,t+1})e^{-g_y}\hat{h}_{j,s,t} \quad\text{for}\quad s < R
+  ```
+
+so each contribution earns the return in every period from the one after it is made through the retirement period itself (the same window over which notional balances are credited). If the household dies before retirement, its holdings and their FDC return go to bequests, together with its private savings.
+
+**Annuitization.** At the retirement age $R$ the balance buys an actuarially fair life annuity-due, fixed in real terms (so falling at rate $e^{-g_y}$ in stationarized units), with the first payment in period $R$:
+
+  ```{math}
+  :label: eqn:fdc_annuity
+  \hat{P}_{j,R,t} = \frac{\hat{a}_{j,R,t}}{\ddot{a}_{j,R,t}}, \qquad \ddot{a}_{j,s,t} = 1 + \frac{1 - \rho_{j,s,t}}{1 + r_{fdc,s+1,t+1}}\ddot{a}_{j,s+1,t+1}, \qquad \ddot{a}_{j,E+S,t} = 1
+  ```
+
+The annuity is priced on the mortality rates of the household's own lifetime income group along its cohort's life and on the path of $r_{fdc}$ the household foresees, so that each group's annuity pool pays out exactly what it holds. After retirement, $\hat{h}_{j,s,t} = \hat{a}_{j,s,t} - \hat{P}_{j,s,t}$, and the holdings of those who die stay in the pool, shared among the survivors:
+
+  ```{math}
+  :label: eqn:fdc_pool
+  \hat{a}_{j,s+1,t+1} = \frac{(1 + r_{fdc,s+1,t+1})e^{-g_y}}{1 - \rho_{j,s,t}}\hat{h}_{j,s,t} \quad\text{for}\quad s \geq R
+  ```
+
+Households alive when the transition path begins start from the FDC holdings of their age in the baseline steady state (zero if the baseline has no FDC pillar), scaled for the period-0 population in the same way as their private savings. Their balances earn the FDC return of period 0, and those already retired re-annuitize their remaining balances on the new path of $r_{fdc}$.
+
+**Household problem.** The household budget constraint includes $-C^{fdc}_{j,s,t} + P_{j,s,t}$. With `pension_FOC_linkage` set to true, the household recognizes that a contribution buys a future annuity, and the first order condition for labor supply values that annuity rather than treating the contribution as a tax. At a working age $s < R$, the FDC pillar then adds to the marginal benefit of labor
+
+  ```{math}
+  :label: eqn:fdc_foc
+  -\frac{u'(c_{j,s,t})}{\tilde{p}_t}\frac{\partial C^{fdc}_{j,s,t}}{\partial n_{j,s,t}} + \frac{\partial C^{fdc}_{j,s,t}}{\partial n_{j,s,t}}m_{j,s,t}\sum_{u=R}^{E+S}\beta_j^{u-s}\prod_{i=s}^{u-1}(1 - \rho_{j,i})e^{(1-\sigma)g_y(u-s)}\frac{u'(c_{j,u,t+u-s})}{\tilde{p}_{t+u-s}}e^{-g_y(u-R)}
+  ```
+
+where $m_{j,s,t}$ is the benefit at age $R$ bought by a unit contributed at age $s$. Along a consumption path that satisfies the savings Euler equation, contributions before retirement are valued like private saving, and the annuity adds the value of its mortality credits. With `pension_FOC_linkage` set to false (the default), the household chooses labor as if its annuity did not depend on its contributions: only the first term of {eq}`eqn:fdc_foc`, the cost of the contribution, enters the first order condition, so the contribution acts on labor supply like a tax on the earnings in the FDC band, while the account and the annuity are still computed from actual contributions. This is how the pay-as-you-go systems are treated, none of which includes the value of the benefit an extra unit of labor earns in the labor first order condition.
+
+Where the FDC earnings band starts above zero, as under the hybrid DB-FDC system or with a positive `fdc_earn_floor_factor`, the marginal return to labor changes discretely at the floor of the band, whatever the value of `pension_FOC_linkage`. The default `hybr` root finder for the household problem may then fail to converge, and `FOC_root_method` set to `lm` can be used instead.
+
+**Aggregates.** The balances the fund owes households, $\hat{F}_t$, are the end-of-period holdings aggregated like household savings {eq}`EqMarkClr_Bt`, with immigrants arriving with the holdings per survivor of their age. The fund invests them in the same portfolio as household savings.
+
+(fund-spread-and-reserve)=
+**The fund's spread and reserve.** The fund earns $r_{p,t}$ on the balances it owes but credits the accounts only $r_{fdc,s,t}$, so it earns the spread
+
+  ```{math}
+  :label: eqn:fdc_spread
+  \hat{\Pi}^{fdc}_t = \sum_{s=E+1}^{E+S}\sum_{j=1}^{J}\varphi_{s,t}\,\hat{f}_{j,s,t}
+  ```
+
+where $\hat{f}_{j,s,t}$ are the balances owed to members of age $s$ in lifetime income group $j$ at the start of period $t$ (the terms of $\hat{F}_t$, including the balances of members who died before retirement, which are bequeathed with the FDC return). The spread is negative when the wedge is negative. The fund keeps the spread only temporarily, in an FDC fund reserve $\hat{Z}^{fdc}_t$ that is invested in the household portfolio and earns $r_{p,t}$. The reserve pays FDC fund revenue $\hat{\Psi}^{fdc}_t \geq 0$ to the government and receives transfers $\hat{\Phi}^{fdc}_t \geq 0$ from it:
+
+  ```{math}
+  :label: eqn:fdc_reserve
+  e^{g_y}\left(1 + \tilde{g}_{n,t+1}\right)\hat{Z}^{fdc}_{t+1} = (1 + r_{p,t})\hat{Z}^{fdc}_t + \hat{\Pi}^{fdc}_t - \hat{\Psi}^{fdc}_t + \hat{\Phi}^{fdc}_t
+  ```
+
+On the transition path the reserve starts at $\hat{Z}^{fdc}_0 = 0$ and builds up until the budget closure rule begins in period $T_{G1}$ (see Section {ref}`SecUnbalGBCcloseRule`):
+
+  * In periods $t < T_{G1} - 1$, the reserve accumulates the spread and its own return. It is capped at $\bar{z}\hat{Y}_{t+1}$, where $\bar{z}$ is `fdc_fund_reserve_max_GDPratio` (0.5 by default; zero means the fund never holds a reserve), and any amount above the cap is paid to the government as FDC fund revenue $\hat{\Psi}^{fdc}_t$. The reserve has no floor, so a negative wedge runs a deficit, and $\hat{\Phi}^{fdc}_t = 0$.
+  * At the end of period $T_{G1} - 1$, the whole balance is paid to the government, or, if the reserve is in deficit, the government covers it with a transfer $\hat{\Phi}^{fdc}_{T_{G1}-1}$.
+  * From period $T_{G1}$ on, the reserve is zero, and the spread is paid to the government each period, or covered by it if negative: $\hat{\Psi}^{fdc}_t - \hat{\Phi}^{fdc}_t = \hat{\Pi}^{fdc}_t$.
+
+In the steady state, the fund holds no reserve, $\bar{Z}^{fdc} = 0$, and $\bar{\Psi}^{fdc} - \bar{\Phi}^{fdc} = \bar{\Pi}^{fdc}$. Paying the reserve out when the closure rule begins means the rule that stabilizes government debt also absorbs the reserve, and the economy can reach the steady state by the end of the time path. Net FDC fund revenue $\hat{\Psi}^{fdc}_t - \hat{\Phi}^{fdc}_t$ enters the government budget constraint {eq}`EqUnbalGBCbudgConstr`, but it is not tax revenue. The fund's owed balances and its reserve add to domestic savings in the capital market, $K^d_t + D^d_t = B_t + F_t + Z^{fdc}_t$.
+
+**Modeling choices to note.**
+
+  * The bequest motive is over private savings only: households do not value the FDC balances bequeathed if they die before retirement.
+  * Contributions are paid from after-tax income, and the fund's returns and the annuity benefits are untaxed, as pay-as-you-go pension benefits are.
+  * The fund's returns are not included in before-tax income or in the income used to calibrate the factor that converts model units to dollars.
+  * Domestic capital $K^d_t$ includes the fund's holdings.
+  * The FDC earnings cap is the one shared with the notional defined contribution system (`dc_earn_cap_factor`, applied when `pension_earn_cap` is true), and the floor `fdc_earn_floor_factor` is indexed like the shared cutoffs: a single value is fixed in real terms.
+  * Contributions stop at the retirement age.
+  * The wedge `r_fdc_wedge` is a spread the fund keeps, and it flows to the government budget (through the temporary reserve on the time path). It is not a resource cost: fees are not paid to an asset manager outside the model.
+  * When `initial_wealth_ratio` rescales initial private savings, initial FDC holdings are not rescaled.
+
 ##### Aggregate Pension Spending
 
-Total pension spending is the sum of the pension payments to each household in the model:
+Total pension spending is the sum of the public pension payments to each household in the model (benefits from the funded defined contribution pillar are paid by the fund, not the government, and are not included):
 
   ```{math}
   :label: EqPensionSpending
@@ -529,10 +732,10 @@ Total pension spending is the sum of the pension payments to each household in t
   ```{math}
   :label: EqUBIubi_nom_jst0
     \begin{split}
-      ubi^{nom}_{j,s,t=0} = \min\Bigl(&\texttt{ubi_nom_max}, \\
-      &\texttt{ubi_nom_017} * \texttt{ubi_num_017_mat}_{j,s} + \\
-      &\texttt{ubi_nom_1864} * \texttt{ubi_num_1864_mat}_{j,s} + \\
-      &\texttt{ubi_nom_65p} * \texttt{ubi_num_65p_mat}_{j,s}\Bigr) \quad\forall j,s
+      ubi^{nom}_{j,s,t=0} = \min\Bigl(&\texttt{ubi\_nom\_max}, \\
+      &\texttt{ubi\_nom\_017} * \texttt{ubi\_num\_017\_mat}_{j,s} + \\
+      &\texttt{ubi\_nom\_1864} * \texttt{ubi\_num\_1864\_mat}_{j,s} + \\
+      &\texttt{ubi\_nom\_65p} * \texttt{ubi\_num\_65p\_mat}_{j,s}\Bigr) \quad\forall j,s
     \end{split}
   ```
 
@@ -574,6 +777,14 @@ With the assumption of `baseline_spending=True`, the level of spending in the re
     G^{reform}_t = \alpha^{BS}_{G,t}G^{baseline}_{t}
   ```
 
+Foreign aid to the domestic government, $FA_t$, is treated the same way. In the baseline simulation, and in the reform when `baseline_spending=False`, foreign aid is a fraction $\alpha_{FA,t}$ of GDP. When `baseline_spending=True`, foreign aid in the reform is held to its level in the baseline, scaled by the time-varying parameter `alpha_bs_FA`:
+
+  ```{math}
+    FA^{reform}_t = \alpha^{BS}_{FA,t}FA^{baseline}_{t}
+  ```
+
+This means that changes to `alpha_FA` in the reform have no effect when `baseline_spending=True`; use `alpha_bs_FA` to change the level of foreign aid relative to the baseline instead.
+
 Note that the budget closure rule (described in Section ref{`SecUnbalGBCcloseRule`}) still takes effect in the case of `baseline_spending=True`.  What this means is that the relation described above holds until the period in which the closure rules takes effect.  Once the closure rule begins, the path of $G$ (and/or $TR$, depending on the closure rule used) will adjust as determined by the rule to close the government budget in the long run.
 
 (SecUnbalGBCrev)=
@@ -583,30 +794,36 @@ Note that the budget closure rule (described in Section ref{`SecUnbalGBCcloseRul
 
   ```{math}
   :label: EqHHBC3
+  \begin{aligned}
     p_t c_{j,s,t} + &\sum_{i=1}^I (1 + \tau^{c}_{i,t})p_{i,t}c_{min,i} + b_{j,s+1,t+1} = \\
     &(1 + r_{p,t})b_{j,s,t} + w_t e_{j,s} n_{j,s,t} ... \\
     &\qquad +\: (1-\tau^{bq}_t)bq_{j,s,t} + rm_{j,s,t} + tr_{j,s,t} + ubi_{j,s,t} + pension_{j,s,t} - tax_{j,s,t}  \\
     &\qquad\quad\forall j,t\quad\text{and}\quad E+1\leq s\leq E+S \quad\text{where}\quad b_{j,E+1,t}=0
+  \end{aligned}
   ```
 
   where we defined the tax liability function $tax_{j,s,t}$ in {eq}`EqTaxCalcLiabETR` as effective tax rate times respective total income and wealth. The transfer distribution function $\eta_{j,s,t}$ can vary by lifetime ability group $j$, age $s$, and time period $t$. Households also remit tax on bequests received ($\tau^{bq}$) and on consumption ($\tau^c$). And government revenue from the corporate income tax rate schedule $\tau^{corp}_{m,t}$ and the tax on depreciation expensing schedule $\delta^\tau_{m,t}$ enters the firms' profit function in each industry $m$.
 
   ```{math}
   :label: EqFirmsProfit2
+  \begin{aligned}
     PR_{m,t} &= (1 - \tau^{corp}_{m,t})\Bigl[p_{m,t}F(K_{m,t},K_{g,m,t},L_{m,t}) - w_t L_{m,t}\Bigr] - \\
     &\quad\quad\quad\quad\quad \bigl(r_t + \delta_{M,t}\bigr)K_{m,t} + \left(\tau^{corp}_{m,t}\delta^\tau_{m,t} + \tau^{inv}_{m,t}\delta_{M,t}\right)K_{m,t} \quad\forall m,t
+  \end{aligned}
   ```
 
   We define total government revenue from taxes in terms of the numeraire good as the following,
 
   ```{math}
   :label: EqUnbalGBCgovRev
+  \begin{aligned}
     Rev_t &= \underbrace{\sum_{m=1}^M\Bigl[\tau^{corp}_{m,t}\bigl(p_{m,t}Y_{m,t} - w_t L_{m,t}\bigr) - \bigl(\tau^{corp}_{m,t}\delta^\tau_{m,t} + \tau^{inv}_{m,t}\delta_{M,t}\bigr)K_{m,t}\Bigr]}_{\text{corporate income tax revenue}} \\
     &\quad + \underbrace{\sum_{s=E+1}^{E+S}\sum_{j=1}^J\lambda_j\omega_{s,t}\tau^{etr,xy}_{s,t}\left(x_{j,s,t},y_{j,s,t}\right)\bigl(x_{j,s,t} + y_{j,s,t}\bigr)}_{\text{household income tax revenue}} \\
     &\quad + \underbrace{\sum_{s=E+1}^{E+S}\sum_{j=1}^J\sum_{i=1}^I\lambda_j\omega_{s,t}\tau^{c}_{i,t}p_{i,t}c_{i,j,s,t}}_{\text{consumption tax revenue}} \\
     &\quad + \underbrace{\sum_{s=E+1}^{E+S}\sum_{j=1}^J\lambda_j\omega_{s,t}\tau^{etr,w}_{t}b_{j,s,t}}_{\text{wealth tax revenue}}\\
     &\quad + \underbrace{\sum_{s=E+1}^{E+S}\sum_{j=1}^J\lambda_j\omega_{s,t}\tau^{bq}_{t}bq_{j,s,t}}_{\text{bequest tax revenue}}
     \quad\forall t
+  \end{aligned}
   ```
 
   where household labor income is defined as $x_{j,s,t}\equiv w_t e_{j,s}n_{j,s,t}$ and capital income $y_{j,s,t}\equiv r_{p,t} b_{j,s,t}$.
@@ -615,14 +832,14 @@ Note that the budget closure rule (described in Section ref{`SecUnbalGBCcloseRul
 (SecUnbalGBCbudgConstr)=
 ## Government Budget Constraint
 
-  Let the level of government debt in period $t$ be given by $D_t$. The government budget constraint requires that government revenue $Rev_t$, external foreign assistance, $FA_t$, plus the budget deficit ($D_{t+1} - D_t$) equal expenditures on interest on the debt, government spending on public goods $G_t$, total infrastructure investments $I_{g,t}$, total pension outlays, total transfer payments to households $TR_t$, and $UBI_t$ every period $t$,
+  Let the level of government debt in period $t$ be given by $D_t$. The government budget constraint requires that government revenue $Rev_t$, external foreign assistance, $FA_t$, plus the budget deficit ($D_{t+1} - D_t$) equal expenditures on interest on the debt, government spending on public goods $G_t$, total infrastructure investments $I_{g,t}$, total pension outlays, total transfer payments to households $TR_t$, and $UBI_t$ every period $t$. When the funded defined contribution pillar is on, net FDC fund revenue $\Psi^{fdc}_t - \Phi^{fdc}_t$ also enters the constraint (see {ref}`SecGovPensionsFDC`),
 
   ```{math}
   :label: EqUnbalGBCbudgConstr
-    D_{t+1} + Rev_t + FA_t = (1 + r_{gov,t})D_t + p_{g,t}G_t + p_{I_g,t}I_{g,t} + Pensions_t + TR_t + UBI_t  \quad\forall t
+    D_{t+1} + Rev_t + \Psi^{fdc}_t + FA_t = (1 + r_{gov,t})D_t + p_{g,t}G_t + p_{I_g,t}I_{g,t} + Pensions_t + TR_t + UBI_t + \Phi^{fdc}_t  \quad\forall t
   ```
 
-  where $G_t$ and $I_{g,t}$ are quantities of composite government consumption and infrastructure goods. Their prices are determined by the final two rows of the input-output matrix, $p_{g,t}=\sum_m\pi_{I+1,m}p_{m,t}$ and $p_{I_g,t}=\sum_m\pi_{I+2,m}p_{m,t}$. Other fiscal flows are denominated in units of industry $M$, the numeraire ($p_{M,t}=1$).
+  where $r_{gov,t}$ is the interest rate paid by the government defined in equation {eq}`EqUnbalGBC_rate_wedge` below, $G_{t}$ is the quantity of the composite government consumption good, $I_{g,t}$ is the quantity of the composite infrastructure investment good, $TR_{t}$ are non-pension government transfers, $UBI_t$ is the total UBI transfer outlays across households in time $t$, and $\Psi^{fdc}_t$ and $\Phi^{fdc}_t$ are the FDC fund revenue paid to the government and the transfers the government pays the fund, both zero when the pillar is off or `r_fdc_wedge` is zero. The prices of the two government composites are determined by the input-output matrix rows for government consumption and infrastructure investment, $p_{g,t}=\sum_m\pi_{I+1,m}p_{m,t}$ and $p_{I_g,t}=\sum_m\pi_{I+2,m}p_{m,t}$. All other variables in {eq}`EqUnbalGBCbudgConstr` are real variables denominated in units of current-period output in industry $M$ the numeraire ($p_{M,t}=1$ for all $t$).
 
   We assume that government spending on public goods in terms of the numeraire good is a fixed fraction of GDP each period in the initial periods.
 
@@ -670,7 +887,7 @@ Note that the budget closure rule (described in Section ref{`SecUnbalGBCcloseRul
   Despite the model having no aggregate risk, it may be helpful to build in an interest rate differential between the rate of return on private capital and the interest rate on government debt. Doing so helps to add realism by including a risk premium. `OG-Core` allows users to set an exogenous wedge between these two rates. `OG-Core` also allows for the risk premium on debt to be a quadratic function of the debt-to-GDP ratio. The interest rate on government debt is given by:
 
   ```{math}
-    :label: EqUnbalGBC_rate_wedge
+  :label: EqUnbalGBC_rate_wedge
     r_{gov, t} = (1 - \tau_{d, t})r_{t} - \mu_{d} + \beta_{1}\frac{D_t}{Y_t} + \beta_{2}\left(\frac{D_t}{Y_t}\right)^2
   ```
 

@@ -203,8 +203,9 @@ def get_biz_tax(w, Y, L, K, p_m, p, m, method):
         R_{t}^{b} = \sum_{m=1}^{M}\tau_{m,t}^{b}(Y_{m,t} - w_{t}L_{m,t}) -
         \tau_{m,t}^{b}\delta_{m,t}^{\tau}K_{m,t}^{\tau}
         - \tau^{inv}_{m,t}I_{m,t}
+
     Args:
-        r (array_like): real interest rate
+        w (array_like): wage
         Y (array_like): aggregate output for each industry
         L (array_like): aggregate labor demand for each industry
         K (array_like): aggregate capital demand for each industry
@@ -268,6 +269,7 @@ def net_taxes(
     e,
     etr_params,
     p,
+    ndc_rates=None,
 ):
     """
     Calculate net taxes paid for each household.
@@ -293,15 +295,17 @@ def net_taxes(
         e (Numpy array): effective labor units
         etr_params (list): list of effective tax rate function parameters
         p (OG-Core Specifications object): model parameters
+        ndc_rates (NDCRates): calendar paths of the NDC credited and
+            discount rates (``pensions.ndc_rates_path``); None for the
+            steady-state rates
 
     Returns:
         net_tax (Numpy array): net taxes paid for each household
 
     """
     T_I = income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p)
-    # TODO: replace "1" with Y in the args below when want NDC functions
     pension = pensions.pension_amount(
-        r, w, n, 1, theta, t, j, shift, method, e, factor, p
+        r, w, n, ndc_rates, theta, t, j, shift, method, e, factor, p
     )
     T_BQ = bequest_tax_liab(r, b, bq, t, j, method, p)
     T_W = wealth_tax_liab(r, b, t, j, method, p)
@@ -355,6 +359,9 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
                 tax_filer = p.income_tax_filer[t : t + length, j].reshape(
                     length, 1
                 )
+                tau_payroll = p.tau_payroll[t : t + length, j].reshape(
+                    length, 1
+                )
             else:
                 labor_income_tax_compliance_rate = (
                     p.labor_income_tax_noncompliance_rate[t : t + length, j]
@@ -363,6 +370,7 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
                     p.capital_income_tax_noncompliance_rate[t : t + length, j]
                 )
                 tax_filer = p.income_tax_filer[t : t + length, j]
+                tau_payroll = p.tau_payroll[t : t + length, j]
         elif method == "TPI_scalar":
             labor_income_tax_compliance_rate = (
                 p.labor_income_tax_noncompliance_rate[0, j]
@@ -371,6 +379,7 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
                 p.capital_income_tax_noncompliance_rate[0, j]
             )
             tax_filer = p.income_tax_filer[0, j]
+            tau_payroll = p.tau_payroll[0, j]
         else:
             labor_income_tax_compliance_rate = (
                 p.labor_income_tax_noncompliance_rate[-1, j]
@@ -379,6 +388,7 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
                 p.capital_income_tax_noncompliance_rate[-1, j]
             )
             tax_filer = p.income_tax_filer[-1, j]
+            tau_payroll = p.tau_payroll[-1, j]
     else:
         if method == "TPI":
             r = utils.to_timepath_shape(r)
@@ -397,6 +407,18 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
             tax_filer = p.income_tax_filer[t : t + length, :].reshape(
                 length, 1, p.J
             )
+            tau_payroll = p.tau_payroll[t : t + length, :].reshape(
+                length, 1, p.J
+            )
+        elif method == "TPI_scalar":
+            labor_income_tax_compliance_rate = (
+                p.labor_income_tax_noncompliance_rate[0, :]
+            )
+            capital_income_tax_compliance_rate = (
+                p.capital_income_tax_noncompliance_rate[0, :]
+            )
+            tax_filer = p.income_tax_filer[0, :]
+            tau_payroll = p.tau_payroll[0, :]
         else:
             labor_income_tax_compliance_rate = (
                 p.labor_income_tax_noncompliance_rate[-1, :]
@@ -405,6 +427,7 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
                 p.capital_income_tax_noncompliance_rate[-1, :]
             )
             tax_filer = p.income_tax_filer[-1, :]
+            tau_payroll = p.tau_payroll[-1, :]
     income = r * b + w * e * n
     labor_income = w * e * n
 
@@ -425,23 +448,9 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
         * income
     )
 
-    if method == "SS":
-        T_P = p.tau_payroll[-1] * labor_income
-    elif method == "TPI":
-        length = w.shape[0]
-        if len(b.shape) == 1:
-            T_P = p.tau_payroll[t : t + length] * labor_income
-        elif len(b.shape) == 2:
-            T_P = (
-                p.tau_payroll[t : t + length].reshape(length, 1) * labor_income
-            )
-        else:
-            T_P = (
-                p.tau_payroll[t : t + length].reshape(length, 1, 1)
-                * labor_income
-            )
-    elif method == "TPI_scalar":
-        T_P = p.tau_payroll[0] * labor_income
+    # Linear payroll tax, with a rate that may vary over time and by
+    # lifetime income group j (tau_payroll is T+S x J)
+    T_P = tau_payroll * labor_income
 
     income_payroll_tax_liab = T_I + T_P
 

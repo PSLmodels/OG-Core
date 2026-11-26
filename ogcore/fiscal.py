@@ -17,14 +17,15 @@ import numpy as np
 """
 
 
-def D_G_path(r, dg_fixed_values, p):
+def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
     r"""
     Calculate the time paths of debt and government spending
 
     .. math::
         \begin{split}
             &e^{g_y}\left(1 + \tilde{g}_{n,t+1}\right)\hat{D}_{t+1}
-            + \hat{Rev}_t = (1 + r_{gov,t})\hat{D}_t
+            + \hat{Rev}_t + \hat{\Psi}_t - \hat{\Phi}_t
+            = (1 + r_{gov,t})\hat{D}_t
             + p_{g,t}\hat{G}_t + p_{I_g,t}\hat{I}_{g,t}
             + \hat{TR}_t + \hat{UBI}_t \quad\forall t \\
             &\hat{G}_t = g_{g,t}\:\alpha_{g}\: \hat{Y}_t \\
@@ -49,13 +50,27 @@ def D_G_path(r, dg_fixed_values, p):
         \end{split}
 
     Args:
-        r_gov (Numpy array): interest rate on government debt over the
+        r (Numpy array): interest rate on private capital over the
             time path
-        dg_fixed_values (tuple): ``(Y, total_tax_revenue,
-            agg_pension_outlays, UBI_outlays, TR, I_g, p_g, p_Ig,
-            Gbaseline, D0_baseline)`` values taken as given in the
-            government budget constraint
+        dg_fixed_values (tuple): (Y, total_tax_revenue,
+            agg_pension_outlays, UBI_outlays, TR, I_g, foreign_aid,
+            p_g, p_Ig, Gbaseline, D0_baseline) values of variables that
+            are taken as given in the government budget constraint,
+            where p_g and p_Ig are the prices of the government
+            consumption and infrastructure investment composites,
+            Gbaseline is government spending over the time path in the
+            baseline equilibrium (used only if baseline_spending=True)
+            and D0_baseline is initial debt in the baseline equilibrium
+            (used only if baseline=False)
         p (OG-Core Specifications object): model parameters
+        fdc_fund_revenue (scalar or array_like): net payment from the
+            funded defined contribution fund's reserve to the
+            government over the time path, $\hat{\Psi}_t -
+            \hat{\Phi}_t$: before ``tG1`` the reserve above its
+            ceiling, in period ``tG1 - 1`` the whole remaining balance
+            (negative for a deficit the government covers), and from
+            ``tG1`` on the spread (not tax revenue); it enters the
+            budget constraint wherever tax revenue $\hat{Rev}_t$ does
 
     Returns:
         (tuple): fiscal variable path output:
@@ -76,11 +91,18 @@ def D_G_path(r, dg_fixed_values, p):
         UBI_outlays,
         TR,
         I_g,
+        foreign_aid,
         p_g,
         p_Ig,
         Gbaseline,
         D0_baseline,
     ) = dg_fixed_values
+    # FDC fund revenue is not tax revenue, but it enters the budget
+    # constraint in the same way
+    total_tax_revenue = np.asarray(total_tax_revenue, dtype=float).copy()
+    total_tax_revenue[: p.T] += np.broadcast_to(
+        np.asarray(fdc_fund_revenue, dtype=float), (p.T,)
+    )
 
     growth = (1 + np.append(p.g_n_preTP, p.g_n[: p.T])) * np.exp(p.g_y)
 
@@ -94,9 +116,6 @@ def D_G_path(r, dg_fixed_values, p):
         G = p.alpha_bs_G[: p.T] * Gbaseline[: p.T]
     else:
         G = p.alpha_G[: p.T] * Y[: p.T]
-
-    # direct foreign aid
-    foreign_aid = p.alpha_FA[: p.T] * Y[: p.T]
 
     if p.budget_balance:
         D = np.zeros(p.T + 1)
@@ -266,19 +285,21 @@ def get_G_ss(
     TR,
     UBI_outlays,
     I_g,
+    foreign_aid,
     p_g,
     p_Ig,
     new_borrowing,
     debt_service,
     p,
+    fdc_fund_revenue=0.0,
 ):
     r"""
     Calculate the steady-state values of government spending.
 
     .. math::
-            p_g\bar{G} = \bar{Rev} + \bar{D}\bigl[(1 + \bar{g}_n)e^{g_y} -
-            (1 + \bar{r}_{gov})\bigr] - p_{I_g}\bar{I}_g - \bar{TR}
-            - \overline{UBI}
+            p_g\bar{G} = \bar{Rev} + \bar{\Psi} - \bar{\Phi} + \overline{FA}
+            + \bar{D}\bigl[(1 + \bar{g}_n)e^{g_y} - (1 + \bar{r}_{gov})\bigr]
+            - p_{I_g}\bar{I}_g - \bar{TR} - \overline{UBI}
 
     Args:
         Y (scalar): aggregate output
@@ -287,22 +308,33 @@ def get_G_ss(
         TR (scalar): steady-state transfer spending
         UBI_outlays (scalar): steady-state total UBI outlays
         I_g (scalar): steady-state public infrastructure investment
+        foreign_aid (scalar): steady-state foreign aid payments to the
+            domestic government
         p_g (scalar): price of the government consumption composite
         p_Ig (scalar): price of the infrastructure investment composite
         new_borrowing (scalar): steady-state amount of new borrowing
         debt_service (scalar): steady-state debt service costs
         p (OG-Core Specifications object): model parameters
+        fdc_fund_revenue (scalar): net payment from the funded
+            defined contribution (FDC) fund to the government,
+            $\bar{\Psi} - \bar{\Phi}$ (not tax revenue). The fund holds
+            no reserve in the steady state, so this equals the spread
+            $\bar{\Pi}$ it earns on the balances it owes households
+            (``aggregates.get_fdc_spread``): FDC fund revenue
+            $\bar{\Psi}$ paid to the government when the spread is
+            positive, or a transfer $\bar{\Phi}$ from the government
+            when it is negative
 
     Returns:
         G (tuple): steady-state government spending
 
     """
-    foreign_aid = p.alpha_FA[-1] * Y
     if p.budget_balance:
         G = p.alpha_G[-1] * Y
     else:
         G = (
             total_tax_revenue
+            + fdc_fund_revenue
             + new_borrowing
             + foreign_aid
             - (
@@ -343,10 +375,12 @@ def get_TR(
     agg_pension_outlays,
     UBI_outlays,
     I_g,
+    foreign_aid,
     p_g,
     p_Ig,
     p,
     method,
+    fdc_fund_revenue=0.0,
 ):
     r"""
     Function to compute aggregate transfers.  Note that this excludes
@@ -370,22 +404,33 @@ def get_TR(
             outlays
         UBI_outlays (array_like): total universal basic income (UBI) outlays
         I_g (array_like): public infrastructure investment
+        foreign_aid (array_like): foreign aid payments to the domestic
+            government
         p_g (array_like): price of the government consumption composite
         p_Ig (array_like): price of the infrastructure investment composite
         p (OG-Core Specifications object): model parameters
         method (str): whether doing SS or TP calculation
+        fdc_fund_revenue (array_like): net payment from the funded
+            defined contribution (FDC) fund to the government,
+            $\Psi_t - \Phi_t$ (not tax revenue). In the steady state
+            (and on the time path from period ``tG1`` on) the fund
+            holds no reserve, so this equals the spread $\Pi_t$ it
+            earns on the balances it owes households
+            (``aggregates.get_fdc_spread``), paid to the government if
+            positive and covered by it if negative. Before ``tG1`` the
+            fund keeps the spread as a reserve and pays only any
+            amount above its ceiling; at the end of period ``tG1 - 1``
+            it pays its whole reserve to the government (or the
+            government covers its deficit)
 
     Returns:
         new_TR (array_like): new value of aggregate government transfers
 
     """
     if p.budget_balance:
-        if method == "SS":
-            foreign_aid = p.alpha_FA[-1] * Y
-        else:
-            foreign_aid = p.alpha_FA[: p.T] * Y[: p.T]
         new_TR = (
             total_tax_revenue
+            + fdc_fund_revenue
             + foreign_aid
             - agg_pension_outlays
             - p_g * G
@@ -451,12 +496,16 @@ def get_I_g(Y, Ig_baseline, p, method="SS"):
     Find investment in public capital
 
     .. math::
-        I_{g,t} = \alpha_{I,t}Y_{t}
+        I_{g,t} =
+        \begin{cases}
+            \alpha_{bs,I,t}I_{g,t}^{baseline}, & \text{if baseline spending}\\
+            \alpha_{I,t}Y_{t}, & \text{otherwise}
+        \end{cases}
 
     Args:
         Y (array_like): aggregate output
         Ig_baseline (array_like): public infrastructure investment in
-            the baseline simulation
+            the baseline simulation, used only if baseline_spending=True
         p (OG-Core Specifications object): model parameters
         method (str): either 'SS' for steady-state or 'TPI' for transition path
 
@@ -467,14 +516,50 @@ def get_I_g(Y, Ig_baseline, p, method="SS"):
         if method == "SS":
             I_g = p.alpha_bs_I[-1] * Ig_baseline
         else:
-            I_g = p.alpha_bs_I[: p.T] * Ig_baseline
+            I_g = p.alpha_bs_I[: p.T] * Ig_baseline[: p.T]
     else:
         if method == "SS":
             I_g = p.alpha_I[-1] * Y
         else:
-            I_g = p.alpha_I[: p.T] * Y
+            I_g = p.alpha_I[: p.T] * Y[: p.T]
 
     return I_g
+
+
+def get_foreign_aid(Y, FA_baseline, p, method="SS"):
+    r"""
+    Find foreign aid payments to the domestic government.
+
+    .. math::
+        FA_{t} =
+        \begin{cases}
+            \alpha_{bs,FA,t}FA_{t}^{baseline}, & \text{if baseline spending}\\
+            \alpha_{FA,t}Y_{t}, & \text{otherwise}
+        \end{cases}
+
+    Args:
+        Y (array_like): aggregate output
+        FA_baseline (array_like): foreign aid payments in the baseline
+            simulation, used only if baseline_spending=True
+        p (OG-Core Specifications object): model parameters
+        method (str): either 'SS' for steady-state or 'TPI' for transition path
+
+    Returns
+        foreign_aid (array_like): foreign aid payments to the domestic
+            government
+    """
+    if p.baseline_spending:
+        if method == "SS":
+            foreign_aid = p.alpha_bs_FA[-1] * FA_baseline
+        else:
+            foreign_aid = p.alpha_bs_FA[: p.T] * FA_baseline[: p.T]
+    else:
+        if method == "SS":
+            foreign_aid = p.alpha_FA[-1] * Y
+        else:
+            foreign_aid = p.alpha_FA[: p.T] * Y[: p.T]
+
+    return foreign_aid
 
 
 def get_K_g(K_g0, I_g, p, method):

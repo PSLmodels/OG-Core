@@ -31,10 +31,12 @@ install:
 
 .PHONY: pytest_all
 pytest_all:
+	uv sync --extra dev
 	uv run python -m pytest
 
 .PHONY: pytest_ci
 pytest_ci:
+	uv sync --extra dev
 	uv run python -m pytest -m "not local and not benchmark"
 
 ogcore_JSON_FILES := $(shell ls -l ./ogcore/*json | awk '{print $$9}')
@@ -59,11 +61,7 @@ endif
 
 .PHONY: documentation
 documentation:
-	uv run --extra docs python -m ipykernel install --user --name=ogcore-dev
-	uv run --extra docs jb clean docs
-	uv run --extra docs python ./docs/make_params.py
-	uv run --extra docs python ./docs/make_vars.py
-	uv run --extra docs jb build ./docs/book
+	uv run --extra docs python docs/build_docs.py
 
 .PHONY: format
 format:

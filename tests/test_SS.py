@@ -102,7 +102,7 @@ p1.update_specifications({"zeta_D": [0.0], "zeta_K": [0.0]})
 guesses1 = np.array(
     [0.06, 1.1, 0.2, 0.016, 0.02, 0.02, 0.01, 0.01, 0.02, 0.003, -0.07, 0.051]
 )
-args1 = (bssmat, nssmat, None, None, None, p1, None)
+args1 = (bssmat, nssmat, None, None, None, None, p1, None)
 expected1 = np.array(
     [
         -0.03640424614142043,
@@ -128,7 +128,7 @@ p2.update_specifications({"zeta_D": [0.0], "zeta_K": [0.0]})
 guesses2 = np.array(
     [0.06, 1.1, 0.2, 0.016, 0.02, 0.02, 0.01, 0.01, 0.02, 0.003, -0.07]
 )
-args2 = (bssmat, nssmat, None, None, 0.51, p2, None)
+args2 = (bssmat, nssmat, None, None, None, 0.51, p2, None)
 expected2 = np.array(
     [
         -0.038981782953620495,
@@ -155,7 +155,7 @@ p3.update_specifications(
 guesses3 = np.array(
     [0.06, 1.1, 0.2, 0.016, 0.02, 0.02, 0.01, 0.01, 0.02, 0.003, -0.07]
 )
-args3 = (bssmat, nssmat, 0.13, 0.0, 0.51, p3, None)
+args3 = (bssmat, nssmat, 0.13, 0.0, 0.0, 0.51, p3, None)
 expected3 = np.array(
     [
         -0.042611174513442054,
@@ -179,7 +179,7 @@ p4 = Specifications(baseline=True)
 guesses4 = np.array(
     [0.06, 1.1, 0.2, 0.016, 0.02, 0.02, 0.01, 0.01, 0.02, 0.003, -0.07, 0.051]
 )
-args4 = (bssmat, nssmat, None, None, None, p4, None)
+args4 = (bssmat, nssmat, None, None, None, None, p4, None)
 expected4 = np.array(
     [
         -0.045016837649332994,
@@ -205,7 +205,7 @@ p5.update_specifications({"zeta_D": [0.0], "zeta_K": [1.0]})
 guesses5 = np.array(
     [0.06, 1.1, 0.2, 0.016, 0.02, 0.02, 0.01, 0.01, 0.02, 0.003, -0.07, 0.051]
 )
-args5 = (bssmat, nssmat, None, None, 0.51, p5, None)
+args5 = (bssmat, nssmat, None, None, None, 0.51, p5, None)
 expected5 = np.array(
     [
         -0.02690768327226259,
@@ -233,7 +233,7 @@ p6.update_specifications(
 guesses6 = np.array(
     [0.06, 1.1, 0.2, 0.016, 0.02, 0.02, 0.01, 0.01, 0.02, 0.003, -0.07, 0.051]
 )
-args6 = (bssmat, nssmat, None, None, None, p6, None)
+args6 = (bssmat, nssmat, None, None, None, None, p6, None)
 expected6 = np.array(
     [
         -0.051097905302061576,
@@ -269,7 +269,7 @@ p7.update_specifications(
 guesses7 = np.array(
     [0.06, 1.1, 0.2, 0.016, 0.02, 0.02, 0.01, 0.01, 0.02, 0.003, -0.07, 0.051]
 )
-args7 = (bssmat, nssmat, None, None, None, p7, None)
+args7 = (bssmat, nssmat, None, None, None, None, p7, None)
 expected7 = np.array(
     [
         -0.0698593537872827,
@@ -321,7 +321,9 @@ def test_SS_fsolve(tmpdir, guesses, args, expected):
     ensure that output returned matches what it has been before.
     """
     # args =
-    bssmat, nssmat, TR_ss, Ig_baseline, factor_ss, p, client = args
+    bssmat, nssmat, TR_ss, Ig_baseline, FA_baseline, factor_ss, p, client = (
+        args
+    )
     p.baseline_dir = tmpdir
     p.output_base = tmpdir
 
@@ -413,11 +415,13 @@ def test_SS_solver(baseline, param_updates, filename, dask_client):
     Yguess = 0.6376591201150815
     p_m_guess = np.ones(p.M)
 
-    # for new Ig_baseline arg
+    # for Ig_baseline and FA_baseline args
     if p.baseline_spending:
         Ig_baseline = 0.0  # tests only have zero infrastructure
+        FA_baseline = 0.0  # and zero foreign aid
     else:
         Ig_baseline = None
+        FA_baseline = None
 
     test_dict = SS.SS_solver(
         b_guess,
@@ -431,6 +435,7 @@ def test_SS_solver(baseline, param_updates, filename, dask_client):
         p.alpha_G[-1] * Yguess,
         TRguess,
         Ig_baseline,
+        FA_baseline,
         factorguess,
         p,
         dask_client,
@@ -495,8 +500,10 @@ def test_SS_solver_extra(baseline, param_updates, filename, dask_client):
     r_p_guess = rguess
     if p.baseline_spending:
         Ig_baseline = 0.0
+        FA_baseline = 0.0
     else:
         Ig_baseline = None
+        FA_baseline = None
     wguess = firm.get_w_from_r(rguess, p, "SS")
     TRguess = 0.05738932081035772
     factorguess = 139355.1547340256
@@ -516,6 +523,7 @@ def test_SS_solver_extra(baseline, param_updates, filename, dask_client):
         p.alpha_G[-1] * Yguess,
         TRguess,
         Ig_baseline,
+        FA_baseline,
         factorguess,
         p,
         dask_client,
@@ -704,13 +712,16 @@ def test_inner_loop(baseline, r_p, G, param_updates, filename, dask_client):
             G,
             TR,
             None,
+            None,
             factor,
         )
     else:
         if p.baseline_spending:
             Ig_baseline = 0.0
+            FA_baseline = 0.0
         else:
             Ig_baseline = None
+            FA_baseline = None
         outer_loop_vars = (
             bssmat,
             nssmat,
@@ -723,6 +734,7 @@ def test_inner_loop(baseline, r_p, G, param_updates, filename, dask_client):
             G,
             TR,
             Ig_baseline,
+            FA_baseline,
             factor,
         )
     test_tuple = SS.inner_loop(outer_loop_vars, p, dask_client)
@@ -831,8 +843,10 @@ def test_inner_loop_extra(baseline, param_updates, filename, dask_client):
     r_p = 0.04260341179572245
     if p.baseline_spending:
         Ig_baseline = 0.0
+        FA_baseline = 0.0
     else:
         Ig_baseline = None
+        FA_baseline = None
     outer_loop_vars = (
         bssmat,
         nssmat,
@@ -845,6 +859,7 @@ def test_inner_loop_extra(baseline, param_updates, filename, dask_client):
         G,
         TR,
         Ig_baseline,
+        FA_baseline,
         factor,
     )
     test_tuple = SS.inner_loop(outer_loop_vars, p, dask_client)
@@ -1498,6 +1513,39 @@ def test_initial_guesses(tmpdir, use_zeta):
     assert b_guess.shape == (p.S, p.J)
 
 
+@pytest.mark.parametrize(
+    "use_zeta", [True, False], ids=["use_zeta=True", "use_zeta=False"]
+)
+def test_initial_guesses_from_params(tmpdir, use_zeta):
+    """The b and n initial guesses come from the model parameters and can be
+    changed without touching the solver code (OG-Core issue #1007)."""
+    baseline_dir = os.path.join(tmpdir, "OUTPUT_BASELINE")
+    p = Specifications(
+        output_base=baseline_dir,
+        baseline_dir=baseline_dir,
+        baseline=True,
+        num_workers=NUM_WORKERS,
+    )
+    p.use_zeta = use_zeta
+    # SS_initial_guesses returns (guesses, b_guess, n_guess).
+    _, b_guess, n_guess = SS.SS_initial_guesses(p)
+    if use_zeta:
+        b_param, n_param = p.initial_guess_b_SS, p.initial_guess_n_SS
+    else:
+        b_param = p.initial_guess_b_SS_no_zeta
+        n_param = p.initial_guess_n_SS_no_zeta
+    assert np.allclose(b_guess, b_param)
+    assert np.allclose(n_guess, n_param * p.ltilde)
+
+    # Changing the parameter changes the guess.
+    if use_zeta:
+        p.initial_guess_b_SS = 0.02
+    else:
+        p.initial_guess_b_SS_no_zeta = 0.02
+    _, b_guess2, _ = SS.SS_initial_guesses(p)
+    assert np.allclose(b_guess2, 0.02)
+
+
 class ScatterCountingClient:
     """
     Minimal fake Dask client that counts calls to `scatter` and runs
@@ -1565,6 +1613,7 @@ def scatter_test_params():
         np.ones(p.J) * 0.00019646295986015257,
         0.12,
         None,
+        None,
         100000,
     )
     return p, outer_loop_vars
@@ -1619,13 +1668,119 @@ def test_SS_fsolve_scatters_once(scatter_test_params):
     scattered_p = SS.scatter_params(p, client)
     for _ in range(3):
         SS.SS_fsolve(
-            guesses, bssmat, nssmat, None, None, None, p, client, scattered_p
+            guesses,
+            bssmat,
+            nssmat,
+            None,
+            None,
+            None,
+            None,
+            p,
+            client,
+            scattered_p,
         )
     assert client.scatter_calls == 1
 
-    # Backwards compatible 7-element args tuple still works (and scatters
-    # once per evaluation, the old behavior)
+    # Args tuple without scattered_p still works (and scatters once per
+    # evaluation, the old behavior)
     client = ScatterCountingClient()
     for _ in range(2):
-        SS.SS_fsolve(guesses, bssmat, nssmat, None, None, None, p, client)
+        SS.SS_fsolve(
+            guesses, bssmat, nssmat, None, None, None, None, p, client
+        )
     assert client.scatter_calls == 2
+
+
+def _small_SS_params(updates):
+    import json
+
+    p = Specifications(baseline=True, num_workers=1)
+    with open(os.path.join(CUR_PATH, "testing_params.json")) as f:
+        p.update_specifications(json.load(f))
+    p.update_specifications(updates)
+    return p
+
+
+def _solve_small_SS(updates):
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    return SS.run_SS(_small_SS_params(updates), client=None)
+
+
+def test_SS_funded_defined_contribution():
+    """
+    The steady state solves with a funded defined contribution pillar:
+    the resource constraint holds with the fund's assets in the capital
+    stock, private savings fall but total savings rise, and the fund's
+    accounts are reported.
+    """
+    base = _solve_small_SS({})
+    fdc = _solve_small_SS({"fdc_tau": 0.05, "pension_FOC_linkage": True})
+    assert base["F"] == 0.0 and base["agg_fdc_contrib"] == 0.0
+    assert np.all(base["fdc_holdings"] == 0.0)
+    assert np.abs(fdc["resource_constraint_error"]).max() < 1e-7
+    assert fdc["F"] > 0.0
+    assert fdc["agg_fdc_contrib"] > 0.0 and fdc["agg_fdc_benefits"] > 0.0
+    assert fdc["B"] < base["B"]
+    assert fdc["B"] + fdc["F"] > base["B"]
+    assert fdc["K"] > base["K"] and fdc["r"] < base["r"]
+    assert fdc["fdc_contrib"].shape == fdc["n"].shape
+    assert fdc["fdc_fund_reserves"] == 0.0
+    assert fdc["fdc_fund_revenue"] == 0.0
+    assert fdc["fdc_fund_transfer"] == 0.0
+
+
+def test_SS_hybrid_db_fdc():
+    """
+    The steady state solves with the hybrid DB-FDC pension system: a
+    defined benefit on labor income up to the first cutoff, paid by the
+    government, and funded contributions on labor income between the
+    two cutoffs. It is the same economy as the Defined Benefits system
+    capped at the first cutoff with the FDC pillar's floor set at that
+    cutoff and its cap at the second.
+    """
+    caps = {
+        "db_earn_cap_factor": [0.3, 0.3],
+        "dc_earn_cap_factor": [1.0, 1.0],
+        "fdc_tau": 0.05,
+        "alpha_db": [[0.02]],
+        # contributions start at the first cutoff, which puts a jump in
+        # the marginal return to labor there that the default hybr root
+        # finder does not get past
+        "FOC_root_method": "lm",
+    }
+    hybrid = _solve_small_SS(dict(caps, pension_system="Hybrid DB-FDC"))
+    assert np.abs(hybrid["resource_constraint_error"]).max() < 1e-7
+    assert hybrid["agg_pension_outlays"] > 0.0
+    assert hybrid["F"] > 0.0 and hybrid["agg_fdc_contrib"] > 0.0
+    same = _solve_small_SS(
+        dict(
+            caps,
+            pension_system="Defined Benefits",
+            pension_earn_cap=True,
+            fdc_earn_floor_factor=[0.3, 0.3],
+        )
+    )
+    for var in ("Y", "K", "L", "r", "w", "F", "agg_pension_outlays"):
+        assert np.allclose(hybrid[var], same[var], rtol=1e-8), var
+
+
+@pytest.mark.parametrize(
+    "wedge", [0.01, -0.01], ids=["wedge", "negative wedge"]
+)
+def test_SS_funded_defined_contribution_wedge(wedge):
+    """
+    With a wedge between r_p and r_fdc, the fund earns the spread on the
+    balances it owes. In the steady state it holds no reserve: the
+    spread is paid to the government each period, or, with a negative
+    wedge, covered by a transfer from the government. The resource
+    constraint holds in each case.
+    """
+    fdc = _solve_small_SS(
+        {"fdc_tau": 0.05, "r_fdc_wedge": [wedge], "pension_FOC_linkage": True}
+    )
+    assert np.abs(fdc["resource_constraint_error"]).max() < 1e-7
+    assert fdc["F"] > 0.0
+    assert np.isclose(fdc["fdc_spread"], wedge * fdc["F"], rtol=1e-8)
+    assert fdc["fdc_fund_reserves"] == 0.0
+    assert fdc["fdc_fund_revenue"] == max(fdc["fdc_spread"], 0.0)
+    assert fdc["fdc_fund_transfer"] == max(-fdc["fdc_spread"], 0.0)

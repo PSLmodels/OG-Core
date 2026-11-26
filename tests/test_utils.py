@@ -492,6 +492,39 @@ def test_safe_read_pickle(filename):
     assert True
 
 
+@pytest.mark.parametrize(
+    "method,has_key",
+    [("SS", True), ("SS", False), ("TPI", True), ("TPI", False)],
+    ids=[
+        "SS, saved",
+        "SS, reconstructed",
+        "TPI, saved",
+        "TPI, reconstructed",
+    ],
+)
+def test_get_baseline_foreign_aid(method, has_key):
+    """
+    Test of utils.get_baseline_foreign_aid() function
+    """
+    p = Specifications()
+    p.update_specifications({"alpha_FA": [0.02]})
+    if method == "SS":
+        Y = 1.5
+        expected = 0.02 * Y if not has_key else 0.123
+    else:
+        Y = np.linspace(1.0, 2.0, p.T)
+        expected = 0.02 * Y if not has_key else np.ones(p.T) * 0.123
+    baseline_vars = {"Y": Y}
+    if has_key:
+        baseline_vars["foreign_aid"] = expected
+        test_val = utils.get_baseline_foreign_aid(baseline_vars, p, method)
+    else:
+        with pytest.warns(UserWarning, match="foreign aid"):
+            test_val = utils.get_baseline_foreign_aid(baseline_vars, p, method)
+
+    assert np.allclose(test_val, expected)
+
+
 @pytest.fixture
 def picklefile1():
     x = {"a": 1}
@@ -998,3 +1031,29 @@ def test_params_to_json_save(tmpdir):
     with open(os.path.join(tmpdir, "test.json"), "r") as f:
         j_str = f.read()
     assert isinstance(j_str, str)
+
+
+def test_D3_to_df():
+    """D3_to_df reshapes a (T, S, J) array into a tidy (Year, Age) x J
+    DataFrame with the right shape, index, and values."""
+    T, S, J = 4, 3, 2
+    arr = np.arange(T * S * J, dtype=float).reshape(T, S, J)
+    tpi_vars = {"c_path": arr}
+    df = utils.D3_to_df(tpi_vars, var="c_path", start_year=2025)
+    # shape: T*S rows, J columns
+    assert df.shape == (T * S, J)
+    assert list(df.index.names) == ["Year", "Age"]
+    # first year label starts at start_year
+    assert df.index[0] == ("2025", "0")
+    # last year label is start_year + T - 1
+    assert df.index[-1] == (str(2025 + T - 1), str(S - 1))
+    # values round-trip: row (t, s), column j equals arr[t, s, j]
+    assert df.loc[("2026", "1")].tolist() == arr[1, 1, :].tolist()
+
+
+def test_D3_to_df_errors():
+    """D3_to_df raises on a missing key or a non-3D array."""
+    with pytest.raises(ValueError):
+        utils.D3_to_df({"c_path": np.zeros((2, 3, 2))}, var="missing")
+    with pytest.raises(ValueError):
+        utils.D3_to_df({"c_path": np.zeros((2, 3))}, var="c_path")
