@@ -1521,9 +1521,14 @@ def test_run_TPI_government_from_industries(tmpdir):
     tpi = TPI.run_TPI(p, client=None)
     rc = np.abs(np.asarray(tpi["resource_constraint_error"])[: p.T - 1])
     assert rc.max() < p.RC_TPI
+    # p_g is reported at the prices the last iteration started from
+    # (those of the budget, as p_i is) and p_m after its final update, so
+    # they agree to the outer loop's tolerance
     p_m = np.asarray(tpi["p_m"])
     assert np.allclose(
-        tpi["p_g"], (p_m / p_m[:, -1:]) @ np.array([0.2, 0.5, 0.3])
+        tpi["p_g"],
+        (p_m / p_m[:, -1:]) @ np.array([0.2, 0.5, 0.3]),
+        rtol=1e-4,
     )
     assert np.allclose(
         tpi["p_Ig"] * tpi["I_g"], p.alpha_I[: p.T] * tpi["Y"], rtol=1e-8
