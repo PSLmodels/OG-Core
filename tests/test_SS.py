@@ -1788,3 +1788,25 @@ def test_SS_government_from_other_industries():
     va = ss["p_m"] * ss["Y_m"] / ss["Y"]
     va_base = base["p_m"] * base["Y_m"] / base["Y"]
     assert va[1] > va_base[1] and va[2] < va_base[2]
+
+
+def test_SS_budget_balance_uses_solved_GDP():
+    """
+    With a balanced budget GDP is a root-finder unknown. The final pass
+    of the steady-state solver must use the solved GDP, not transfers
+    over alpha_T (which applies only when transfers are a share of GDP):
+    with public capital, the wrong GDP changed infrastructure and output
+    and left the goods market uncleared.
+    """
+    ss = _solve_small_SS(
+        {
+            "budget_balance": True,
+            "alpha_G": [0.0],
+            "alpha_I": [0.02],
+            "gamma_g": [0.05],
+            "initial_Kg_ratio": 0.01,
+            "initial_guess_r_SS": 0.06,
+        }
+    )
+    assert np.abs(ss["resource_constraint_error"]).max() < 1e-8
+    assert np.isclose(ss["I_g"], 0.02 * ss["Y"])

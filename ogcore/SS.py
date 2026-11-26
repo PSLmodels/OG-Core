@@ -1905,17 +1905,18 @@ def run_SS(p, client=None):
         BQss = sol_x[3 + p.M + 1 : -2]
         TR_ss = sol_x[-2]
         factor_ss = sol_x[-1]
-        Yss = TR_ss / p.alpha_T[-1]  # may not be right - if
-        # budget_balance = True, but that's ok - will be fixed in
-        # SS_solver
+        # GDP is a solver unknown under a balanced budget; otherwise it
+        # follows from transfers (and SS_solver sets it that way again)
+        if p.budget_balance:
+            Yss = sol_x[3 + p.M]
+        else:
+            Yss = TR_ss / p.alpha_T[-1]
     else:
         Yss = sol_x[3 + p.M]
         BQss = sol_x[3 + p.M + 1 : -1]
         TR_ss = sol_x[-1]
-        if not p.baseline_spending:
-            Yss = TR_ss / p.alpha_T[-1]  # may not be right - if
-            # budget_balance = True, but that's ok - will be fixed in
-            # SS_solver
+        if not p.baseline_spending and not p.budget_balance:
+            Yss = TR_ss / p.alpha_T[-1]
 
     if ENFORCE_SOLUTION_CHECKS and not sol.success:
         raise RuntimeError("Steady state equilibrium not found")
