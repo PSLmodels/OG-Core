@@ -195,15 +195,8 @@ class Specifications(paramtools.Parameters):
         self.T = int(self.T)
         self.J = len(self.lambdas)
 
-        io_matrix = np.asarray(self.io_matrix)
-        expected_io_shape = (self.I + 3, self.M)
-        if io_matrix.shape != expected_io_shape:
-            raise ValueError(
-                "io_matrix must have shape "
-                f"(I + 3, M)={expected_io_shape}; got {io_matrix.shape}."
-            )
-        if not np.allclose(io_matrix.sum(axis=1), 1.0):
-            raise ValueError("Each row of io_matrix must sum to 1.")
+        self._split_io_matrix()
+
         # The initial household wealth parameters are optional: a null
         # value in the JSON (or None in a revision) means the time path
         # starts from the steady-state distribution of savings, which is
@@ -610,6 +603,68 @@ class Specifications(paramtools.Parameters):
             ubi_nom_array[self.T + 1 :, :, :] = ubi_nom_array[self.T, :, :]
 
         return ubi_nom_array
+
+    def _split_io_matrix(self):
+        """
+        Check the input-output matrix and split it into the rows used
+        by the model.
+
+        ``io_matrix`` has M columns and either I rows (one per
+        consumption good) or I + 2 rows, where row I gives the
+        industry shares of the government consumption composite and
+        row I + 1 those of the public infrastructure investment
+        composite. Missing government rows put all of that spending on
+        industry M, as the model did before these rows existed.
+
+        The value is read from the ParamTools data rather than from
+        the attribute, so that the split is the same however many
+        times this runs. Sets ``io_matrix`` to the I consumption rows,
+        and ``io_matrix_g`` and ``io_matrix_Ig`` to the two government
+        rows (each of length M).
+
+        A matrix that does not have M columns and I or I + 2 rows, or
+        whose rows do not sum to one, gets a warning rather than an
+        error, as before these rows existed, since a revision may set M
+        or I before the matching matrix. Such a matrix is kept as given
+        and government spending is put on industry M.
+
+        """
+        io_full = np.asarray(self.to_array("io_matrix"), dtype=float)
+        last_industry = np.zeros(self.M)
+        last_industry[-1] = 1.0
+        self.io_matrix = io_full
+        self.io_matrix_g = last_industry
+        self.io_matrix_Ig = last_industry.copy()
+        if io_full.ndim != 2 or io_full.shape[1] != self.M:
+            warnings.warn(
+                f"io_matrix should have M={self.M} columns; got shape "
+                f"{io_full.shape}.",
+                stacklevel=3,
+            )
+        elif io_full.shape[0] not in (self.I, self.I + 2):
+            warnings.warn(
+                "io_matrix should have I rows (consumption goods) or "
+                "I + 2 rows (consumption goods, government consumption, "
+                f"infrastructure investment), with I={self.I}; got "
+                f"{io_full.shape[0]} rows.",
+                stacklevel=3,
+            )
+        else:
+            if not np.allclose(io_full.sum(axis=1), 1.0, atol=1e-6):
+                warnings.warn(
+                    "Each row of io_matrix should sum to 1; row sums are "
+                    f"{io_full.sum(axis=1)}.",
+                    stacklevel=3,
+                )
+            self.io_matrix = io_full[: self.I, :]
+            if io_full.shape[0] == self.I + 2:
+                self.io_matrix_g = io_full[self.I, :]
+                self.io_matrix_Ig = io_full[self.I + 1, :]
+        # Government consumption is a guess in the steady-state solver
+        # (and its time path is carried between TPI iterations) only
+        # when industries other than M supply it; otherwise it does not
+        # feed back into industry output and the solvers are unchanged
+        self.G_from_industries = bool(np.any(self.io_matrix_g[:-1] != 0))
 
     def _validate_pension_regimes(self, regimes):
         """

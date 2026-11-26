@@ -735,7 +735,7 @@ param_updates9 = {
     "cit_rate": [[0.21, 0.25, 0.35]],
     "M": 3,
     "I": 3,
-    "io_matrix": np.vstack([np.eye(3), np.eye(1, 3, 2), np.eye(1, 3, 2)]),
+    "io_matrix": np.eye(3),
     "epsilon": [1.0, 1.0, 1.0],
     "gamma": [0.3, 0.35, 0.4],
     "gamma_g": [0.1, 0.05, 0.15],
@@ -766,7 +766,7 @@ param_updates10 = {
     "cit_rate": [[0.21, 0.25, 0.35]],
     "M": 3,
     "I": 3,
-    "io_matrix": np.vstack([np.eye(3), np.eye(1, 3, 2), np.eye(1, 3, 2)]),
+    "io_matrix": np.eye(3),
     "epsilon": [1.0, 1.0, 1.0],
     "gamma": [0.3, 0.35, 0.4],
     "gamma_g": [0.0, 0.0, 0.0],
@@ -794,8 +794,6 @@ param_updates11 = {
             [0.6, 0.1, 0.3],
             [0.25, 0.5, 0.25],
             [0.0, 1.0, 0.0],
-            [0.0, 0.0, 1.0],
-            [0.0, 0.0, 1.0],
         ]
     ),
     "epsilon": [1.0, 1.0, 1.0],
@@ -825,8 +823,6 @@ param_updates12 = {
             [0.6, 0.1, 0.3],
             [0.25, 0.5, 0.25],
             [0.0, 1.0, 0.0],
-            [0.0, 0.0, 1.0],
-            [0.0, 0.0, 1.0],
         ]
     ),
     "epsilon": [1.0, 1.0, 1.0],
@@ -842,38 +838,6 @@ param_updates12 = {
 }
 filename12 = os.path.join(
     CUR_PATH, "test_io_data", "run_TPI_baseline_MneI_cmin.pkl"
-)
-param_updates13 = {
-    "budget_balance": True,
-    "frisch": 0.41,
-    "cit_rate": [[0.21, 0.25, 0.35]],
-    "M": 3,
-    "I": 3,
-    "io_matrix": np.array(
-        [
-            [0.50, 0.30, 0.20],
-            [0.20, 0.50, 0.30],
-            [0.25, 0.25, 0.50],
-            # Government consumption uses output from all three industries.
-            [0.35, 0.25, 0.40],
-            # Infrastructure investment uses a different industry mix.
-            [0.20, 0.50, 0.30],
-        ]
-    ),
-    "epsilon": [1.0, 1.0, 1.0],
-    "gamma": [0.30, 0.35, 0.40],
-    "gamma_g": [0.10, 0.05, 0.15],
-    "alpha_c": [0.20, 0.40, 0.40],
-    "c_min": [0.0, 0.0, 0.0],
-    "initial_guess_r_SS": 0.11,
-    "initial_guess_TR_SS": 0.07,
-    "alpha_G": [0.05],
-    "alpha_I": [0.01],
-    "initial_Kg_ratio": 0.01,
-    "debt_ratio_ss": 1.5,
-}
-filename13 = os.path.join(
-    CUR_PATH, "test_io_data", "run_TPI_baseline_mixed_IO.pkl"
 )
 
 
@@ -893,7 +857,6 @@ filename13 = os.path.join(
         (True, param_updates10, filename10),
         (True, param_updates11, filename11),
         (True, param_updates12, filename12),
-        (True, param_updates13, filename13),
     ],
     ids=[
         "Baseline, balanced budget",
@@ -908,7 +871,6 @@ filename13 = os.path.join(
         "Baseline, M=3 zero Kg",
         "Baseline, M!=I",
         "Baseline, M!=I, cmin>0",
-        "Baseline, mixed government IO",
     ],
 )
 def test_run_TPI_full_run(
@@ -973,7 +935,6 @@ def test_run_TPI_full_run(
             pickle.dump(ss_outputs, f)
 
     test_dict = TPI.run_TPI(p, client=dask_client)
-
     expected_dict = utils.safe_read_pickle(filename)
     try:
         expected_dict["r_p"] = expected_dict.pop("r_hh")
@@ -1343,23 +1304,23 @@ if sys.version_info[1] < 11:
     ]
 else:
     test_list = [
-        # (True, param_updates2, filename2),
-        # (True, param_updates5, filename5),
-        # (True, param_updates6, filename6),
-        # (True, param_updates7, filename7),
-        # (True, {}, filename1),
-        # (False, param_updates4, filename4),
+        (True, param_updates2, filename2),
+        (True, param_updates5, filename5),
+        (True, param_updates6, filename6),
+        (True, param_updates7, filename7),
+        (True, {}, filename1),
+        (False, param_updates4, filename4),
         (True, param_updates8, filename8),
         (True, param_updates10, filename10),
         (True, param_updates11, filename11),
     ]
     id_list = [
-        # "Baseline, balanced budget",
-        # "Baseline, small open",
-        # "Baseline, small open for some periods",
-        # "Baseline, delta_tau = 0",
-        # "Baseline",
-        # "Reform, baseline spending",
+        "Baseline, balanced budget",
+        "Baseline, small open",
+        "Baseline, small open for some periods",
+        "Baseline, delta_tau = 0",
+        "Baseline",
+        "Reform, baseline spending",
         "Baseline, Kg>0",
         "J=1",
         "Baseline, Defined Benefits pension",
@@ -1434,7 +1395,6 @@ def test_run_TPI_extra(baseline, param_updates, filename, tmpdir, dask_client):
 
     TPI.ENFORCE_SOLUTION_CHECKS = False
     test_dict = TPI.run_TPI(p, client=dask_client)
-
     expected_dict = utils.safe_read_pickle(filename)
 
     # if old variable names, update keys with VAR_NAME_MAPPING
@@ -1507,6 +1467,67 @@ def test_run_TPI_anderson_initial_wealth(tmpdir, dask_client):
     )
     rc = np.abs(np.asarray(tpi["resource_constraint_error"])[: p.T - 1])
     assert rc.max() < p.RC_TPI
+
+
+M3_GOV_TPI = {
+    "frisch": 0.41,
+    "cit_rate": [[0.21, 0.25, 0.35]],
+    "M": 3,
+    "I": 3,
+    "epsilon": [1.0, 1.0, 1.0],
+    "gamma": [0.3, 0.35, 0.4],
+    "gamma_g": [0.1, 0.05, 0.15],
+    "alpha_c": [0.2, 0.4, 0.4],
+    "c_min": [0.0, 0.0, 0.0],
+    "initial_guess_r_SS": 0.11,
+    "initial_guess_TR_SS": 0.07,
+    "alpha_I": [0.01],
+    "initial_Kg_ratio": 0.01,
+    "debt_ratio_ss": 1.5,
+    "io_matrix": np.vstack(
+        [np.eye(3), [[0.2, 0.5, 0.3], [0.6, 0.0, 0.4]]]
+    ).tolist(),
+    "TPI_outer_method": "anderson",
+    "nu": 0.2,
+}
+
+
+@pytest.mark.local
+def test_run_TPI_government_from_industries(tmpdir):
+    """
+    With government consumption and infrastructure bought from several
+    industries, the transition path converges with the Anderson outer
+    loop; the goods market of every industry clears in every period, the
+    government goods are priced from industry prices, and government
+    consumption feeding industry output agrees with the budget's.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(M3_GOV_TPI)
+    p.update_specifications(test_params)
+    assert p.G_from_industries
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    TPI.ENFORCE_SOLUTION_CHECKS = True
+    ss_outputs = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss_outputs, f)
+    tpi = TPI.run_TPI(p, client=None)
+    rc = np.abs(np.asarray(tpi["resource_constraint_error"])[: p.T - 1])
+    assert rc.max() < p.RC_TPI
+    p_m = np.asarray(tpi["p_m"])
+    assert np.allclose(
+        tpi["p_g"], (p_m / p_m[:, -1:]) @ np.array([0.2, 0.5, 0.3])
+    )
+    assert np.allclose(
+        tpi["p_Ig"] * tpi["I_g"], p.alpha_I[: p.T] * tpi["Y"], rtol=1e-8
+    )
 
 
 class _ReachedTPILoop(Exception):

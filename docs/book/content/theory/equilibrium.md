@@ -34,7 +34,7 @@ name: FigHHjacSparsity
 Sparsity pattern of the household equation Jacobian, at $S = 12$. Left: the standard finite-difference solve treats every entry of the $2S\times 2S$ matrix as live ($(2S)^2 = 576$ entries). Right: the actual structure---each Euler equation depends only on a household's own age and its immediate neighbors, leaving most entries zero (92 of 576 here; 636 of 25{,}600 at the default $S = 80$).
 ```
 
-The steady-state solution method for each of the cases above is associated with a solution method that has a subset of the following outer-loop variables $\Bigl\{\bar{r}_p, \bar{r}, \bar{w}, \{\bar{p}_m\}_{m=1}^{M-1}, \bar{Y}, \overline{BQ}, \bar{G}, \overline{TR}, factor\Bigr\}$. Government consumption $\bar{G}$ is included because its value implied by the government budget constraint must be consistent with the value used to determine each industry's output demand.
+The steady-state solution method for each of the cases above is associated with a solution method that has a subset of the following outer-loop variables $\Bigl\{\bar{r}_p, \bar{r}, \bar{w}, \{\bar{p}_m\}_{m=1}^{M-1}, \bar{Y}, \overline{BQ}, \bar{G}, \overline{TR}, factor\Bigr\}$. Government consumption $\bar{G}$ is included only when industries other than the numeraire industry $M$ supply government consumption ($\pi_{I+1,m}>0$ for some $m<M$, see {eq}`EqHH_pi`), because its value implied by the government budget constraint must then be consistent with the value used to determine those industries' output. When industry $M$ supplies all of it, $\bar{G}$ does not affect the output of the other industries and is not a solver unknown.
 
 
 (SecEqlbSSdef)=
@@ -69,7 +69,7 @@ The computational algorithm for solving for the steady-state follows the steps b
 
 2. Choose an initial guess for the values of the steady-state interest rate (the after-tax marginal product of capital) $\bar{r}^i$, wage rate $\bar{w}^i$, portfolio rate of return $\bar{r}_p^i$, output prices $\{\bar{p}_m^i\}_{m=1}^{M-1}$ (note that $\bar{p}_M=1$ since it is the numeraire good), GDP $\bar{Y}^i$, total bequests $\overline{BQ}^{\,i}$, government consumption $\bar{G}^i$, total household transfers $\overline{TR}^{\,i}$, and income multiplier $factor^i$, where superscript $i$ is the iteration number. Thus, for the default baseline specification, the tuple of general-equilibrium variables is $\Bigl\{\bar{r}_p^i, \bar{r}^i, \bar{w}^i, \{\bar{p}_m^i\}_{m=1}^{M-1}, \bar{Y}^i, \overline{BQ}^i, \bar{G}^i, \overline{TR}^i, factor^i\Bigr\}$.
 
-    1. Given $\{\bar{p}_m^i\}_{m=1}^{M-1}$, find the prices of consumption goods $\{\bar{p}_i\}_{i=1}^I$ using {eq}`EqHH_pi2`. The two additional rows of the $(I+2)\times M$ input-output matrix $\Pi$ similarly determine the price of government consumption, $\bar{p}_G=\sum_{m=1}^M \pi_{I+1,m}\bar{p}_m$, and the price of infrastructure investment, $\bar{p}_{I_g}=\sum_{m=1}^M \pi_{I+2,m}\bar{p}_m$.
+    1. Given $\{\bar{p}_m^i\}_{m=1}^{M-1}$, find the prices of consumption goods $\{\bar{p}_i\}_{i=1}^I$ using {eq}`EqHH_pi2`. The two optional government rows of the input-output matrix $\Pi$ similarly determine the price of government consumption, $\bar{p}_g=\sum_{m=1}^M \pi_{I+1,m}\bar{p}_m$, and the price of infrastructure investment, $\bar{p}_{I_g}=\sum_{m=1}^M \pi_{I+2,m}\bar{p}_m$.
     2. From the prices of consumption goods, determine the price of the composite consumption good, $\bar{p}$, using equation {eq}`EqCompPnorm2`.
     3. Using {eq}`Eq_tr` with $\overline{TR}^{\,i}$, find transfers to each household, $\overline{tr}_{j,s}$
     4. Use {eq}`EqStnrzTfer` to get aggregate GDP $\overline{Y}$ from steady-state transfers $\overline{TR}^i$.
@@ -173,7 +173,7 @@ The computational algorithm for solving for the steady-state follows the steps b
     6. Use $\bar{Y}_m$, $\bar{L}_m$ in {eq}`EqStnrzFOC_L` to solve for the updates vector of prices, $\{\bar{p}_m^{i'}\}_{m=1}^{M-1}$.
     7. Use $\bar{r}_{p}^{i'}$ and $\bar{b}_{j,s}$ in {eq}`EqStnrzMarkClrBQ` to solve for updated aggregate bequests $\overline{BQ}^{i'}$.
     8. Use $\bar{Y}^{i'}$ in the long-run aggregate transfers assumption {eq}`EqStnrzTfer` to get an updated value for total transfers to households $\overline{TR}^{i'}$. Note that this $\bar{Y}^{i'}$ is different from the $\bar{Y}$ derived from the initial guess of aggregate transfers $\overline{TR}^i$ from step 2.4.
-    9. Use the government budget constraint {eq}`EqStnrzGovBC`, including expenditures $\bar{p}_G^{i'}\bar{G}$ and $\bar{p}_{I_g}^{i'}\bar{I}_g$, to obtain updated government consumption $\bar{G}^{i'}$.
+    9. Use the government budget constraint {eq}`EqStnrzGovBC`, including expenditures $\bar{p}_g^{i'}\bar{G}$ and $\bar{p}_{I_g}^{i'}\bar{I}_g$, to obtain updated government consumption $\bar{G}^{i'}$.
     10. Use $\bar{r}^{i'}$, $\bar{r}_{p}^{i}$, $\bar{w}^{i'}$, $\bar{n}_{j,s}$, and $\bar{b}_{j,s+1}$ in equation {eq}`EqSS_factor` to get an updated value for the income factor $factor^{i'}$.
 
         ```{math}
@@ -224,7 +224,7 @@ The computational algorithm for solving for the steady-state follows the steps b
            \end{aligned}
            ```
 
-        3. In the default baseline case, adding $\bar{Y}$ and $\bar{G}$ to the previous set gives $M-1+8=M+7$ scalar general-equilibrium variables (when aggregate bequests are scalar). We use a multidimensional root finder to set the corresponding errors to zero. Alternative closures omit or replace some elements of this tuple.
+        3. In the default baseline case the outer loop has $M-1+6$ variables (with scalar aggregate bequests), and one more, $\bar{G}$, when industries other than $M$ supply government consumption. We use a multidimensional root finder to set the corresponding errors to zero. Alternative closures omit or replace some elements of this tuple.
 
 Under alternative model configurations, the solution algorithm changes slightly.  For example, when `baseline = False`, one need not solve for the $factor$, as it is determined in the baseline model solution.  When `budget_balance = True`, the guess of $\overline{TR}$ in the outer loop is replaced by the guess of $\bar{Y}$ and transfers are determined a residual from the government budget constraint given revenues and other spending policy.  When `baseline_spending = True`, $\overline{TR}$ is determined from the baseline model solution and not updated in the outer loop described above.  In this case, $\bar{Y}$ becomes an outer loop variable.
 
@@ -341,7 +341,7 @@ Under alternative model configurations, the solution algorithm changes slightly.
 
 This section describes the computational algorithm for the solution method for the stationary non-steady-state equilibrium described in the {ref}`SecEqlbNSSdef`. The default specification of the model is the baseline specification (`baseline = True`) in which the government can run deficits and surpluses (`budget_balance = False`), in which the economy is a large partially open economy [$\zeta_D,\zeta_K\in(0,1)$], and in which baseline government spending $G_t$ and transfers $TR_t$ are not held constant until the closure rule (`baseline_spending = False`). We describe the algorithm for this model configuration below and follow that with a description of how it is modified for alternative configurations.
 
-The computational algorithm for the non-steady-state solution follows similar steps to the steady-state solution described in Section {ref}`SecEqlbSSsoln`. The general-equilibrium iteration tracks time paths $\Bigl\{r_{p,t}, r_t, w_t, \{p_{m,t}\}_{m=1}^{M-1}, BQ_t, G_t, TR_t\Bigr\}_{t=1}^T$. The household inner loop takes the price, bequest, and transfer paths as given, while the fiscal block updates $G_t$ from the government budget constraint. The algorithm requires the updated path of $G_t$ to converge because that path enters every industry's output demand through the government-consumption row of the input-output matrix. We iterate between these steps until all of these paths reach a fixed point.
+The computational algorithm for the non-steady-state solution follows similar steps to the steady-state solution described in Section {ref}`SecEqlbSSsoln`. The general-equilibrium iteration tracks time paths $\Bigl\{r_{p,t}, r_t, w_t, \{p_{m,t}\}_{m=1}^{M-1}, BQ_t, G_t, TR_t\Bigr\}_{t=1}^T$. The household inner loop takes the price, bequest, and transfer paths as given, while the fiscal block updates $G_t$ from the government budget constraint. When industries other than $M$ supply government consumption, the previous iteration's path of $G_t$ enters their output demand through the government-consumption row of the input-output matrix, so the algorithm also requires the path of $G_t$ to converge. We iterate between these steps until all of these paths reach a fixed point.
 
 We call this solution algorithm the time path iteration (TPI) method or transition path iteration. This method was originally outlined in a series of papers between 1981 and 1985 [^citation_note] and in the seminal book {cite}`AuerbachKotlikoff:1987` [Chapter 4] for the perfect foresight case and in {cite}`NishiyamaSmetters:2007` Appendix II and {cite}`EvansPhillips:2014`[Sec. 3.1] for the stochastic case. The intuition for the TPI solution method is that the economy is infinitely lived, even though the agents that make up the economy are not. Rather than recursively solving for equilibrium policy functions by iterating on individual value functions, one must recursively solve for the policy functions by iterating on the entire transition path of the endogenous objects in the economy (see {cite}`StokeyLucas1989` [Chapter 17]).
 
@@ -359,7 +359,7 @@ The stationary non-steady state (transition path) solution algorithm has followi
 4. Using {eq}`Eq_tr` with $\boldsymbol{\hat{TR}}^{\,i}$, find transfers to each household $\hat{tr}_{j,s,t}$.
 5. Using the bequest transfer process, {eq}`Eq_bq` and aggregate bequests, $\boldsymbol{\hat{BQ}}^{\,i}$, find bequests received by each household $\hat{bq}_{j,s,t}$.
 6. Given time path guesses for $\boldsymbol{r}_p^i$, $\boldsymbol{\hat{w}}^i$, and $\{\boldsymbol{p}_m^i\}_{m=1}^{M-1}$, and the transition paths of household received bequests $\hat{bq}_{j,s,t}$ and government transfers to households $\hat{tr}_{j,s,t}$, we can solve for each household's lifetime decisions $\{n_{j,s,t},\hat{b}_{j,s+1,t+1}\}_{s=E+1}^{E+S}$ for all $j$, $E+1\leq s \leq E+S$, and $1\leq t\leq T+S-1$.
-   1. Given the prices of production goods $\{\boldsymbol{p}_m^i\}_{m=1}^{M-1}$, find the transition paths of consumption-good prices $p_{i,t}$ using {eq}`EqHH_pi2`. The final two rows of $\Pi$ give $p_{G,t}=\sum_{m=1}^M \pi_{I+1,m}p_{m,t}$ and $p_{I_g,t}=\sum_{m=1}^M \pi_{I+2,m}p_{m,t}$.
+   1. Given the prices of production goods $\{\boldsymbol{p}_m^i\}_{m=1}^{M-1}$, find the transition paths of consumption-good prices $p_{i,t}$ using {eq}`EqHH_pi2`. The optional government rows of $\Pi$ give $p_{g,t}=\sum_{m=1}^M \pi_{I+1,m}p_{m,t}$ and $p_{I_g,t}=\sum_{m=1}^M \pi_{I+2,m}p_{m,t}$.
    2. From price of consumption goods $p_{i,t}$, determine the price of the composite consmpution good, $p_t$ using equation {eq}`EqCompPnorm2`
    3. The household problem can be solved with a multivariate root finder solving the $2S$ equations and unknowns at once for each $j$ and $1\leq t\leq T+S-1$. The root finder uses $2S$ household Euler equations  {eq}`EqStnrz_eul_n`, {eq}`EqStnrz_eul_b`, and {eq}`EqStnrz_eul_bS` to solve for each household's $2S$ lifetime decisions. The household decision rules for each type and birth cohort are solved separately.
    4. After solving the first iteration of time path iteration, subsequent initial values for the $J$, $2S$ root finding problems are based on the solution in the prior iteration. This speeds up computation further and makes the initial guess for the highly nonlinear system of equations start closer to the solution value.
@@ -423,7 +423,7 @@ The stationary non-steady state (transition path) solution algorithm has followi
     6. Use $\hat{Y}_{m,t}$, $\hat{L}_{m,t}$ in {eq}`EqStnrzFOC_L` to solve for the updates vector of prices, $\boldsymbol{p}_t^{i'}$
     7. Use $r_{p,t}^{i'}$ and $\hat{b}_{j,s,t}$ in {eq}`EqStnrzMarkClrBQ` to solve for updated aggregate bequests $\hat{BQ}_t^{i'}$.
     8. Use $\hat{Y}_t^{i'}$ in the aggregate transfers assumption {eq}`EqStnrzTfer` to get an updated value for total transfers to households $\hat{TR}_t^{i'}$.
-    9. Use the government budget constraint, with the expenditure terms $p_{G,t}^{i'}\hat{G}_t$ and $p_{I_g,t}^{i'}\hat{I}_{g,t}$, to update government consumption and debt along the transition path.
+    9. Use the government budget constraint, with the expenditure terms $p_{g,t}^{i}\hat{G}_t$ and $p_{I_g,t}^{i}\hat{I}_{g,t}$ at the current price guesses, to update government consumption and debt along the transition path.
 
 22.  The updated values for the outer loop variables are then used to compute the percentage differences between the initial and implied values:
      1. $error_{r_p} = max\left\{\frac{r_{p,t}^{i'} - r_{p,t}^i}{r_{p,t}^i}\right\}_{t=0}^{T}$
@@ -433,6 +433,8 @@ The stationary non-steady state (transition path) solution algorithm has followi
      5. $error_{bq} =  max\left\{\frac{\hat{BQ}_{t}^{\,i'} - \hat{BQ}_{t}^{\,i}}{\hat{BQ}_{t}^{\,i}}\right\}_{t=0}^{T}$
      6. $error_{tr} = \left\{\frac{\hat{TR}_{t}^{\,i'} - \hat{TR}_{t}^{\,i}}{\hat{TR}_{t}^{\,i}}\right\}_{t=0}^{T}$
      7. $error_G = \left\{\frac{|\hat{G}_{t}^{\,i'}-\hat{G}_{t}^{\,i}|}{\max\left(|\hat{G}_{t}^{\,i'}|,|\hat{G}_{t}^{\,i}|,1\right)}\right\}_{t=0}^{T}$
+
+     The error $error_G$ is used only when industries other than $M$ supply government consumption.
 
 23. If the maximum absolute error among the general-equilibrium paths, including $error_G$, is greater than the small positive tolerance $toler_{tpi,out}$, update the iterated paths and repeat steps (3) through (23).
 

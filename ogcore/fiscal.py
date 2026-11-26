@@ -17,7 +17,7 @@ import numpy as np
 """
 
 
-def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
+def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0, p_g=None, p_Ig=None):
     r"""
     Calculate the time paths of debt and government spending
 
@@ -28,7 +28,7 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
             = (1 + r_{gov,t})\hat{D}_t
             + p_{g,t}\hat{G}_t + p_{I_g,t}\hat{I}_{g,t}
             + \hat{TR}_t + \hat{UBI}_t \quad\forall t \\
-            &\hat{G}_t = g_{g,t}\:\alpha_{g}\: \hat{Y}_t \\
+            &p_{g,t}\hat{G}_t = g_{g,t}\:\alpha_{g}\: \hat{Y}_t \\
             &\text{where}\quad g_{g,t} =
             \begin{cases}
             1 \quad\text{if}\quad t < T_{G1} \\
@@ -54,10 +54,8 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
             time path
         dg_fixed_values (tuple): (Y, total_tax_revenue,
             agg_pension_outlays, UBI_outlays, TR, I_g, foreign_aid,
-            p_g, p_Ig, Gbaseline, D0_baseline) values of variables that
-            are taken as given in the government budget constraint,
-            where p_g and p_Ig are the prices of the government
-            consumption and infrastructure investment composites,
+            Gbaseline, D0_baseline) values of variables that are taken
+            as given in the government budget constraint, where
             Gbaseline is government spending over the time path in the
             baseline equilibrium (used only if baseline_spending=True)
             and D0_baseline is initial debt in the baseline equilibrium
@@ -71,6 +69,12 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
             (negative for a deficit the government covers), and from
             ``tG1`` on the spread (not tax revenue); it enters the
             budget constraint wherever tax revenue $\hat{Rev}_t$ does
+        p_g (array_like): price of the government consumption good
+            over the time path, $p_{g,t}$; None (the default) means one
+            in every period, as when industry M supplies all of it
+        p_Ig (array_like): price of the public infrastructure
+            investment good over the time path, $p_{I_g,t}$; None (the
+            default) means one in every period
 
     Returns:
         (tuple): fiscal variable path output:
@@ -92,11 +96,11 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
         TR,
         I_g,
         foreign_aid,
-        p_g,
-        p_Ig,
         Gbaseline,
         D0_baseline,
     ) = dg_fixed_values
+    p_g = np.ones(p.T) if p_g is None else np.asarray(p_g)[: p.T]
+    p_Ig = np.ones(p.T) if p_Ig is None else np.asarray(p_Ig)[: p.T]
     # FDC fund revenue is not tax revenue, but it enters the budget
     # constraint in the same way
     total_tax_revenue = np.asarray(total_tax_revenue, dtype=float).copy()
@@ -115,11 +119,13 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
     if p.baseline_spending:
         G = p.alpha_bs_G[: p.T] * Gbaseline[: p.T]
     else:
-        G = p.alpha_G[: p.T] * Y[: p.T]
+        # alpha_G is a share of GDP in value, so the quantity of the
+        # government consumption good is that value over its price
+        G = p.alpha_G[: p.T] * Y[: p.T] / p_g
 
     if p.budget_balance:
         D = np.zeros(p.T + 1)
-        G = p.alpha_G[: p.T] * Y[: p.T]
+        G = p.alpha_G[: p.T] * Y[: p.T] / p_g
         D_f = np.zeros(p.T)
         D_d = np.zeros(p.T)
         r_gov = get_r_gov(r[: p.T], np.zeros(p.T), p, method="TPI")
@@ -286,12 +292,12 @@ def get_G_ss(
     UBI_outlays,
     I_g,
     foreign_aid,
-    p_g,
-    p_Ig,
     new_borrowing,
     debt_service,
     p,
     fdc_fund_revenue=0.0,
+    p_g=1.0,
+    p_Ig=1.0,
 ):
     r"""
     Calculate the steady-state values of government spending.
@@ -310,8 +316,6 @@ def get_G_ss(
         I_g (scalar): steady-state public infrastructure investment
         foreign_aid (scalar): steady-state foreign aid payments to the
             domestic government
-        p_g (scalar): price of the government consumption composite
-        p_Ig (scalar): price of the infrastructure investment composite
         new_borrowing (scalar): steady-state amount of new borrowing
         debt_service (scalar): steady-state debt service costs
         p (OG-Core Specifications object): model parameters
@@ -324,13 +328,19 @@ def get_G_ss(
             $\bar{\Psi}$ paid to the government when the spread is
             positive, or a transfer $\bar{\Phi}$ from the government
             when it is negative
+        p_g (scalar): price of the government consumption good
+            (one, the default, when industry M supplies all of it)
+        p_Ig (scalar): price of the public infrastructure investment
+            good (one, the default, when industry M supplies all of it)
 
     Returns:
-        G (tuple): steady-state government spending
+        G (scalar): steady-state quantity of the government
+            consumption good
 
     """
     if p.budget_balance:
-        G = p.alpha_G[-1] * Y
+        # alpha_G is a share of GDP in value
+        G = p.alpha_G[-1] * Y / p_g
     else:
         G = (
             total_tax_revenue
@@ -376,11 +386,11 @@ def get_TR(
     UBI_outlays,
     I_g,
     foreign_aid,
-    p_g,
-    p_Ig,
     p,
     method,
     fdc_fund_revenue=0.0,
+    p_g=1.0,
+    p_Ig=1.0,
 ):
     r"""
     Function to compute aggregate transfers.  Note that this excludes
@@ -406,8 +416,6 @@ def get_TR(
         I_g (array_like): public infrastructure investment
         foreign_aid (array_like): foreign aid payments to the domestic
             government
-        p_g (array_like): price of the government consumption composite
-        p_Ig (array_like): price of the infrastructure investment composite
         p (OG-Core Specifications object): model parameters
         method (str): whether doing SS or TP calculation
         fdc_fund_revenue (array_like): net payment from the funded
@@ -422,6 +430,11 @@ def get_TR(
             amount above its ceiling; at the end of period ``tG1 - 1``
             it pays its whole reserve to the government (or the
             government covers its deficit)
+        p_g (array_like): price of the government consumption good
+            (one, the default, when industry M supplies all of it)
+        p_Ig (array_like): price of the public infrastructure
+            investment good (one, the default, when industry M supplies
+            all of it)
 
     Returns:
         new_TR (array_like): new value of aggregate government transfers
@@ -491,7 +504,7 @@ def get_r_gov(r, DY_ratio, p, method, t=0):
     return r_gov
 
 
-def get_I_g(Y, Ig_baseline, p, method="SS"):
+def get_I_g(Y, Ig_baseline, p, method="SS", p_Ig=1.0):
     r"""
     Find investment in public capital
 
@@ -499,7 +512,7 @@ def get_I_g(Y, Ig_baseline, p, method="SS"):
         I_{g,t} =
         \begin{cases}
             \alpha_{bs,I,t}I_{g,t}^{baseline}, & \text{if baseline spending}\\
-            \alpha_{I,t}Y_{t}, & \text{otherwise}
+            \alpha_{I,t}Y_{t}/p_{I_g,t}, & \text{otherwise}
         \end{cases}
 
     Args:
@@ -508,9 +521,14 @@ def get_I_g(Y, Ig_baseline, p, method="SS"):
             the baseline simulation, used only if baseline_spending=True
         p (OG-Core Specifications object): model parameters
         method (str): either 'SS' for steady-state or 'TPI' for transition path
+        p_Ig (scalar or array_like): price of the public infrastructure
+            investment good, $p_{I_g,t}$ (one, the default, when
+            industry M supplies all of it); alpha_I is a share of GDP in
+            value, so the quantity invested is that value over this
+            price
 
     Returns
-        I_g (array_like): investment in public capital
+        I_g (array_like): quantity of investment in public capital
     """
     if p.baseline_spending:
         if method == "SS":
@@ -519,9 +537,12 @@ def get_I_g(Y, Ig_baseline, p, method="SS"):
             I_g = p.alpha_bs_I[: p.T] * Ig_baseline[: p.T]
     else:
         if method == "SS":
-            I_g = p.alpha_I[-1] * Y
+            I_g = p.alpha_I[-1] * Y / p_Ig
         else:
-            I_g = p.alpha_I[: p.T] * Y[: p.T]
+            p_Ig = np.asarray(p_Ig)
+            if p_Ig.ndim > 0:
+                p_Ig = p_Ig[: p.T]
+            I_g = p.alpha_I[: p.T] * Y[: p.T] / p_Ig
 
     return I_g
 
