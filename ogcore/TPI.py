@@ -1259,10 +1259,14 @@ def run_TPI(p, client=None):
         * np.tile(p_m.reshape(p.T + p.S, 1, p.M), (1, p.I, 1))
     ).sum(axis=2)
     p_tilde = aggr.get_ptilde(p_i[:, :], p.tau_c[:, :], p.alpha_c, "TPI")
+    # w and r are set by the last industry's first order conditions, so
+    # guess them from its own output, capital and labor rather than the
+    # aggregates (these are exactly the aggregates when M=1)
+    Y_M = Y_vec_init[: p.T, -1]
+    K_M = K[: p.T] * (ss_vars["K_m"][-1] / ss_vars["K_m"].sum())
+    L_M = L[: p.T] * (ss_vars["L_m"][-1] / ss_vars["L_m"].sum())
     if not any(p.zeta_K == 1):
-        w[: p.T] = np.squeeze(
-            firm.get_w(Y[: p.T], L[: p.T], p_m[: p.T, :], p, "TPI")
-        )
+        w[: p.T] = np.squeeze(firm.get_w(Y_M, L_M, p_m[: p.T, :], p, "TPI"))
     # repeat with updated w
     p_m[: p.T, :] = firm.get_pm(
         w[: p.T], Y_vec_init[: p.T, :], L_vec_init[: p.T, :], p, "TPI"
@@ -1277,9 +1281,7 @@ def run_TPI(p, client=None):
     p_tilde = aggr.get_ptilde(p_i[:, :], p.tau_c[:, :], p.alpha_c, "TPI")
     # path for interest rates
     r = np.zeros_like(Y)
-    r[: p.T] = np.squeeze(
-        firm.get_r(Y[: p.T], K[: p.T], p_m[: p.T, :], p, "TPI")
-    )
+    r[: p.T] = np.squeeze(firm.get_r(Y_M, K_M, p_m[: p.T, :], p, "TPI"))
     r[p.T :] = ss_vars["r"]
     # For case where economy is small open econ
     r[p.zeta_K == 1] = p.world_int_rate[p.zeta_K == 1]
