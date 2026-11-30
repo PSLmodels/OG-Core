@@ -84,7 +84,7 @@ def test_get_pop_objs():
     assert np.allclose(pop_dict["omega_SS"], pop_dict["omega"][-1, :, :])
 
 
-def _pop_objs_fixper(fixper):
+def _pop_objs_fixper(fixper, **kwargs):
     E, S = 20, 80
     T = int(round(4.0 * S))
     start_year = 2024
@@ -105,6 +105,7 @@ def _pop_objs_fixper(fixper):
         final_data_year=start_year,
         GraphDiag=False,
         fixper=fixper,
+        **kwargs,
     )
 
 
@@ -131,6 +132,57 @@ def test_get_pop_objs_fixper():
         _pop_objs_fixper(2)  # not after the data periods (T0 = 2 here)
     with pytest.raises(ValueError):
         _pop_objs_fixper(4 * S)  # at or beyond T
+
+
+def test_fade_fertility():
+    """
+    The faded trend leaves the last year with the data's trend, reaches the
+    long-run rate with no trend left, and by default ends where the trend
+    fades out; the data rows are unchanged.
+    """
+    T, E, S = 320, 20, 80
+    n = 11
+    tfr0 = np.linspace(2.0, 1.8, n)  # falling 0.02 a year
+    base = fert_rates[-1] / (2 * fert_rates[-1].sum())
+    fert = np.vstack(
+        [base * x for x in tfr0] + [base * tfr0[-1]] * (T + S - n)
+    )
+    new, row = demographics._fade_fertility(fert, n, 2024, None, None)
+    tfr = 2 * new.sum(axis=1)
+    assert row == n - 1 + 50
+    assert np.allclose(new[:n], fert[:n])
+    assert np.isclose(tfr[n] - tfr[n - 1], -0.02, atol=1e-3)  # keeps trend
+    assert np.isclose(tfr[row], 1.8 - 0.02 * 50 / 2)  # fades out
+    assert np.allclose(tfr[row:], tfr[row])
+    assert np.all(np.diff(tfr[n - 1 : row + 1]) < 0)  # no reversal
+    new, row = demographics._fade_fertility(fert, n, 2024, 1.6, 2124)
+    assert np.isclose(2 * new[row:].sum(axis=1), 1.6).all()
+
+
+def test_get_pop_objs_fade():
+    """
+    With fert_after_data="fade" the population is held fixed at T - 1 by
+    default, after it has converged, so growth has no jump there, and a
+    higher long-run rate gives higher long-run growth. A long-run rate
+    without "fade", a year not after the data, or a fixper before it is
+    rejected.
+    """
+    T = 320
+    low = _pop_objs_fixper(None, fert_after_data="fade", ultimate_tfr=1.4)
+    high = _pop_objs_fixper(None, fert_after_data="fade", ultimate_tfr=2.4)
+    for out in (low, high):
+        g_n = out["g_n"]
+        assert np.allclose(g_n[T:], out["g_n_ss"])
+        assert abs(g_n[T - 2] - out["g_n_ss"]) < 1e-5  # converged
+        assert np.abs(np.diff(g_n[: T - 1])).max() < 2e-3  # smooth
+    assert low["g_n_ss"] < high["g_n_ss"]
+
+    with pytest.raises(ValueError):
+        _pop_objs_fixper(None, ultimate_tfr=1.8)
+    with pytest.raises(ValueError):
+        _pop_objs_fixper(None, fert_after_data="fade", ultimate_tfr_year=2024)
+    with pytest.raises(ValueError):
+        _pop_objs_fixper(40, fert_after_data="fade")  # target at period 51
 
 
 def test_pop_smooth():
