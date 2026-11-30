@@ -1461,6 +1461,87 @@ def expand_pop_obj_J(
     }
 
 
+def _omega_matrix(fert_rates, mort_rates, infmort_rate, imm_rates):
+    """
+    One period's population transition matrix: births that survive their
+    first year, survivors aging one year, and net immigrants at each age.
+
+    Args:
+        fert_rates (Numpy array): fertility rates by age, length E+S
+        mort_rates (Numpy array): mortality rates by age, length E+S
+        infmort_rate (scalar): infant mortality rate
+        imm_rates (Numpy array): immigration rates by age, length E+S
+
+    Returns:
+        OMEGA (Numpy array): E+S x E+S transition matrix
+    """
+    n = fert_rates.shape[0]
+    OMEGA = np.zeros((n, n))
+    OMEGA[0, :] = (1 - infmort_rate) * fert_rates
+    OMEGA[0, 0] += imm_rates[0]
+    OMEGA[1:, :-1] += np.diag(1 - mort_rates[:-1])
+    OMEGA[1:, 1:] += np.diag(imm_rates[1:])
+    return OMEGA
+
+
+def _fade_fertility(
+    fert_rates, n_rate_data, final_data_year, ultimate_tfr, ultimate_tfr_year
+):
+    r"""
+    Fertility after the last year of data: the total fertility rate leaves
+    its last value with the last ten years' average annual change and
+    reaches a long-run rate, with no change left, in ``ultimate_tfr_year``,
+    along a cubic (Hermite) curve. The age pattern is the last year's.
+    Without a given long-run rate the trend simply fades out linearly,
+    ending at the last rate plus half the trend times the years. OG-Core's
+    fertility rates are births per person, half the rate per woman, so the
+    total fertility rate is twice their sum over ages.
+
+    .. math::
+        F(u) = (2u^3-3u^2+1)F_0 + (u^3-2u^2+u)\,Rs + (3u^2-2u^3)F_R,
+        \qquad u = k/R
+
+    Args:
+        fert_rates (Numpy array): T+S x E+S fertility rates
+        n_rate_data (int): number of rows of data (the last is
+            final_data_year)
+        final_data_year (int): year of the last row of data
+        ultimate_tfr (float): long-run total fertility rate, births per
+            woman (None: where the trend fades out)
+        ultimate_tfr_year (int): year it is reached (None: 50 years after
+            final_data_year)
+
+    Returns:
+        (tuple): fertility rates, and the row from which they are constant
+    """
+    if ultimate_tfr_year is None:
+        ultimate_tfr_year = int(final_data_year) + 50
+    ramp = int(ultimate_tfr_year) - int(final_data_year)
+    if ramp < 1:
+        raise ValueError(
+            "ultimate_tfr_year must be after final_data_year "
+            f"({final_data_year}); got {ultimate_tfr_year}"
+        )
+    last = n_rate_data - 1
+    tfr = 2 * fert_rates[: last + 1].sum(axis=1)
+    span = min(10, last)
+    trend = (tfr[last] - tfr[last - span]) / span if span else 0.0
+    if ultimate_tfr is None:
+        ultimate_tfr = tfr[last] + trend * ramp / 2
+    if not ultimate_tfr > 0:
+        raise ValueError(f"ultimate_tfr must be positive; got {ultimate_tfr}")
+    u = np.minimum(np.arange(1, fert_rates.shape[0] - last) / ramp, 1.0)
+    path = (
+        (2 * u**3 - 3 * u**2 + 1) * tfr[last]
+        + (u**3 - 2 * u**2 + u) * ramp * trend
+        + (3 * u**2 - 2 * u**3) * ultimate_tfr
+    )
+    path = np.maximum(path, 0.01 * tfr[last])
+    fert = fert_rates.copy()
+    fert[last + 1 :] = fert_rates[last] * (path / tfr[last]).reshape(-1, 1)
+    return fert, last + ramp
+
+
 def get_pop_objs(
     E=20,
     S=80,
@@ -1483,6 +1564,10 @@ def get_pop_objs(
     final_data_year=START_YEAR + 2,
     GraphDiag=True,
     download_path=None,
+    fixper=None,
+    fert_after_data="constant",
+    ultimate_tfr=None,
+    ultimate_tfr_year=None,
 ):
     """
     This function produces the demographics objects to be used in the
@@ -1531,11 +1616,33 @@ def get_pop_objs(
         initial_data_year (int): initial year of data to use
             (not relevant if have user provided data)
         final_data_year (int): final year of data to use,
-            T0=initial_year-final_year + 1
+            T0=final_year-initial_year + 1
         pop_dist (array_like): user provided population distribution, last
             dimension is of length E+S
         GraphDiag (bool): =True if want graphical output and printed
                 diagnostics
+        download_path (str): path to save the downloaded data
+        fixper (int): period from which the population distribution is
+            held fixed at its steady state, with immigration adjusted to
+            hold growth at the steady-state rate. Defaults to
+            int(1.5 * S). A later value suits populations that are still
+            converging at 1.5 * S periods (fast-aging, very low fertility
+            countries). Must be after the data periods and before T.
+            With ``fert_after_data="fade"`` it defaults to T - 1.
+        fert_after_data (str): fertility after the last year of data.
+            ``"constant"`` (default) holds the last year's rates.
+            ``"fade"`` continues the last ten years' trend in the total
+            fertility rate and bends it smoothly to a long-run rate,
+            reached with no trend left in ``ultimate_tfr_year``, keeping
+            the last year's age pattern. Mortality and immigration are
+            unchanged.
+        ultimate_tfr (float): with ``"fade"``, the long-run total
+            fertility rate (births per woman); defaults to where the trend
+            fades out, the last rate plus half the annual trend times the
+            years to ``ultimate_tfr_year``.
+        ultimate_tfr_year (int): with ``"fade"``, the year the long-run
+            rate is reached, after ``final_data_year``; defaults to 50
+            years after it.
 
     Returns:
         pop_dict (dict): includes:
@@ -1558,6 +1665,12 @@ def get_pop_objs(
             * g_n_preTP (scalar): pre-transition population growth rate
 
     """
+    if fixper is not None and not 0 < int(fixper) < T:
+        raise ValueError(
+            "fixper must be a period inside the time path "
+            f"(0 < fixper < T = {T}); "
+            f"got {fixper}"
+        )
     start_data_year = initial_data_year - 1  # grab data from one year
     T = T + 1  # add one period to T to account for period -1 pop
     # before initial so have pre-start year population distribution
@@ -1604,6 +1717,8 @@ def get_pop_objs(
         # ensure that user provided fert_rates are of the correct shape
         assert fert_rates.shape[0] == T0
         assert fert_rates.shape[-1] == E + S
+    # number of years of rate data (the last is final_data_year)
+    n_rate_data = fert_rates.shape[0]
     # Extrapolate fertility rates for the rest of the transition path
     # the implicit assumption is that they are constant after the
     # last year of UN or user provided data
@@ -1733,6 +1848,24 @@ def get_pop_objs(
         ),
         axis=0,
     )
+    if fert_after_data not in ("constant", "fade"):
+        raise ValueError(
+            "fert_after_data must be 'constant' or 'fade'; "
+            f"got {fert_after_data!r}"
+        )
+    fade = fert_after_data == "fade"
+    if fade:
+        fert_rates, ultimate_row = _fade_fertility(
+            fert_rates,
+            n_rate_data,
+            final_data_year,
+            ultimate_tfr,
+            ultimate_tfr_year,
+        )
+    elif ultimate_tfr is not None or ultimate_tfr_year is not None:
+        raise ValueError(
+            "ultimate_tfr and ultimate_tfr_year need fert_after_data='fade'"
+        )
     # If the population distribution was given, check it for consistency
     # with the fertility, mortality, and immigration rates
     len_pop_dist = pop_2D.shape[0]
@@ -1779,7 +1912,19 @@ def get_pop_objs(
     pop_curr = pop_2D[T0 - 1, :]
     omega_path_lev[:T0, :] = pop_2D[:T0, :]
     for per in range(T0, T + S):
-        pop_next = np.dot(OMEGA_orig, pop_curr)
+        if not fade:
+            pop_next = np.dot(OMEGA_orig, pop_curr)
+        else:
+            # fertility changes each year until ultimate_tfr_year
+            pop_next = np.dot(
+                _omega_matrix(
+                    fert_rates[per - 1, :],
+                    mort_rates[per - 1, :],
+                    infmort_rates[per - 1],
+                    imm_rates_orig[per - 1, :],
+                ),
+                pop_curr,
+            )
         omega_path_lev[per, :] = pop_next.copy()
         pop_curr = pop_next.copy()
 
@@ -1787,8 +1932,16 @@ def get_pop_objs(
     # steady-state distribution by adjusting immigration rates, holding
     # constant mortality, fertility, and SS growth rates
     imm_tol = 1e-14
-    fixper = int(1.5 * S)
+    if fixper is None:
+        fixper = int(1.5 * S) if not fade else T - 1
+    fixper = int(fixper)
     assert fixper > T0  # ensure that we are fixing period after data
+    if fade and fixper <= ultimate_row:
+        raise ValueError(
+            "fixper must be after ultimate_tfr_year: the population can "
+            "only be held fixed once fertility has stopped changing "
+            f"(period {ultimate_row}); got fixper = {fixper}"
+        )
     omega_SSfx = omega_path_lev[fixper, :] / omega_path_lev[fixper, :].sum()
     imm_objs = (
         fert_rates[fixper, :],
