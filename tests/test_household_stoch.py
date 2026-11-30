@@ -92,6 +92,12 @@ def test_shocks_require_egm_solver():
         p.update_specifications({"nz": 3})
 
 
+def test_funded_pensions_require_root_solver():
+    p = default_specs()
+    with pytest.raises(ValueError, match="fdc_tau"):
+        p.update_specifications({"household_solver": "egm", "fdc_tau": 0.05})
+
+
 @pytest.mark.parametrize(
     "nz,z_grid,z_trans",
     [
