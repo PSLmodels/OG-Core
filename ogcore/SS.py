@@ -1328,6 +1328,8 @@ def SS_solver(
 
     # check constraints
     household.constraint_checker_SS(bssmat_splus1, nssmat, cssmat, p.ltilde)
+    if ENFORCE_SOLUTION_CHECKS:
+        household.check_negative_consumption(cssmat, "Steady state")
 
     euler_savings = euler_errors[: p.S, :]
     euler_labor_leisure = euler_errors[p.S :, :]

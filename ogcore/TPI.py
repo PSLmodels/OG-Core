@@ -2426,4 +2426,7 @@ def run_TPI(p, client=None):
     ) and ENFORCE_SOLUTION_CHECKS:
         raise RuntimeError(_euler_error_message(eul_savings, eul_laborleisure))
 
+    if ENFORCE_SOLUTION_CHECKS:
+        household.check_negative_consumption(c_mat[: p.T], "Transition path")
+
     return output

@@ -1087,6 +1087,36 @@ def get_y(r_p, w, b_s, n, p, method):
     return y
 
 
+def check_negative_consumption(c_dist, solution):
+    """
+    Fails a finished solution in which any household has negative
+    consumption. The household problem is smoothed outside its feasible
+    region, so a root can satisfy the first order conditions without
+    being feasible (see issue #1197).
+
+    Args:
+        c_dist (Numpy array): distribution of composite consumption,
+            S x J in the steady state, T x S x J along the time path
+        solution (str): name of the solution, used in the error message
+
+    Returns:
+        None
+
+    Raises:
+        RuntimeError: if any element of c_dist is negative
+
+    """
+    negative = c_dist < 0
+    if negative.any():
+        index = np.unravel_index(np.nanargmin(c_dist), c_dist.shape)
+        names = ("t", "s", "j")[-c_dist.ndim :]
+        where = ", ".join(f"{n}={i}" for n, i in zip(names, index))
+        raise RuntimeError(
+            f"{solution} has negative consumption in {negative.sum()} "
+            f"elements; the smallest is {c_dist[index]:.2e} at {where}."
+        )
+
+
 def constraint_checker_SS(bssmat, nssmat, cssmat, ltilde):
     """
     Checks constraints on consumption, savings, and labor supply in the
