@@ -1,33 +1,17 @@
-"""
-------------------------------------------------------------------------
-Household functions with idiosyncratic income shocks.
+"""Household functions with idiosyncratic productivity shocks.
 
-Households of lifetime-income type j and age s face an idiosyncratic
-productivity shock z that follows a discrete Markov chain, on top of
-OG-Core's deterministic ability profile e_{j,s}: labor income is
-w e_{j,s} z n. With one shock state (z = 1) the model is OG-Core's.
+Labor income is the product of the wage, deterministic ability, the
+current productivity shock, and hours worked. :func:`shock_process`
+constructs the Markov chain used by the household solver.
 
-Contents
-    * shock process (Rouwenhorst discretization of an AR(1))
-    * pointwise household functions (first-order conditions, budget
-      constraint) that mirror ogcore.household; the solver's kernels are
-      tested against them
-    * inputs by age and type: prices, bequests, transfers, remittances,
-      pensions, taxes (``LifecycleInputs``)
-    * a batched endogenous-grid solver with an explicit borrowing-
-      constrained region (numba kernels in household_stoch_kernels)
-    * the population-weighted stationary distribution (Young's method),
-      theta from mean earnings, and accuracy diagnostics
-
-The shock process is set by the parameters ``nz``, ``z_persistence``
-and ``z_innovation_sd`` (or ``z_grid`` and ``z_trans`` directly); see
-``shock_process``, which ``Specifications`` calls to build ``p.z_grid``,
-``p.z_trans`` and ``p.z_dist0``.
-
-Functions that are unchanged from OG-Core are imported from
-``ogcore.household`` rather than copied, so they track OG-Core master.
-They are re-exported here so ``household_stoch.<name>`` keeps working.
-------------------------------------------------------------------------
+:func:`solve_lifecycle` computes savings, consumption, and hours on an
+asset grid by backward induction. :func:`solve_all_households_ss` solves
+all types at given steady-state prices and returns their policies and
+population-weighted distribution. On a transition path,
+:func:`solve_cohorts_tpi` performs the backward policy and forward
+distribution calculations for a set of cohorts.
+:func:`combine_transition_solutions` assembles the results by period,
+age, and type and checks household solver diagnostics.
 """
 
 # Packages
@@ -120,9 +104,8 @@ def rouwenhorst(nz, rho, sigma, mean_one=True):
             stationary distribution, which keeps the meaning of e
 
     Returns:
-        z_grid (Numpy array): productivity levels, (nz,)
-        z_trans (Numpy array): transition matrix, (nz, nz)
-        pi (Numpy array): stationary distribution, (nz,)
+        tuple: Productivity levels (nz,), the transition matrix (nz, nz),
+            and stationary probabilities (nz,), in that order.
     """
     nz = int(nz)
     if nz < 1:
@@ -178,9 +161,9 @@ def shock_process(nz, rho, sigma, z_grid=None, z_trans=None):
             given together with ``z_grid``
 
     Returns:
-        z_grid (Numpy array): productivity levels, (nz,)
-        z_trans (Numpy array): transition matrix, (nz, nz)
-        z_dist0 (Numpy array): shock distribution of newborns, (nz,)
+        tuple: Productivity levels ``z_grid`` (nz,), transition matrix
+            ``z_trans`` (nz, nz), and newborn probabilities ``z_dist0``
+            (nz,).
 
     Raises:
         ValueError: if only one of ``z_grid`` and ``z_trans`` is given,
@@ -1393,7 +1376,7 @@ def make_asset_grid(b_max, nb, curvature=4.0):
     [0, 1].
 
     Returns:
-        b_grid (Numpy array): (nb,)
+        numpy.ndarray: Asset grid of shape (nb,).
     """
     if not b_max > 0:
         raise ValueError("b_max must be positive")
@@ -1548,6 +1531,7 @@ class SolverDiagnostics:
     backend: str = ""
 
     def summary(self):
+        """Summarize solver failures, constraints, and maximum residuals."""
         mass = (
             ""
             if self.failed_mass is None
@@ -2681,11 +2665,10 @@ def solve_lifecycle(inp, b_grid, z_grid, z_trans, options=None, check=True):
             always raise.
 
     Returns:
-        b_policy (Numpy array): savings b' chosen, (S, M, nb, nz)
-        c_policy (Numpy array): consumption, (S, M, nb, nz)
-        n_policy (Numpy array): labor supply, (S, M, nb, nz)
-        diagnostics (SolverDiagnostics): counts of failures and of
-            constrained/extrapolated points
+        tuple: Savings, consumption, and hours policies
+            (``b_policy``, ``c_policy``, ``n_policy``), followed by
+            :class:`SolverDiagnostics`. Each policy has shape
+            (S, M, nb, nz) in age, type, asset, and shock order.
 
     Raises:
         HouseholdSolverError: failures above ``options.max_fail_frac``
@@ -2937,9 +2920,9 @@ def solve_HH(
         return_diagnostics (bool): also return ``SolverDiagnostics``
 
     Returns:
-        b_policy, c_policy, n_policy (Numpy arrays): savings,
-        consumption and labor supply on the (age, asset, shock) grid,
-        each (S, nb, nz)
+        tuple: Savings, consumption, and hours policies, each of shape
+            (S, nb, nz). With ``return_diagnostics=True``, the fourth
+            element is a :class:`SolverDiagnostics` instance.
     """
     if not np.isclose(sigma, p.sigma):
         raise ValueError("sigma must equal p.sigma")
@@ -3052,11 +3035,10 @@ def get_ss_distribution(
         return_diagnostics (bool): also return a dict of checks
 
     Returns:
-        dist (Numpy array): (S, J, nb, nz)
-        diagnostics (dict, optional): 'mass_above_grid' and
-            'mass_below_grid' (population share by type whose savings
-            fell outside the grid and were clipped), 'top_node_mass'
-            (share of each type's population at the top node)
+        numpy.ndarray or tuple: Distribution of shape (S, J, nb, nz).
+            With ``return_diagnostics=True``, also return a dictionary
+            with ``mass_above_grid``, ``mass_below_grid``, and
+            ``top_node_mass``, each a share of the type's population.
     """
     b_policy = np.asarray(b_policy, dtype=float)
     S, M, nb, nz = b_policy.shape
@@ -3226,8 +3208,8 @@ def refit_asset_grids(sol, p, options=None):
         options (SolverOptions): solver settings (``mass_tol``)
 
     Returns:
-        b_grid (Numpy array): asset grids, (J, nb)
-        refit (Numpy array): bool (J,), True for types whose grid changed
+        tuple: Asset grids of shape (J, nb) and a Boolean array of
+            shape (J,) indicating which types' grids changed.
     """
     options = options or SolverOptions()
     target, off = _grid_fit(
@@ -4116,9 +4098,8 @@ def lifecycle_inputs_tpi(p, paths, t0, js=None, tax_params=None):
             (``_tax_params_path``); taken from p if None
 
     Returns:
-        inputs (LifecycleInputs): S - max(0, -t0) ages
-        ages (Numpy array): the ages
-        times (Numpy array): the period of each age
+        tuple: :class:`LifecycleInputs` for the cohort's remaining ages,
+            the age indices, and the corresponding calendar-period indices.
     """
     S, J = p.S, p.J
     js = np.arange(J) if js is None else np.atleast_1d(js).astype(int)
@@ -4285,7 +4266,7 @@ def initial_asset_grids(p, ss_vars, b_sp1_init, b_grid, options=None):
         options (SolverOptions): solver settings (``mass_tol``)
 
     Returns:
-        b_grid (Numpy array): asset grids, (J, nb)
+        numpy.ndarray: Asset grids of shape (J, nb).
     """
     options = options or SolverOptions()
     cond, assets = _initial_assets(p, ss_vars, b_sp1_init)

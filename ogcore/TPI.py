@@ -1156,8 +1156,8 @@ def initial_distribution_egm(p, b_splus1init, b_grid):
         b_grid (Numpy array): asset grids of each type, size = J x nb
 
     Returns:
-        init_dist (Numpy array): size = S x J x nb x nz
-        b_grid (Numpy array): asset grids that hold it, size = J x nb
+        tuple: The initial conditional distribution (S, J, nb, nz)
+            and the asset grids that hold it (J, nb).
     """
     baseline_ss = os.path.join(p.baseline_dir, "SS", "SS_vars.pkl")
     ss_baseline_vars = utils.safe_read_pickle(baseline_ss)

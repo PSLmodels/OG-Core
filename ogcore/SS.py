@@ -1827,10 +1827,9 @@ def solve_SS_root(guesses, ss_params, p):
         p (OG-Core Specifications object): model parameters
 
     Returns:
-        sol (OptimizeResult): solution from the root finder
-        b_grid (Numpy array or None): asset grids of each type, size =
-            J x nb (None unless ``household_solver = 'egm'``)
-
+        tuple: The root finder's OptimizeResult and the type-specific
+            asset grids (J, nb). The default solver returns None for
+            the grids.
     """
     if p.household_solver != "egm":
         sol = opt.root(
