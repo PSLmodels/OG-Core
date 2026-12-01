@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- A finished steady state or transition path in which any household has negative composite consumption now raises a `RuntimeError` when `ENFORCE_SOLUTION_CHECKS` is set, where before it only logged a warning (issue #1197). The new `household.check_negative_consumption` reports how many elements are negative and where the smallest one is.
+
 ## [0.25.2] - 2026-11-23
 
 ### Added
