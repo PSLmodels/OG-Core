@@ -4998,11 +4998,31 @@
             }
         }
     },
-    "nu": {
-        "title": "Parameter for convergence rate of functional iteration",
-        "description": "Parameter for convergence rate of functional iteration.",
+    "xi_ss": {
+        "title": "Dampening parameter for the steady-state functional iteration",
+        "description": "Parameter for the convergence rate of functional iteration in the steady-state solution.",
+        "short_description": "Dampening parameter for the SS",
+        "param_notation": "$\\xi_{ss}$",
+        "section_1": "Model Solution Parameters",
+        "notes": "",
+        "type": "float",
+        "value": [
+            {
+                "value": 0.4
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.01,
+                "max": 0.5
+            }
+        }
+    },
+    "xi_tpi": {
+        "title": "Dampening parameter for the transition-path functional iteration",
+        "description": "Parameter for the convergence rate of functional iteration in the transition-path solution.",
         "short_description": "Dampening parameter for TPI",
-        "param_notation": "$\\xi$",
+        "param_notation": "$\\xi_{tpi}$",
         "section_1": "Model Solution Parameters",
         "notes": "",
         "type": "float",
@@ -5020,10 +5040,10 @@
     },
     "TPI_outer_method": {
         "title": "Update rule for the TPI outer (price/aggregate) loop",
-        "description": "Update rule for the transition-path outer loop. 'picard' (default) is the model's historical damped functional iteration x <- (1-nu) x + nu G(x) (see nu), which leaves model solutions unchanged. 'anderson' uses limited-memory Anderson acceleration on the residual history to take larger, better-directed steps, guarded by a trust region anchored to the damped point (TPI_trust_radius).",
+        "description": "Update rule for the transition-path outer loop. 'picard' (default) is the model's historical damped functional iteration x <- (1-xi_tpi) x + xi_tpi G(x) (see xi_tpi), which leaves model solutions unchanged. 'anderson' uses limited-memory Anderson acceleration on the residual history to take larger, better-directed steps, guarded by a trust region anchored to the damped point (TPI_trust_radius).",
         "short_description": "TPI outer-loop update rule",
         "section_1": "Model Solution Parameters",
-        "notes": "Opt-in solver acceleration. The default ('picard') reproduces the constant-nu behavior exactly.",
+        "notes": "Opt-in solver acceleration. The default ('picard') reproduces the constant-xi_tpi behavior exactly.",
         "type": "str",
         "value": [
             {

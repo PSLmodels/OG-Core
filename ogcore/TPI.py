@@ -1919,15 +1919,19 @@ def run_TPI(p, client=None):
             # "picard": the historical damped functional-iteration step,
             # unchanged, so the default behavior (and golden outputs) is
             # preserved exactly.
-            w[: p.T] = utils.convex_combo(wnew[: p.T], w[: p.T], p.nu)
-            r[: p.T] = utils.convex_combo(rnew[: p.T], r[: p.T], p.nu)
-            r_p[: p.T] = utils.convex_combo(r_p_new[: p.T], r_p[: p.T], p.nu)
-            p_m[: p.T, :] = utils.convex_combo(
-                new_p_m[: p.T, :], p_m[: p.T, :], p.nu
+            w[: p.T] = utils.convex_combo(wnew[: p.T], w[: p.T], p.xi_tpi)
+            r[: p.T] = utils.convex_combo(rnew[: p.T], r[: p.T], p.xi_tpi)
+            r_p[: p.T] = utils.convex_combo(
+                r_p_new[: p.T], r_p[: p.T], p.xi_tpi
             )
-            BQ[: p.T] = utils.convex_combo(BQnew[: p.T], BQ[: p.T], p.nu)
+            p_m[: p.T, :] = utils.convex_combo(
+                new_p_m[: p.T, :], p_m[: p.T, :], p.xi_tpi
+            )
+            BQ[: p.T] = utils.convex_combo(BQnew[: p.T], BQ[: p.T], p.xi_tpi)
             if not p.baseline_spending:
-                TR[: p.T] = utils.convex_combo(TR_new[: p.T], TR[: p.T], p.nu)
+                TR[: p.T] = utils.convex_combo(
+                    TR_new[: p.T], TR[: p.T], p.xi_tpi
+                )
         else:
             # Accelerated outer step on the packed macro/price vector
             # {r_p, r, w, p_m, BQ[, TR][, B0]}; the update rule (Anderson)
@@ -1944,7 +1948,7 @@ def run_TPI(p, client=None):
             if anchor_wealth:
                 # Initial household wealth targets a ratio to initial GDP,
                 # which the prices determine, so it belongs to the same fixed
-                # point. Damped on its own it closes only nu of its gap per
+                # point. Damped on its own it closes only xi_tpi of its gap per
                 # iteration and keeps shifting the map the accelerator
                 # extrapolates, so it is accelerated with the prices.
                 B0_iter = np.array([B[0]])
@@ -1971,16 +1975,17 @@ def run_TPI(p, client=None):
                         f"accel step worsened; trust radius -> {trust_radius}"
                     )
             prev_accel_dist = accel_dist
-            # Accelerate the DAMPED map (1-nu)x + nu*G(x), which is contractive
-            # at the calibrated nu, rather than the raw map G -- G is
-            # non-contractive on the stiff case (why Picard needs a low nu), so
-            # accelerating it directly overshoots and diverges. Same fixed
-            # point; convergence is still measured on the raw residual above.
-            gx_damped = (1.0 - p.nu) * x + p.nu * gx
+            # Accelerate the DAMPED map (1-xi_tpi)x + xi_tpi*G(x), which
+            # is contractive at the calibrated xi_tpi, rather than the raw
+            # map G -- G is non-contractive on the stiff case (why Picard
+            # needs a low xi_tpi), so accelerating it directly overshoots
+            # and diverges. Same fixed point; convergence is still measured
+            # on the raw residual above.
+            gx_damped = (1.0 - p.xi_tpi) * x + p.xi_tpi * gx
             x_next = outer_updater.update(x, gx_damped)
             if not np.all(np.isfinite(x_next)):
                 # accelerated step blew up -> damped Picard fallback + reset
-                x_next = p.nu * gx + (1.0 - p.nu) * x
+                x_next = p.xi_tpi * gx + (1.0 - p.xi_tpi) * x
                 outer_updater.reset()
                 logger.info(
                     "accelerated step non-finite; Picard fallback + reset"
@@ -1999,7 +2004,7 @@ def run_TPI(p, client=None):
         # policy warm-starts stay on the damped update.
         if outer_updater is None:
             r_gov[: p.T] = utils.convex_combo(
-                r_gov_new[: p.T], r_gov[: p.T], p.nu
+                r_gov_new[: p.T], r_gov[: p.T], p.xi_tpi
             )
         else:
             # Only the reported path: the solve uses the implied rate
@@ -2016,7 +2021,7 @@ def run_TPI(p, client=None):
             # starts households from it
             if outer_updater is None:
                 B0 = utils.convex_combo(
-                    p.initial_wealth_ratio * Y[0], B[0], p.nu
+                    p.initial_wealth_ratio * Y[0], B[0], p.xi_tpi
                 )
             else:
                 B0 = float(B0_iter[0])
@@ -2027,8 +2032,8 @@ def run_TPI(p, client=None):
             b_sinit = np.zeros((p.S, p.J))
             b_sinit[1:, :] = b_splus1init[:-1, :]
             initial_values = (B0, b_sinit, b_splus1init, factor, initial_n)
-        guesses_b = utils.convex_combo(b_mat, guesses_b, p.nu)
-        guesses_n = utils.convex_combo(n_mat, guesses_n, p.nu)
+        guesses_b = utils.convex_combo(b_mat, guesses_b, p.xi_tpi)
+        guesses_n = utils.convex_combo(n_mat, guesses_n, p.xi_tpi)
         logger.info(
             f"w diff: {(wnew[: p.T] - w[: p.T]).max()}, "
             + f"{(wnew[: p.T] - w[: p.T]).min()}"
@@ -2110,7 +2115,7 @@ def run_TPI(p, client=None):
                     f"over the last {p.TPI_stall_window} iterations "
                     f"(current {TPIdist:.2e}, tolerance "
                     f"{p.mindist_TPI}). The outer loop is cycling; try "
-                    "a lower nu, or TPI_outer_method='anderson' if not "
+                    "a lower xi_tpi, or TPI_outer_method='anderson' if not "
                     "already enabled."
                 )
         if stall is not None and p.TPI_stall_action == "stop":
@@ -2407,7 +2412,7 @@ def run_TPI(p, client=None):
         msg = "Transition path equlibrium not found (TPIdist)"
         if stall == "oscillating":
             msg += (
-                "; the outer loop stalled cycling -- try a lower nu, or "
+                "; the outer loop stalled cycling -- try a lower xi_tpi, or "
                 "TPI_outer_method='anderson'"
             )
         elif stall == "diverging":
