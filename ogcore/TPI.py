@@ -53,16 +53,23 @@ ENFORCE_SOLUTION_CHECKS = True
 
 
 # Cache of detected sparsity patterns, keyed by (function name, problem
-# size) and scoped to a single run_TPI call (see _BANDED_JAC_SCOPE): the
-# pattern depends on the parameterization, e.g. a Defined Benefits pension
-# couples retirement-age conditions to working-age labor, so a pattern
-# detected for an earlier run in this process, or on a long-lived dask
-# worker, must not be reused for a later one.
+# size, lifetime income group) and scoped to a single run_TPI call (see
+# _BANDED_JAC_SCOPE): the pattern depends on the parameterization, e.g. a
+# Defined Benefits pension couples retirement-age conditions to
+# working-age labor, so a pattern detected for an earlier run in this
+# process, or on a long-lived dask worker, must not be reused for a later
+# one. The income group is part of the key because the pattern can differ
+# by group within a run: a group whose pension replacement rate is zero
+# has no such coupling. Problems of the same size and group can still
+# differ (cohorts with different pension rules, or a link that is zero at
+# the point where the pattern was detected), so when a household solve
+# fails with a cached pattern, the pattern is checked again at that
+# problem and any missing links are added (_refresh_jac_sparsity).
 _BANDED_JAC_CACHE = {}
 _BANDED_JAC_SCOPE = None
 
 
-def _detect_jac_sparsity(fun, x0, args, scope=None, thr_rel=1e-9):
+def _detect_jac_sparsity(fun, x0, args, scope=None, thr_rel=1e-9, group=None):
     """Auto-detect the Jacobian sparsity of `fun` near x0 and return a
     (csr_pattern, groups) coloring for sparse finite differences, or None if
     the Jacobian is too dense to benefit (caller then uses plain dense FD).
@@ -82,8 +89,10 @@ def _detect_jac_sparsity(fun, x0, args, scope=None, thr_rel=1e-9):
         scope (hashable or None): identifier of the run the pattern
             belongs to (``p._jac_cache_scope``, set by ``run_TPI``);
             cached patterns from a different scope are discarded
-        thr_rel (float): relative threshold below which an entry is treated
-            as a structural zero
+        thr_rel (float): threshold, relative to the largest entry in its
+            row, below which an entry is treated as a structural zero
+        group (hashable or None): lifetime income group of the household
+            problem; patterns are cached separately for each group
 
     Returns:
         result (tuple or None): ``(csr_pattern, groups)`` coloring for sparse
@@ -95,32 +104,166 @@ def _detect_jac_sparsity(fun, x0, args, scope=None, thr_rel=1e-9):
         _BANDED_JAC_CACHE.clear()
         _BANDED_JAC_SCOPE = scope
     n = len(x0)
-    key = (getattr(fun, "__name__", repr(fun)), n)
+    key = (getattr(fun, "__name__", repr(fun)), n, group)
     cached = _BANDED_JAC_CACHE.get(key, "miss")
     if cached != "miss":
         return cached
-    result = None
     try:
         x = np.asarray(x0, dtype=float)
-        mask = np.zeros((n, n), dtype=bool)
-        for xp in (x, x * 1.05 + 0.01):
-            Jd = approx_derivative(fun, xp, args=args, method="2-point")
-            sc = max(float(np.max(np.abs(Jd))), 1e-300)
-            mask |= np.abs(Jd) > thr_rel * sc
-        P = csr_matrix(mask.astype(int))
-        groups = group_columns(P)
-        if int(groups.max()) + 1 < n // 2:
-            result = (P, groups)
-        # else: pattern not sparse enough to benefit (expected at small
-        # firstdoughnutring dims); silently return None so the caller uses
-        # dense FD without surfacing a noisy notice.
+        mask = _jac_mask(fun, (x, x * 1.05 + 0.01), args, thr_rel)
+        result = _pattern_from_mask(mask)
     except Exception:
         result = None
     _BANDED_JAC_CACHE[key] = result
     return result
 
 
-def _banded_jac_for(fun, x0, args, enabled):
+def _jac_mask(fun, points, args, thr_rel=1e-9):
+    """Nonzero entries of the finite-difference Jacobian of `fun`, unioned
+    over ``points``.
+
+    Each entry is compared with the largest entry in its own row. The
+    conditions of one household differ in scale by orders of magnitude
+    (more for high-productivity groups), so a threshold relative to the
+    largest entry of the whole matrix drops real couplings of the
+    smaller-scale conditions.
+
+    Args:
+        fun (function): the residual function whose Jacobian is probed
+        points (iterable): points at which to probe the Jacobian
+        args (tuple): extra arguments passed to ``fun``
+        thr_rel (float): threshold, relative to the largest entry in its
+            row, below which an entry is treated as a structural zero
+
+    Returns:
+        mask (Numpy array): boolean n x n array of nonzero entries
+    """
+    mask = None
+    for xp in points:
+        Jd = approx_derivative(fun, xp, args=args, method="2-point")
+        sc = np.maximum(np.max(np.abs(Jd), axis=1, keepdims=True), 1e-300)
+        found = np.abs(Jd) > thr_rel * sc
+        mask = found if mask is None else mask | found
+    return mask
+
+
+def _pattern_from_mask(mask):
+    """Coloring for sparse finite differences from a boolean pattern, or
+    None if it is too dense to benefit (expected at small
+    firstdoughnutring dims; the caller then uses dense finite
+    differences)."""
+    P = csr_matrix(mask.astype(int))
+    groups = group_columns(P)
+    if int(groups.max()) + 1 < mask.shape[0] // 2:
+        return (P, groups)
+    return None
+
+
+def _refresh_jac_sparsity(fun, x, args, p, group=None, thr_rel=1e-9):
+    """Check a cached sparsity pattern again at ``x`` and add any links it
+    is missing.
+
+    Called when a household solve with the cached pattern has failed. The
+    pattern was detected at another household's problem, which can be
+    coupled differently (for example a cohort with different pension
+    rules), or at a point where a link happened to be zero.
+
+    Args:
+        fun (function): the residual function whose Jacobian is probed
+        x (array_like): point at which to probe the Jacobian
+        args (tuple): extra arguments passed to ``fun``
+        p (OG-Core Specifications object): model parameters
+        group (hashable or None): lifetime income group of the household
+            problem
+        thr_rel (float): threshold, relative to the largest entry in its
+            row, below which an entry is treated as a structural zero
+
+    Returns:
+        (tuple): (changed, jac): whether links were added, and the
+            ``jac`` callable for ``opt.root`` with the updated pattern (None
+            for dense finite differences)
+    """
+    if getattr(p, "_jac_cache_scope", None) != _BANDED_JAC_SCOPE:
+        # the cache belongs to another run
+        return False, None
+    key = (getattr(fun, "__name__", repr(fun)), len(x), group)
+    cached = _BANDED_JAC_CACHE.get(key)
+    if cached is None:
+        # no pattern cached, or the cached one already means dense
+        # finite differences
+        return False, None
+    try:
+        old = cached[0].toarray().astype(bool)
+        new = _jac_mask(fun, (np.asarray(x, dtype=float),), args, thr_rel)
+    except Exception:
+        return False, None
+    if not np.any(new & ~old):
+        return False, None
+    result = _pattern_from_mask(old | new)
+    _BANDED_JAC_CACHE[key] = result
+    return True, _jac_from_pattern(fun, result)
+
+
+def _jac_from_pattern(fun, pattern):
+    """``jac`` callable for ``opt.root`` building the Jacobian by sparse
+    finite differences with ``pattern``, or None for dense finite
+    differences."""
+    if pattern is None:
+        return None
+    P, groups = pattern
+
+    def _jac(_x, *_a):
+        return approx_derivative(
+            fun, _x, args=_a, method="2-point", sparsity=(P, groups)
+        ).toarray()
+
+    return _jac
+
+
+def _root_converged(solutions, p):
+    """Whether a household root-find reached a root within tolerance."""
+    return solutions.success and np.abs(solutions.fun).max() <= p.mindist_TPI
+
+
+def _retry_with_refreshed_pattern(solutions, fun, x0, args, p, group, jac):
+    """Re-solve a household problem whose solve with a cached sparsity
+    pattern failed, if checking the pattern at that problem finds links it
+    was missing. Returns the better of the two results.
+
+    Args:
+        solutions (OptimizeResult): result of the first root-finding call
+        fun (function): the residual function
+        x0 (array_like): the initial guess used in the first call
+        args (tuple): extra arguments passed to ``fun``
+        p (OG-Core Specifications object): model parameters
+        group (hashable or None): lifetime income group of the household
+            problem
+        jac (function or None): the ``jac`` used in the first call; None
+            if it used dense finite differences, in which case there is
+            no pattern to check
+
+    Returns:
+        solutions (OptimizeResult): the better of the two results
+    """
+    if jac is None or _root_converged(solutions, p):
+        return solutions
+    changed, new_jac = _refresh_jac_sparsity(fun, solutions.x, args, p, group)
+    if not changed:
+        return solutions
+    retry = opt.root(
+        fun,
+        x0,
+        args=args,
+        method=p.FOC_root_method,
+        tol=MINIMIZER_TOL,
+        jac=new_jac,
+    )
+    if np.abs(retry.fun).max() < np.abs(solutions.fun).max():
+        return retry
+    return solutions
+
+
+def _banded_jac_for(fun, x0, args, p, group=None):
     """Return a sparse finite-difference `jac` callable for ``opt.root`` when
     ``enabled`` (``p.use_sparse_FOC_jac``) and the Jacobian is sparse enough to
     benefit; otherwise None, so the caller uses the default dense solver. Used
@@ -130,30 +273,26 @@ def _banded_jac_for(fun, x0, args, enabled):
         fun (function): the residual function passed to ``opt.root``
         x0 (array_like): initial guess for the root-find
         args (tuple): extra arguments passed to ``fun``
-        enabled (bool): value of ``p.use_sparse_FOC_jac``
+        p (OG-Core Specifications object): model parameters; the sparse
+            Jacobian is used when ``p.use_sparse_FOC_jac`` is True
+        group (hashable or None): lifetime income group of the household
+            problem, so that each group gets its own sparsity pattern
 
     Returns:
         _jac (function or None): a callable returning the dense Jacobian built
             by sparse finite differences, or None to use dense finite
             differences
     """
-    if not enabled or not _HAVE_SPARSE_FD:
+    if not p.use_sparse_FOC_jac or not _HAVE_SPARSE_FD:
         return None
-    # the parameters object is the last element of args at both call sites
-    p = args[-1]
     bj = _detect_jac_sparsity(
-        fun, x0, args, scope=getattr(p, "_jac_cache_scope", None)
+        fun,
+        x0,
+        args,
+        scope=getattr(p, "_jac_cache_scope", None),
+        group=group,
     )
-    if bj is None:
-        return None
-    P, groups = bj
-
-    def _jac(_x, *_a):
-        return approx_derivative(
-            fun, _x, args=_a, method="2-point", sparsity=(P, groups)
-        ).toarray()
-
-    return _jac
+    return _jac_from_pattern(fun, bj)
 
 
 def get_initial_SS_values(p):
@@ -209,6 +348,29 @@ def get_initial_SS_values(p):
     initial_b = np.zeros((p.S, p.J))
     initial_b[1:, :] = initial_b_sp1[:-1, :]
     initial_n = ss_baseline_vars["n"]
+    # Funded defined contribution (FDC) holdings of the households alive
+    # at t=0 come from the baseline steady state (zero if the baseline
+    # had no FDC pillar), scaled for the period-0 population like
+    # private savings. They are stored on p, as n_preTP is below, for
+    # the household problem and the aggregates.
+    pop_scale = ss_baseline_vars["B"] / B0
+    H0, claims0, bq0 = pensions.fdc_initial_holdings(ss_baseline_vars, p)
+    p.fdc_claims_preTP = claims0 * pop_scale
+    p.fdc_bequeathable_preTP = bq0 * pop_scale
+    omega_ext = np.append(p.omega_S_preTP[1:, :], np.zeros((1, p.J)), axis=0)
+    imm_ext = np.append(p.imm_rates_preTP[1:, :], np.zeros((1, p.J)), axis=0)
+    fdc_terms0 = (
+        H0 * pop_scale * np.exp(-p.g_y) * p.omega_S_preTP
+        + p.fdc_claims_preTP * omega_ext * imm_ext
+    ) / (1.0 + p.g_n_preTP)
+    p.fdc_F0 = fdc_terms0.sum()
+    # spread the fund earns in period 0 on the balances it owes: those
+    # carried out of age s - 1 earn the period-0 return of age s
+    wedge0 = np.append(pensions.fdc_wedge_path(p)[0, 1:], 0.0)
+    p.fdc_spread0 = float((wedge0[:, None] * fdc_terms0).sum())
+    # the FDC fund reserve at t=0 is the baseline steady-state reserve,
+    # which is zero (the steady state holds no reserve)
+    p.fdc_Z0 = float(ss_baseline_vars.get("fdc_fund_reserves", 0.0))
     # The DB/NDC/PS pension formulas need the labor supplied before the
     # time path begins by cohorts alive at t=0. Use the model's initial
     # labor condition (the same baseline object that initializes wealth);
@@ -487,6 +649,31 @@ def twist_doughnut(
     n_s = n_guess
     chi_n_s = np.diag(p.chi_n[t : t + p.S, :], max(p.S - length, 0))
     rho_s = np.diag(p.rho[t : t + p.S, :, j], max(p.S - length, 0))
+    # Both first order conditions need the household's net taxes, which
+    # include the pension; compute them once per evaluation and pass them
+    # to both, rather than letting each condition recompute them
+    e_s = np.diag(
+        household._get_e_long(p)[t : t + p.S, :, j], max(p.S - length, 0)
+    )
+    net_tax = tax.net_taxes(
+        r_s,
+        w_s,
+        b_s,
+        n_s,
+        bq,
+        factor,
+        tr,
+        ubi,
+        theta,
+        t,
+        j,
+        False,
+        "TPI",
+        e_s,
+        etr_params,
+        p,
+        ndc_rates,
+    )
 
     error1 = household.FOC_savings(
         r_s,
@@ -510,6 +697,7 @@ def twist_doughnut(
         p,
         "TPI",
         ndc_rates,
+        net_tax=net_tax,
     )
 
     error2 = household.FOC_labor(
@@ -534,6 +722,7 @@ def twist_doughnut(
         p,
         "TPI",
         ndc_rates,
+        net_tax=net_tax,
     )
 
     # Check and punish constraint violations
@@ -585,7 +774,7 @@ def _retry_root_if_failed(solutions, fun, x0, args, p):
         solutions (OptimizeResult): the better of the two results
     """
     max_resid = np.abs(solutions.fun).max()
-    if solutions.success and max_resid <= p.mindist_TPI:
+    if _root_converged(solutions, p):
         return solutions
     retry = opt.root(fun, x0, args=args, method="lm", tol=MINIMIZER_TOL)
     if np.abs(retry.fun).max() < max_resid:
@@ -754,9 +943,7 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
             p,
             ndc_rates,
         )
-        _tri_jac = _banded_jac_for(
-            twist_doughnut, _tri_x0, _tri_args, p.use_sparse_FOC_jac
-        )
+        _tri_jac = _banded_jac_for(twist_doughnut, _tri_x0, _tri_args, p, j)
         try:
             solutions = opt.root(
                 twist_doughnut,
@@ -774,6 +961,10 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
                 method=p.FOC_root_method,
                 tol=MINIMIZER_TOL,
             )
+            _tri_jac = None
+        solutions = _retry_with_refreshed_pattern(
+            solutions, twist_doughnut, _tri_x0, _tri_args, p, j, _tri_jac
+        )
         solutions = _retry_root_if_failed(
             solutions, twist_doughnut, _tri_x0, _tri_args, p
         )
@@ -845,9 +1036,7 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
         # and opt.root uses its default dense finite differences. The except
         # clause is a safety net: any solver failure retries with the dense
         # Jacobian, so the result is unchanged.
-        _bj_jac = _banded_jac_for(
-            twist_doughnut, _td_x0, _td_args, p.use_sparse_FOC_jac
-        )
+        _bj_jac = _banded_jac_for(twist_doughnut, _td_x0, _td_args, p, j)
         try:
             solutions = opt.root(
                 twist_doughnut,
@@ -865,6 +1054,10 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
                 method=p.FOC_root_method,
                 tol=MINIMIZER_TOL,
             )
+            _bj_jac = None
+        solutions = _retry_with_refreshed_pattern(
+            solutions, twist_doughnut, _td_x0, _td_args, p, j, _bj_jac
+        )
         solutions = _retry_root_if_failed(
             solutions, twist_doughnut, _td_x0, _td_args, p
         )
@@ -1006,6 +1199,25 @@ def run_TPI(p, client=None):
     # divergent track in the multi-industry example, so the same guesses
     # are used for baseline and reform runs.
     K_init = B_init * ss_vars["K"] / ss_vars["B"]
+    # Assets of the funded defined contribution (FDC) fund: zero when
+    # the pillar is off; otherwise F[0] is fixed by the initial holdings
+    # and the rest of the path is recomputed in each iteration
+    fdc_on = household.fdc_active(p)
+    F = np.zeros(p.T + p.S)
+    # FDC fund reserve (assets beyond the balances owed) and its flows
+    Z_fdc = np.zeros(p.T + p.S)
+    fdc_spread = np.zeros(p.T)
+    fdc_fund_payment = np.zeros(p.T)
+    fdc_fund_transfer = np.zeros(p.T)
+    fdc_fund_revenue = np.zeros(p.T)
+    if fdc_on:
+        F_ss = ss_vars.get("F", 0.0)
+        Z_ss = ss_vars.get("fdc_fund_reserves", 0.0)
+        F = utils.get_initial_path(p.fdc_F0, F_ss, p, "quadratic")
+        Z_fdc = utils.get_initial_path(p.fdc_Z0, Z_ss, p, "quadratic")
+        K_init = (
+            (B_init + F + Z_fdc) * ss_vars["K"] / (ss_vars["B"] + F_ss + Z_ss)
+        )
     K_d = K_init * ss_vars["K_d"] / ss_vars["K"]
     K_g = np.ones_like(K_init) * ss_vars["K_g"]
     K_vec_init = (
@@ -1198,6 +1410,8 @@ def run_TPI(p, client=None):
     trust_radius_min = getattr(p, "TPI_trust_radius_min", 0.1)
     trust_radius_max = getattr(p, "TPI_trust_radius_max", 10.0)
     prev_accel_dist = np.inf
+    # whether the initial-wealth anchor (initial_wealth_ratio) is active
+    anchor_wealth = p.baseline and p.initial_wealth_ratio is not None
 
     if client:
         # Before scattering, temporarily remove unpicklable schema objects
@@ -1306,6 +1520,11 @@ def run_TPI(p, client=None):
                 results.append(res)
         for j, result in enumerate(results):
             euler_errors[:, :, j], b_mat[:, :, j], n_mat[:, :, j] = result
+        # FDC accounts along the path (None when the pillar is off)
+        fdc_path = pensions.fdc_tpi(r_p, w, n_mat, p) if fdc_on else None
+        fdc_net = (
+            0.0 if fdc_path is None else fdc_path.contrib - fdc_path.benefit
+        )
 
         bmat_s = np.zeros((p.T, p.S, p.J))
         bmat_s[0, 1:, :] = b_splus1init[:-1, :]
@@ -1394,7 +1613,7 @@ def run_TPI(p, client=None):
             n_mat[: p.T, :, :],
             bqmat[: p.T, :, :],
             rmmat[: p.T, :, :],
-            tax_mat,
+            tax_mat + fdc_net,
             p.e,
             p.tau_c[: p.T, :],
             p,
@@ -1438,6 +1657,27 @@ def run_TPI(p, client=None):
         # Update aggregate variables
         L[: p.T] = aggr.get_L(n_mat[: p.T], p, "TPI")
         B[1 : p.T] = aggr.get_B(bmat_splus1[: p.T], p, "TPI", False)[: p.T - 1]
+        if fdc_on:
+            F[1 : p.T] = aggr.get_F(fdc_path, p, "TPI")[: p.T - 1]
+            # FDC fund reserve the fund holds beyond the balances it
+            # owes, from the spread between r_p and r_fdc, until the
+            # budget closure rule begins in period tG1, when it is paid
+            # to the government; the spread goes to the government from
+            # then on
+            fdc_spread[0] = p.fdc_spread0
+            fdc_spread[1:] = aggr.get_fdc_spread(fdc_path, p, "TPI")[: p.T - 1]
+            (
+                Z_fdc[: p.T],
+                fdc_fund_payment,
+                fdc_fund_transfer,
+            ) = aggr.get_fdc_fund_reserves(
+                r_p[: p.T], fdc_spread, Y[: p.T], p, "TPI", Z0=p.fdc_Z0
+            )
+            # net FDC fund revenue: payments above the ceiling, the
+            # balance paid at tG1, and the spread after it, less the
+            # government's transfers (a deficit at tG1, or a negative
+            # spread after it)
+            fdc_fund_revenue = fdc_fund_payment - fdc_fund_transfer
         w_open = firm.get_w_from_r(p.world_int_rate[: p.T], p, "TPI")
 
         # Find output, labor demand, capital demand for M-1 industries
@@ -1476,7 +1716,7 @@ def run_TPI(p, client=None):
             p.world_int_rate[: p.T], w_open[: p.T], L_M[: p.T], p, "TPI", -1
         )
         K[: p.T], K_d[: p.T], K_f[: p.T] = aggr.get_K_splits(
-            B[: p.T],
+            B[: p.T] + F[: p.T] + Z_fdc[: p.T],
             K_demand_open_vec[: p.T, :].sum(-1),
             D_d[: p.T],
             p.zeta_K[: p.T],
@@ -1551,7 +1791,9 @@ def run_TPI(p, client=None):
             new_borrowing,
             debt_service,
             new_borrowing_f,
-        ) = fiscal.D_G_path(r, dg_fixed_values, p)
+        ) = fiscal.D_G_path(
+            r, dg_fixed_values, p, fdc_fund_revenue=fdc_fund_revenue
+        )
 
         rnew = r.copy()
         rnew[: p.T] = np.squeeze(
@@ -1570,7 +1812,10 @@ def run_TPI(p, client=None):
             )
 
         K[: p.T], K_d[: p.T], K_f[: p.T] = aggr.get_K_splits(
-            B[: p.T], K_demand_open_vec.sum(-1), D_d[: p.T], p.zeta_K[: p.T]
+            B[: p.T] + F[: p.T] + Z_fdc[: p.T],
+            K_demand_open_vec.sum(-1),
+            D_d[: p.T],
+            p.zeta_K[: p.T],
         )
         r_gov_new = fiscal.get_r_gov(
             rnew[: p.T], Dnew[: p.T] / Y[: p.T], p, "TPI"
@@ -1605,6 +1850,19 @@ def run_TPI(p, client=None):
             b_mat[: p.T - 1, :, :],
             axis=0,
         )
+        if fdc_on:
+            # FDC balances of members who die before retirement are
+            # bequeathed with the private savings, credited r_fdc (the
+            # fund keeps the spread)
+            b_mat_shift = b_mat_shift + pensions.fdc_bequeathable_tpi(
+                np.append(
+                    np.reshape(p.fdc_bequeathable_preTP, (1, p.S, p.J)),
+                    fdc_path.bequeathable[: p.T - 1, :, :],
+                    axis=0,
+                ),
+                r_p_new[: p.T],
+                p,
+            )
         BQnew = aggr.get_BQ(r_p_new[: p.T], b_mat_shift, None, p, "TPI", False)
         bqmat_new = household.get_bq(BQnew, None, p, "TPI")
         (
@@ -1651,6 +1909,7 @@ def run_TPI(p, client=None):
             foreign_aid[: p.T],
             p,
             "TPI",
+            fdc_fund_revenue,
         )
         RM = aggr.get_RM(Y[: p.T], p, "TPI")
         RM = np.concatenate([RM, np.ones(p.S) * RM[-1]])
@@ -1675,8 +1934,8 @@ def run_TPI(p, client=None):
                 )
         else:
             # Accelerated outer step on the packed macro/price vector
-            # {r_p, r, w, p_m, BQ[, TR]}; the update rule (Anderson) uses the
-            # recent residual history. Auxiliaries stay damped below.
+            # {r_p, r, w, p_m, BQ[, TR][, B0]}; the update rule (Anderson)
+            # uses the recent residual history. Auxiliaries stay damped below.
             blocks = [
                 (r_p, r_p_new),
                 (r, rnew),
@@ -1686,6 +1945,16 @@ def run_TPI(p, client=None):
             ]
             if not p.baseline_spending:
                 blocks.append((TR, TR_new))
+            if anchor_wealth:
+                # Initial household wealth targets a ratio to initial GDP,
+                # which the prices determine, so it belongs to the same fixed
+                # point. Damped on its own it closes only xi_tpi of its gap per
+                # iteration and keeps shifting the map the accelerator
+                # extrapolates, so it is accelerated with the prices.
+                B0_iter = np.array([B[0]])
+                blocks.append(
+                    (B0_iter, np.array([p.initial_wealth_ratio * Y[0]]))
+                )
             x, gx = solvers.pack_outer_vars(blocks, p.T)
             # True fixed-point residual (implied vs the PRE-update guess). The
             # post-update TPIdist below is spuriously ~0 for steps that set
@@ -1706,11 +1975,12 @@ def run_TPI(p, client=None):
                         f"accel step worsened; trust radius -> {trust_radius}"
                     )
             prev_accel_dist = accel_dist
-            # Accelerate the DAMPED map (1-nu)x + nu*G(x), which is contractive
-            # at the calibrated nu, rather than the raw map G -- G is
-            # non-contractive on the stiff case (why Picard needs a low nu), so
-            # accelerating it directly overshoots and diverges. Same fixed
-            # point; convergence is still measured on the raw residual above.
+            # Accelerate the DAMPED map (1-xi_tpi)x + xi_tpi*G(x), which
+            # is contractive at the calibrated xi_tpi, rather than the raw
+            # map G -- G is non-contractive on the stiff case (why Picard
+            # needs a low xi_tpi), so accelerating it directly overshoots
+            # and diverges. Same fixed point; convergence is still measured
+            # on the raw residual above.
             gx_damped = (1.0 - p.xi_tpi) * x + p.xi_tpi * gx
             x_next = outer_updater.update(x, gx_damped)
             if not np.all(np.isfinite(x_next)):
@@ -1732,19 +2002,29 @@ def run_TPI(p, client=None):
             solvers.unpack_outer_vars(x_next, blocks, p.T)
         # Auxiliaries (unchanged): government rate, debt, and the household
         # policy warm-starts stay on the damped update.
-        r_gov[: p.T] = utils.convex_combo(
-            r_gov_new[: p.T], r_gov[: p.T], p.xi_tpi
-        )
+        if outer_updater is None:
+            r_gov[: p.T] = utils.convex_combo(
+                r_gov_new[: p.T], r_gov[: p.T], p.xi_tpi
+            )
+        else:
+            # Only the reported path: the solve uses the implied rate
+            # (r_p and the budget), so with the prices accelerated the
+            # damped copy would lag the solution it reports.
+            r_gov[: p.T] = r_gov_new[: p.T]
         D[: p.T] = Dnew[: p.T]
-        if p.baseline and p.initial_wealth_ratio is not None:
+        if anchor_wealth:
             # Initial aggregate household wealth is a target ratio to
             # initial GDP, which is endogenous: move B[0] toward the
-            # target with the outer-loop damping and scale the initial
-            # distribution of savings (whose shape is fixed) to match, so
-            # that the next inner loop starts households from it
-            B0 = utils.convex_combo(
-                p.initial_wealth_ratio * Y[0], B[0], p.xi_tpi
-            )
+            # target (with the outer-loop damping, or with the accelerated
+            # step above) and scale the initial distribution of savings
+            # (whose shape is fixed) to match, so that the next inner loop
+            # starts households from it
+            if outer_updater is None:
+                B0 = utils.convex_combo(
+                    p.initial_wealth_ratio * Y[0], B[0], p.xi_tpi
+                )
+            else:
+                B0 = float(B0_iter[0])
             B[0] = B0
             b_splus1init = b_splus1init * (
                 B0 / aggr.get_B(b_splus1init, p, "SS", True)
@@ -1835,7 +2115,7 @@ def run_TPI(p, client=None):
                     f"over the last {p.TPI_stall_window} iterations "
                     f"(current {TPIdist:.2e}, tolerance "
                     f"{p.mindist_TPI}). The outer loop is cycling; try "
-                    "a lower nu, or TPI_outer_method='anderson' if not "
+                    "a lower xi_tpi, or TPI_outer_method='anderson' if not "
                     "already enabled."
                 )
         if stall is not None and p.TPI_stall_action == "stop":
@@ -1933,10 +2213,20 @@ def run_TPI(p, client=None):
     )
     # Note that implicitly in this computation is that immigrants'
     # wealth is all in the form of private capital
-    I_d = aggr.get_I(
-        bmat_splus1[: p.T], K_d[1 : p.T + 1], K_d[: p.T], p, "TPI"
+    # FDC accounts by period, age, and group (zeros when the pillar is
+    # off)
+    zeros_TSJ = np.zeros((p.T, p.S, p.J))
+    fdc_contrib_path = zeros_TSJ if not fdc_on else fdc_path.contrib
+    fdc_benefits_path = zeros_TSJ if not fdc_on else fdc_path.benefit
+    fdc_holdings_path = zeros_TSJ if not fdc_on else fdc_path.holdings
+    # immigrants arrive with the savings and FDC holdings of their age
+    imm_wealth = bmat_splus1[: p.T]
+    if fdc_on:
+        imm_wealth = imm_wealth + fdc_path.claims
+    I_d = aggr.get_I(imm_wealth, K_d[1 : p.T + 1], K_d[: p.T], p, "TPI")
+    I = aggr.get_I(  # noqa: E741
+        imm_wealth, K[1 : p.T + 1], K[: p.T], p, "TPI"
     )
-    I = aggr.get_I(bmat_splus1[: p.T], K[1 : p.T + 1], K[: p.T], p, "TPI")  # noqa: E741
     # solve resource constraint
     # foreign debt service costs
     debt_service_f = fiscal.get_debt_service_f(r_p, D_f)
@@ -2086,6 +2376,14 @@ def run_TPI(p, client=None):
         "wealth_tax": wealth_tax_mat[: p.T, ...],
         "bequest_tax": bq_tax_mat[: p.T, ...],
         "pension_benefits": pension_mat[: p.T, ...],
+        "F": F[: p.T],
+        "fdc_spread": fdc_spread,
+        "fdc_fund_reserves": Z_fdc[: p.T],
+        "fdc_fund_revenue": fdc_fund_payment,
+        "fdc_fund_transfer": fdc_fund_transfer,
+        "fdc_contrib": fdc_contrib_path,
+        "fdc_benefits": fdc_benefits_path,
+        "fdc_holdings": fdc_holdings_path,
         "etr": etr_path[: p.T, ...],
         "mtrx": mtrx_path[: p.T, ...],
         "mtry": mtry_path[: p.T, ...],
@@ -2114,7 +2412,7 @@ def run_TPI(p, client=None):
         msg = "Transition path equlibrium not found (TPIdist)"
         if stall == "oscillating":
             msg += (
-                "; the outer loop stalled cycling -- try a lower nu, or "
+                "; the outer loop stalled cycling -- try a lower xi_tpi, or "
                 "TPI_outer_method='anderson'"
             )
         elif stall == "diverging":

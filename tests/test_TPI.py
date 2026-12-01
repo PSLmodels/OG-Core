@@ -20,6 +20,7 @@ import numpy as np
 import os
 import sys
 import json
+from types import SimpleNamespace
 from ogcore import SS, TPI, utils, solvers
 from ogcore.parameters import Specifications
 
@@ -408,16 +409,8 @@ file_out2 = os.path.join(
 )
 
 
-@pytest.mark.parametrize(
-    "file_inputs,file_outputs",
-    [(file_in1, file_out1), (file_in2, file_out2)],
-    ids=["s<S", "s==S"],
-)
-def test_twist_doughnut(file_inputs, file_outputs):
-    """
-    Test TPI.twist_doughnut function.  Provide inputs to function and
-    ensure that output returned matches what it has been before.
-    """
+def _twist_doughnut_args(file_inputs):
+    # Arguments of TPI.twist_doughnut from the pickled test inputs
     input_tuple = utils.safe_read_pickle(file_inputs)
     (
         guesses,
@@ -467,9 +460,44 @@ def test_twist_doughnut(file_inputs, file_outputs):
         initial_b,
         p,
     )
+    return input_tuple2
+
+
+@pytest.mark.parametrize(
+    "file_inputs,file_outputs",
+    [(file_in1, file_out1), (file_in2, file_out2)],
+    ids=["s<S", "s==S"],
+)
+def test_twist_doughnut(file_inputs, file_outputs):
+    """
+    Test TPI.twist_doughnut function.  Provide inputs to function and
+    ensure that output returned matches what it has been before.
+    """
+    input_tuple2 = _twist_doughnut_args(file_inputs)
     test_list = TPI.twist_doughnut(*input_tuple2)
     expected_list = utils.safe_read_pickle(file_outputs)
     assert np.allclose(np.array(test_list), np.array(expected_list), atol=1e-5)
+
+
+@pytest.mark.parametrize(
+    "file_inputs",
+    [file_in1, file_in2],
+    ids=["s<S", "s==S"],
+)
+def test_twist_doughnut_net_taxes_once(file_inputs, monkeypatch):
+    # Both first order conditions use the household's net taxes, which
+    # include the pension. twist_doughnut computes them once per
+    # evaluation and passes them to both conditions.
+    calls = []
+    net_taxes = TPI.tax.net_taxes
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return net_taxes(*args, **kwargs)
+
+    monkeypatch.setattr(TPI.tax, "net_taxes", counted)
+    TPI.twist_doughnut(*_twist_doughnut_args(file_inputs))
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize(
@@ -525,6 +553,101 @@ def test_inner_loop():
 
     for i, v in enumerate(expected_tuple):
         assert np.allclose(test_tuple[i], v)
+
+
+def _banded_residuals(x, row_scale, coupling, p=None):
+    # Each condition depends on its own choice and the next one, as the
+    # household conditions do on neighboring ages. ``row_scale`` sets the
+    # size of each condition and ``coupling`` adds a link from the first
+    # choice to the last condition, standing in for a pension that ties
+    # retirement-age conditions to earlier labor.
+    x = np.asarray(x, dtype=float)
+    f = x.copy()
+    f[:-1] += 0.5 * x[1:]
+    f[-1] += coupling * x[0]
+    return row_scale * f
+
+
+def test_detect_jac_sparsity_keeps_small_scale_rows():
+    # The conditions of one household differ in size by orders of
+    # magnitude. The pattern must keep every coupling of a small-scale
+    # condition, not only those within a threshold of the largest entry
+    # of the whole Jacobian.
+    n = 20
+    row_scale = np.ones(n)
+    row_scale[0] = 1e12
+    x0 = np.linspace(0.1, 0.5, n)
+    result = TPI._detect_jac_sparsity(
+        _banded_residuals,
+        x0,
+        (row_scale, 0.0),
+        scope="test_small_scale_rows",
+    )
+    assert result is not None
+    pattern = result[0].toarray().astype(bool)
+    expected = np.eye(n, dtype=bool) | np.eye(n, k=1, dtype=bool)
+    assert np.array_equal(pattern, expected)
+
+
+def test_detect_jac_sparsity_by_group():
+    # Patterns are cached for the life of a run. Two lifetime income groups
+    # whose conditions are coupled differently (for example, one with a
+    # zero pension replacement rate and one without) must each get their
+    # own pattern rather than the one detected first.
+    n = 20
+    row_scale = np.ones(n)
+    x0 = np.linspace(0.1, 0.5, n)
+    scope = "test_by_group"
+    without = TPI._detect_jac_sparsity(
+        _banded_residuals, x0, (row_scale, 0.0), scope=scope, group=0
+    )
+    with_coupling = TPI._detect_jac_sparsity(
+        _banded_residuals, x0, (row_scale, 1.0), scope=scope, group=1
+    )
+    assert not without[0].toarray()[n - 1, 0]
+    assert with_coupling[0].toarray()[n - 1, 0]
+
+
+def test_refresh_jac_sparsity_adds_missing_links():
+    # A pattern detected at one household's problem can miss links that
+    # another household of the same size and group has (for example a
+    # cohort with different pension rules). When a solve with the cached
+    # pattern fails, the pattern is checked again at that problem and the
+    # missing links are added to the cache.
+    n = 20
+    row_scale = np.ones(n)
+    x0 = np.linspace(0.1, 0.5, n)
+    p = SimpleNamespace(_jac_cache_scope="test_refresh")
+    TPI._detect_jac_sparsity(
+        _banded_residuals, x0, (row_scale, 0.0), scope="test_refresh", group=0
+    )
+    changed, jac = TPI._refresh_jac_sparsity(
+        _banded_residuals, x0, (row_scale, 1.0), p, group=0
+    )
+    assert changed
+    key = ("_banded_residuals", n, 0)
+    assert TPI._BANDED_JAC_CACHE[key][0].toarray()[n - 1, 0]
+    J = jac(x0, row_scale, 1.0)
+    assert np.isclose(J[n - 1, 0], 1.0)
+    # nothing new to add the second time
+    changed, _ = TPI._refresh_jac_sparsity(
+        _banded_residuals, x0, (row_scale, 1.0), p, group=0
+    )
+    assert not changed
+
+
+def test_banded_jac_for_uses_run_scope():
+    # The pattern cache is scoped to the run through the parameters
+    # object, which is not the last of the household problem's arguments
+    # (ndc_rates follows it), so it is passed explicitly.
+    p = Specifications()
+    p._jac_cache_scope = "test_run_scope"
+    n = 20
+    x0 = np.linspace(0.1, 0.5, n)
+    args = (np.ones(n), 0.0, p)
+    jac = TPI._banded_jac_for(_banded_residuals, x0, args, p, group=0)
+    assert jac is not None
+    assert TPI._BANDED_JAC_SCOPE == "test_run_scope"
 
 
 def test_inner_loop_sparse_FOC_jac():
@@ -1311,6 +1434,41 @@ def test_run_TPI_extra(baseline, param_updates, filename, tmpdir, dask_client):
             )
 
 
+@pytest.mark.local
+def test_run_TPI_anderson_initial_wealth(tmpdir, dask_client):
+    """
+    With the initial-wealth anchor (initial_wealth_ratio) and the Anderson
+    outer loop, initial household wealth is accelerated with the prices:
+    the transition converges with B[0] at the target ratio to Y[0] and
+    the goods market cleared.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=NUM_WORKERS,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(param_updates_iw)
+    test_params.update({"TPI_outer_method": "anderson", "xi_tpi": 0.2})
+    p.update_specifications(test_params)
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    ss_outputs = SS.run_SS(p, client=dask_client)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss_outputs, f)
+    tpi = TPI.run_TPI(p, client=dask_client)
+
+    # initial wealth is part of the converged fixed point, so its gap to
+    # the target is within the outer loop's tolerance
+    assert tpi["B"][0] / tpi["Y"][0] == pytest.approx(
+        p.initial_wealth_ratio, rel=p.mindist_TPI
+    )
+    rc = np.abs(np.asarray(tpi["resource_constraint_error"])[: p.T - 1])
+    assert rc.max() < p.RC_TPI
+
+
 class _ReachedTPILoop(Exception):
     """Sentinel raised in place of the household inner loop."""
 
@@ -1467,3 +1625,149 @@ def test_run_TPI_pension_regime(
         0, p.S - int((60 - 10 - p.starting_age) / years_per_period)
     )
     assert (born_later, young, old) == (raised, raised, base)
+
+
+def _fdc_tpi_run(
+    tmpdir, tau, baseline_dir=None, enforce=True, updates=None, tag=""
+):
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    TPI.ENFORCE_SOLUTION_CHECKS = enforce
+    out = os.path.join(tmpdir, f"OUT_{tau}_{baseline_dir is None}{tag}")
+    p = Specifications(
+        baseline=baseline_dir is None,
+        num_workers=1,
+        baseline_dir=baseline_dir or out,
+        output_base=out,
+    )
+    with open(os.path.join(CUR_PATH, "testing_params.json")) as f:
+        p.update_specifications(json.load(f))
+    p.update_specifications(
+        {"fdc_tau": tau, "pension_FOC_linkage": True, **(updates or {})}
+    )
+    utils.mkdirs(os.path.join(out, "SS"))
+    ss = SS.run_SS(p, client=None)
+    with open(os.path.join(out, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss, f)
+    tp = TPI.run_TPI(p, client=None)
+    utils.mkdirs(os.path.join(out, "TPI"))
+    with open(os.path.join(out, "TPI", "TPI_vars.pkl"), "wb") as f:
+        pickle.dump(tp, f)
+    return ss, tp, out
+
+
+@pytest.mark.local
+def test_run_TPI_funded_defined_contribution(tmpdir):
+    """
+    The time path solves with the funded defined contribution pillar,
+    both in a baseline that starts from steady-state FDC holdings and
+    in a reform that introduces the pillar from a baseline without it
+    (all accounts start empty). The fund's assets converge to the
+    steady state.
+    """
+    ss, tp, base_out = _fdc_tpi_run(tmpdir, 0.05)
+    assert np.abs(tp["resource_constraint_error"]).max() < 1e-4
+    assert tp["F"][0] > 0
+    assert np.isclose(tp["F"][-1], ss["F"], rtol=1e-3)
+    # a reform introducing FDC, from a baseline without it (that
+    # baseline's own path is not checked: with testing_params.json it
+    # misses RC_TPI by a little on master too)
+    _, _, no_fdc_out = _fdc_tpi_run(tmpdir, 0.0, enforce=False)
+    ss_r, tp_r, _ = _fdc_tpi_run(tmpdir, 0.05, baseline_dir=no_fdc_out)
+    assert np.abs(tp_r["resource_constraint_error"]).max() < 1e-4
+    assert tp_r["F"][0] == 0.0
+    assert np.isclose(tp_r["F"][-1], ss_r["F"], rtol=1e-3)
+
+
+@pytest.mark.local
+def test_run_TPI_fdc_introduced_for_younger_cohorts(tmpdir):
+    """
+    A reform that introduces funded defined contribution accounts only
+    for cohorts aged 40 or younger in the start year (through
+    pension_regimes): older cohorts never contribute, younger working
+    cohorts contribute from the first period, the fund starts empty,
+    and the path solves and converges to the reform steady state.
+    """
+    _, _, no_fdc_out = _fdc_tpi_run(tmpdir, 0.0, enforce=False)
+    p0 = Specifications()
+    regimes = [
+        {"year": p0.start_year, "max_age_at_start": 40, "fdc_tau": 0.05}
+    ]
+    ss, tp, _ = _fdc_tpi_run(
+        tmpdir,
+        0.0,
+        baseline_dir=no_fdc_out,
+        updates={"pension_regimes": regimes},
+        tag="_regimes",
+    )
+    assert np.abs(tp["resource_constraint_error"]).max() < 1e-4
+    assert tp["F"][0] == 0.0
+    assert np.isclose(tp["F"][-1], ss["F"], rtol=1e-3)
+    # with S = 40 model periods, a period is two years and age 40 is
+    # model age 10
+    contrib0 = tp["fdc_contrib"][0]
+    assert np.all(contrib0[11:] == 0.0)
+    assert np.all(contrib0[:11] > 0.0)
+
+
+def _check_fdc_fund_reserve_path(tp, ss, p_growth, tG1):
+    """
+    The FDC fund reserve follows its flow identity in every period, is
+    paid out at the end of period tG1 - 1, and is zero from tG1 on, when
+    the spread goes to the government each period, as in the steady
+    state (which holds no reserve).
+    """
+    Z = tp["fdc_fund_reserves"]
+    revenue, transfer = tp["fdc_fund_revenue"], tp["fdc_fund_transfer"]
+    assert ss["fdc_fund_reserves"] == 0.0
+    assert np.all(revenue >= 0.0) and np.all(transfer >= 0.0)
+    Z_next = np.append(Z[1:], 0.0)
+    # the reserve is computed with the r_p of the last iteration, and the
+    # output r_p is updated once more, so they differ by the convergence
+    # tolerance
+    assert np.allclose(
+        p_growth * Z_next,
+        (1 + tp["r_p"][: len(Z)]) * Z + tp["fdc_spread"] - revenue + transfer,
+        atol=1e-6,
+    )
+    assert np.all(Z[tG1:] == 0.0)
+    assert np.allclose(revenue[tG1:] - transfer[tG1:], tp["fdc_spread"][tG1:])
+
+
+@pytest.mark.local
+def test_run_TPI_fdc_return_wedge(tmpdir):
+    """
+    The time path solves with a wedge between r_p and the FDC return.
+    The FDC fund reserve starts at zero (the steady state holds none),
+    accumulates the spread until the budget closure rule begins in
+    period tG1, is then paid to the government, and is zero from then
+    on, both in a baseline and in a reform that introduces the pillar
+    (with the reserve capped at 0.2 of GDP). The spread is the wedge
+    times the owed balances, the reserve follows its flow identity, and
+    the resource constraint holds.
+    """
+    p = Specifications(baseline=True, num_workers=1)
+    with open(os.path.join(CUR_PATH, "testing_params.json")) as f:
+        p.update_specifications(json.load(f))
+    T, tG1 = p.T, p.tG1
+    growth = (1.0 + np.hstack((p.g_n[: T - 1], p.g_n_ss))) * np.exp(p.g_y)
+    wedge = {"r_fdc_wedge": [0.01]}
+    ss, tp, _ = _fdc_tpi_run(tmpdir, 0.05, updates=wedge, tag="_wedge")
+    assert np.abs(tp["resource_constraint_error"]).max() < 1e-4
+    assert np.allclose(tp["fdc_spread"], 0.01 * tp["F"], rtol=1e-8)
+    assert tp["fdc_fund_reserves"][0] == 0.0
+    assert np.all(tp["fdc_fund_reserves"][1:tG1] > 0.0)
+    _check_fdc_fund_reserve_path(tp, ss, growth, tG1)
+    # a reform introducing the pillar with a wedge, with the reserve
+    # capped at 0.2 of GDP
+    _, _, no_fdc_out = _fdc_tpi_run(tmpdir, 0.0, enforce=False)
+    ss_r, tp_r, _ = _fdc_tpi_run(
+        tmpdir,
+        0.05,
+        baseline_dir=no_fdc_out,
+        updates={**wedge, "fdc_fund_reserve_max_GDPratio": 0.2},
+        tag="_wedge",
+    )
+    assert np.abs(tp_r["resource_constraint_error"]).max() < 1e-4
+    assert tp_r["fdc_fund_reserves"][0] == 0.0
+    assert ss_r["fdc_fund_revenue"] > 0.0
+    _check_fdc_fund_reserve_path(tp_r, ss_r, growth, tG1)
