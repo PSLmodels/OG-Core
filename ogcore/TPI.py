@@ -2395,7 +2395,7 @@ def run_TPI(p, client=None):
     with open(tpi_vars, "wb") as f:
         pickle.dump(output, f)
 
-    if np.any(G) < 0:
+    if np.any(G[: p.T] < 0):
         logger.warning(
             "Government spending is negative along transition path"
             + " to satisfy budget"
