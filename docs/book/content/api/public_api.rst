@@ -19,6 +19,7 @@ There is also a link to the source code for each documented member.
    firm
    fiscal
    household
+   household_stoch
    output_plots
    output_tables
    parameter_plots

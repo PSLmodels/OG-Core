@@ -9,9 +9,9 @@ The main characteristic that differentiates the overlapping generations model fr
 
 * Households
     * overlapping generations of finitely lived households
-    * households are forward looking and see to maximize their expected lifetime utility, which is a function of consumption, labor supply, and bequests
+    * households are forward looking and seek to maximize their expected lifetime utility, which is a function of consumption, labor supply, and bequests
     * households choose consumption of $i\in\{1,2,...I\}$ different consumption goods, composite consumption, savings, and labor supply every period.
-    * the only uncertainty households face is with respect to their mortality risk
+    * households face mortality risk and can also face persistent idiosyncratic shocks to labor productivity, as described in Section {ref}`SecHHShocks`
     * realistic demographics: mortality rates, fertility rates, immigration rates, population growth, and population distribution dynamics
     * heterogeneous lifetime income groups within each age cohort, calibrated from U.S. tax data
         * each lifetime income group has its own discount factor $\beta_j$ following {cite}`CarrollEtAl:2017`
@@ -37,6 +37,6 @@ The main characteristic that differentiates the overlapping generations model fr
 
 <!-- Put summary of the general incentives in the model, overall implications of the assumptions, and particularly how these interact with tax policy -->
 
-We will update this document as more detail is added to the model. We are currently working on adding stochastic income, aggregate shocks, enhanced demographic transitions, more robust tax function estimation, and a large open economy multi-country version of the model. There is much to do and, as any self-respecting open source project should, we welcome outside contributions.
+We will update this document as more detail is added to the model. We are currently working on adding aggregate shocks, enhanced demographic transitions, more robust tax function estimation, and a large open economy multi-country version of the model. There is much to do and, as any self-respecting open source project should, we welcome outside contributions.
 
 [^dynscore_note]: For a summary of the House rule adopted in 2015 that requires dynamic scoring of significant tax legislation in the United States, see [this Politico article](http://thehill.com/blogs/floor-action/house/228684-house-adopts-dynamic-scoring-rule).

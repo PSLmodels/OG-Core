@@ -16,6 +16,8 @@ kernelspec:
 
 In this section, we describe what is arguably the most important economic agent in the `OG-Core` model: the household. We model households in `OG-Core` rather than individuals, because we want to abstract from the concepts of gender, marital status, and number of children. Furthermore, the household is the usual unit of account in tax data. Because `OG-Core` is primarily a fiscal policy model, it is advantageous to have the most granular unit of account be the household.
 
+The chapter first describes the default specification, in which labor productivity is known at each age for each lifetime income group. Section {ref}`SecHHShocks` extends the household problem to allow earnings to vary within an age and income group.
+
 <!-- This last sentence will not be true once we start carefully modeling government benefit programs, which focus on individual members of the household. -->
 
 (SecHH_Cons)=
@@ -368,6 +370,101 @@ In this section, we describe what is arguably the most important economic agent 
   ```
 
   where the $e$ superscript signifies that $\boldsymbol{\Gamma}^e_{t+u}$ is the expected distribution of wealth at time $t+u$ based on general beliefs $\Omega(\cdot)$ that are not constrained to be correct. [^nssequilibrium_note]
+
+
+(SecHHShocks)=
+## Idiosyncratic Productivity Shocks
+
+Households in the same birth cohort and lifetime income group can have different earnings histories. With `household_solver = 'egm'`, a household observes its current assets $b$ and productivity shock $z$ before choosing consumption $c$, hours $n$, and savings $b'$. Its labor income is $w_t e_{j,s,t} z n$. It can carry savings into the next period to insure against a fall in earnings. Households anticipate the aggregate price and policy paths and face uncertainty about survival and their own future productivity.
+
+### The shock process
+
+The shock follows a finite Markov chain common to all ages and types. Let $P_{k\ell}$ be the probability of moving from $z_k$ today to $z_\ell$ next period. By default, OG-Core constructs the chain from an AR(1) for log productivity using the Rouwenhorst method described by {cite}`KopeckySuen:2010`. With $\rho_z$ equal to `z_persistence` and $\sigma_\varepsilon$ equal to `z_innovation_sd`, the underlying process per model period is
+
+```{math}
+:label: EqHHShockProcess
+x_{t+1} = \rho_z x_t + \varepsilon_{t+1}, \qquad
+\varepsilon_{t+1} \sim N(0,\sigma_\varepsilon^2).
+```
+
+The discretization uses `nz` states. If $\pi$ is the stationary distribution ($\pi P=\pi$), the productivity levels are $z_k=\exp(x_k)/\sum_\ell \pi_\ell\exp(x_\ell)$. Thus mean productivity within the type is $e_{j,s,t}$. Newborn households enter with zero assets and draw their shock from $\pi$. Users can also supply positive levels `z_grid` and a transition matrix `z_trans` together. Each row must sum to one. OG-Core uses those levels as supplied, so their scale determines mean productivity.
+
+The default specification uses `household_solver = 'root'` and one state, $z=1$. To enable earnings risk, set the solver and the shock parameters together. For example, the five-state baseline and reform in `examples/run_ogcore_shocks_example.py` use the following illustrative process.
+
+```python
+from ogcore.parameters import Specifications
+
+p = Specifications()
+p.update_specifications({
+    "household_solver": "egm",
+    "nz": 5,
+    "z_persistence": 0.9,
+    "z_innovation_sd": 0.15,
+})
+```
+
+### Household problem
+
+Use stationary quantities as in Chapter {ref}`Chap_Stnrz` and suppress hats for readability. For a given age, type, and period, write $y_L=w_t e_{j,s,t} z n$ for labor income and $y_K=r_{p,t}b$ for capital income. Let $a$ denote bequests net of bequest tax, remittances, government transfers, UBI, and pension benefits, less expenditure on minimum consumption. If $T^I(y_L,y_K)$ denotes income and payroll tax liability and $T^W(b)$ denotes wealth tax liability, the budget constraint {eq}`EqHHBC` becomes
+
+```{math}
+:label: EqHHShockBC
+p_t c + e^{g_y} b' = (1+r_{p,t})b + y_L + a - T^I(y_L,y_K) - T^W(b).
+```
+
+Let $u$ denote CRRA utility, $v$ the elliptical disutility of labor in Section {ref}`SecHHellipUtil`, and $\rho$ the probability of death after the current age for this household. With $b'\geq 0$ and $0\leq n\leq\tilde l$, the household's recursive problem is
+
+```{math}
+:label: EqHHShockValue
+\begin{aligned}
+ V_{j,s,t}(b,z_k) = \max_{c,n,b'} \ \bigg\{&
+ u(c)-\chi^n_s v(n) \\
+ &+e^{(1-\sigma)g_y}\bigg[
+ \rho\,\chi^b_j u(b') + \beta_j(1-\rho)
+ \sum_\ell P_{k\ell} V_{j,s+1,t+1}(b',z_\ell)\bigg]\bigg\}.
+\end{aligned}
+```
+
+Only the continuation value carries the discount factor $\beta_j$. The household values a bequest in the period in which it chooses savings. To write the optimality conditions, let $D_L=1-\tau^p-\tau^{mtrx}$ be the share of an additional unit of earnings retained after payroll and marginal income taxes. Let $R'=1+r_{p,t+1}(1-\tau^{mtry})-\tau^{mtrw}$ be the gross marginal after-tax return on assets next period. The marginal income tax rates include the applicable filer share and noncompliance adjustment. Both $D_L$ and $R'$ are evaluated at the household's income in the corresponding period. For interior hours and savings, the stationary counterparts of {eq}`EqHHeul_n` and {eq}`EqHHeul_b` are
+
+```{math}
+:label: EqHHShockLabor
+\frac{u'(c)}{p_t} w_t e_{j,s,t}z_k D_L = \chi^n_s v'(n),
+```
+
+```{math}
+:label: EqHHShockSavings
+\frac{u'(c)}{p_t} = e^{-\sigma g_y}\bigg[
+ \rho\,\chi^b_j u'(b') + \beta_j(1-\rho)
+ \sum_\ell P_{k\ell}\, R'_\ell \frac{u'(c'_\ell)}{p_{t+1}}\bigg].
+```
+
+Here $c'_\ell$ and $R'_\ell$ are evaluated at $(b',z_\ell)$ at the next age. At the borrowing limit $b'=0$, the left side of {eq}`EqHHShockSavings` is at least as large as the right side. In {eq}`EqHHShockLabor` the left side is at most the right side at the lower hours bound and at least the right side at the upper bound. At the last age $\rho=1$ and only the bequest term remains. With CRRA utility the terminal choice is $b'=e^{-g_y}(p_t\rho\chi^b_j)^{1/\sigma}c$, including zero savings when the bequest weight is zero.
+
+(SecHHEGM)=
+### Endogenous grid method
+
+OG-Core uses the endogenous grid method (EGM) of {cite}`Carroll:2006` to solve for household policies backward from the last age. Each type has an asset grid starting at zero. For $n_b$ points (`nb`) and curvature $\gamma$ (`b_grid_curvature`), node $i$ is $b_i=b_{\max}[i/(n_b-1)]^\gamma$ for $i=0,\ldots,n_b-1$. The defaults of 100 points and curvature 4 give finer resolution near the borrowing limit. The solver computes policies for all current shocks at each age.
+
+1. At the last age, substitute the terminal savings rule into the budget constraint and solve for consumption and hours. At earlier ages, fix **next period's assets** $b'$ at each grid point. Evaluate the right side of {eq}`EqHHShockSavings` using next age's policies and the current shock's row of $P$. Invert marginal utility to find the consumption consistent with each $b'$.
+2. Given that consumption and $b'$, solve the budget constraint and labor condition jointly for **current assets** $b$ and hours $n$. Taxes depend on both capital and labor income, so the inversion uses a Newton solve with a bracketed fallback. The resulting pairs $(b,b')$ give the savings policy on an endogenous grid of current assets.
+3. Interpolate savings onto the fixed grid of current assets with a shape-preserving cubic interpolant (PCHIP) through increasing, feasible knots. Set savings to zero where the borrowing constraint binds. Where the knots leave a gap at the borrowing limit, solve the savings condition directly.
+4. Given savings at each node, solve again for hours and obtain consumption from {eq}`EqHHShockBC`. This enforces the budget at the node. Check the savings condition, allowing for the inequality at zero. Where the relative consumption error exceeds `SolverOptions.euler_tol` ($10^{-5}$ by default), solve directly for savings and update hours and consumption.
+
+The numerical solver uses linear extensions of marginal utility near zero consumption and bequests. Its diagnostics distinguish binding constraints and labor corners from failed solves. The equilibrium routines weight failed nodes by the population that reaches them and check failures at endogenous-grid knots separately. The off-grid accuracy check evaluates the savings condition halfway between neighboring asset nodes.
+
+(SecHHShockDist)=
+### Distribution of assets and productivity
+
+Given the policies, move each cohort's distribution **forward** in age using the method of {cite}`Young:2010`. Suppose mass $m$ at $(b_i,z_k)$ chooses savings $b'$ between nodes $b_q$ and $b_{q+1}$. Let $\alpha=(b'-b_q)/(b_{q+1}-b_q)$. For each next shock $z_\ell$, add $(1-\alpha)P_{k\ell}m$ to node $(b_q,z_\ell)$ and $\alpha P_{k\ell}m$ to node $(b_{q+1},z_\ell)$. These weights preserve both mass and mean savings within the grid. For example, a household saving a quarter of the way between two nodes contributes three quarters of its probability to the lower node. Savings outside the grid are assigned to the nearest endpoint. The distribution diagnostics report the affected mass.
+
+Mortality and immigration are independent of $b$ and $z$ within an age and type. The forward step therefore determines the conditional distribution of survivors. Multiplying it by the age-type population share gives the mass used for aggregation. Mean hours are $\mathbb{E}[n\mid j,s,t]$, while mean labor earnings are $w_t e_{j,s,t}\mathbb{E}[zn\mid j,s,t]$. Compute nonlinear tax liabilities at each node before taking their mean. Sections {ref}`SecEqlbSSsolnShocks` and {ref}`SecEqlbNSSsolnShocks` describe how the backward policy and forward distribution calculations enter equilibrium.
+
+### Pension benefits
+
+An individual earnings history would be an additional household state. OG-Core approximates benefits using the history of mean earnings $w_t e_{j,s,t}\mathbb{E}[zn\mid j,s,t]$ for the household's type and cohort. Each household in that cell receives the resulting benefit and takes it as given when choosing hours and savings. This retains the effect of hours and productivity on the cohort's benefit while omitting within-type dispersion in benefits.
+
+Nonlinear pension formulas make this distinction consequential. For earnings $y$ and a single cap $C$, $\mathbb{E}[\min(y,C)]\leq\min(\mathbb{E}[y],C)$. Applying the cap to mean earnings can therefore overstate covered earnings when households fall on both sides of the cap. For the upper earnings band of a hybrid defined-benefit and notional defined-contribution system, the difference can have either sign. Section {ref}`SecEqlbNSSsolnShocks` describes how benefits are updated on the transition path. The Points System is available for EGM in steady state only. Positive funded pension contributions (`fdc_tau`) require the default root solver.
 
 
 (SecHHfootnotes)=
