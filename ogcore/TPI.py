@@ -1435,7 +1435,9 @@ def run_TPI(p, client=None):
                 pass
 
     # TPI loop
-    while (TPIiter < p.maxiter) and (TPIdist >= p.mindist_TPI):
+    # "not (TPIdist < mindist)" so that a non-finite distance (NaN) keeps
+    # counting as not converged; the checks after the loop then fail it
+    while (TPIiter < p.maxiter) and not (TPIdist < p.mindist_TPI):
         # NDC credited and discount rates by period, from this
         # iteration's interest rate, GDP, wage, and labor paths
         # the hybrid DB-NDC system credits its NDC accounts the same way
@@ -2402,7 +2404,7 @@ def run_TPI(p, client=None):
         )
 
     if (
-        (TPIiter >= p.maxiter) or (np.absolute(TPIdist) > p.mindist_TPI)
+        (TPIiter >= p.maxiter) or not (np.absolute(TPIdist) <= p.mindist_TPI)
     ) and ENFORCE_SOLUTION_CHECKS:
         msg = "Transition path equlibrium not found (TPIdist)"
         if stall == "oscillating":
@@ -2417,12 +2419,14 @@ def run_TPI(p, client=None):
             )
         raise RuntimeError(msg)
 
-    if (np.any(np.absolute(RC_error) >= p.RC_TPI)) and ENFORCE_SOLUTION_CHECKS:
+    if (
+        not np.all(np.absolute(RC_error) < p.RC_TPI)
+    ) and ENFORCE_SOLUTION_CHECKS:
         raise RuntimeError(_rc_error_message(RC_error, p.RC_TPI))
 
     if (
-        np.any(np.absolute(eul_savings) >= p.mindist_TPI)
-        or (np.any(np.absolute(eul_laborleisure) > p.mindist_TPI))
+        not np.all(np.absolute(eul_savings) < p.mindist_TPI)
+        or not np.all(np.absolute(eul_laborleisure) <= p.mindist_TPI)
     ) and ENFORCE_SOLUTION_CHECKS:
         raise RuntimeError(_euler_error_message(eul_savings, eul_laborleisure))
 

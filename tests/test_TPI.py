@@ -1771,3 +1771,27 @@ def test_run_TPI_fdc_return_wedge(tmpdir):
     assert tp_r["fdc_fund_reserves"][0] == 0.0
     assert ss_r["fdc_fund_revenue"] > 0.0
     _check_fdc_fund_reserve_path(tp_r, ss_r, growth, tG1)
+
+
+def test_run_TPI_nan_distance_not_converged(tmpdir, monkeypatch):
+    """
+    A transition whose distance is not finite (NaN) is not converged: the
+    loop does not stop on it and the solution check fails.
+    """
+    p = Specifications(
+        baseline=True, num_workers=1, baseline_dir=tmpdir, output_base=tmpdir
+    )
+    with open(os.path.join(CUR_PATH, "testing_params.json")) as f:
+        p.update_specifications(json.load(f))
+    p.update_specifications({"maxiter": 2})
+    ss = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(tmpdir, "SS"))
+    with open(os.path.join(tmpdir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss, f)
+    monkeypatch.setattr(
+        TPI.utils,
+        "pct_diff_func",
+        lambda simul, data: np.full(np.shape(simul), np.nan),
+    )
+    with pytest.raises(RuntimeError, match="equlibrium not found"):
+        TPI.run_TPI(p, client=None)

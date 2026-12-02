@@ -8,6 +8,7 @@ import pytest
 import numpy as np
 import os
 import pickle
+import json
 from ogcore import SS, utils, aggregates
 from ogcore.parameters import Specifications
 from ogcore import firm
@@ -1698,3 +1699,20 @@ def test_SS_funded_defined_contribution_wedge(wedge):
     assert fdc["fdc_fund_reserves"] == 0.0
     assert fdc["fdc_fund_revenue"] == max(fdc["fdc_spread"], 0.0)
     assert fdc["fdc_fund_transfer"] == max(-fdc["fdc_spread"], 0.0)
+
+
+def test_SS_nan_resource_constraint_fails(tmpdir, monkeypatch):
+    """
+    A steady state whose resource constraint error is not finite (NaN)
+    fails the solution check instead of passing it.
+    """
+    p = Specifications(baseline=True, num_workers=1, output_base=tmpdir)
+    with open(os.path.join(CUR_PATH, "testing_params.json")) as f:
+        p.update_specifications(json.load(f))
+    monkeypatch.setattr(
+        SS.aggr,
+        "resource_constraint",
+        lambda *args: np.full(np.shape(args[0]), np.nan),
+    )
+    with pytest.raises(RuntimeError, match="resource constraint"):
+        SS.run_SS(p, client=None)
