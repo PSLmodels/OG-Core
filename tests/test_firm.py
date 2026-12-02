@@ -1041,3 +1041,25 @@ def test_adj_cost(K, Kp1, p, method, expected):
     """
     test_val = firm.adj_cost(K, Kp1, p, method)
     assert np.allclose(test_val, expected)
+
+
+@pytest.mark.parametrize("method", ["SS", "TPI"])
+@pytest.mark.parametrize("epsilon", [0.8, 1.0, 1.2])
+def test_get_L_from_Y_inverts_get_w(method, epsilon):
+    """
+    Labor demand from output and the wage should recover the labor that
+    gave that wage through the labor first order condition.
+    """
+    p = Specifications()
+    p.update_specifications(
+        {"Z": [[0.5]], "gamma": [0.4], "epsilon": [epsilon]}
+    )
+    if method == "SS":
+        L, Y, p_m = np.array([2.0]), np.array([5.0]), np.array([1.0])
+    else:
+        L = np.full((p.T, 1), 2.0)
+        Y = np.full((p.T, 1), 5.0)
+        p_m = np.ones((p.T, 1))
+    w = firm.get_w(Y, L, p_m, p, method)
+    L_from_Y = firm.get_L_from_Y(w, Y, p, method)
+    assert np.allclose(L_from_Y, L)
