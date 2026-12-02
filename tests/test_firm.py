@@ -1,3 +1,4 @@
+import copy
 import pytest
 from ogcore import firm
 import numpy as np
@@ -1041,3 +1042,191 @@ def test_adj_cost(K, Kp1, p, method, expected):
     """
     test_val = firm.adj_cost(K, Kp1, p, method)
     assert np.allclose(test_val, expected)
+
+
+@pytest.mark.parametrize(
+    "Y,K,Kg,p,method",
+    [
+        (Y1, K1, Kg, p1, "SS"),
+        (Y2, K1, Kg, p2, "SS"),
+        (Y5, K5, Kg5, p5, "TPI"),
+        (Y6, K6, Kg6, p6, "TPI"),
+    ],
+    ids=["SS", "SS, epsilon=1.0", "TPI, eps=1, Kg>0", "TPI, eps!=1, Kg>0"],
+)
+def test_get_L_from_KLratio(Y, K, Kg, p, method):
+    """
+    Labor from output and the capital-labor ratio is the labor that
+    solve_L finds from output and capital.
+    """
+    L = firm.solve_L(Y, K, np.copy(Kg), p, method)
+    test_L = firm.get_L_from_KLratio(Y, K / L, np.copy(Kg), p, method)
+    assert np.allclose(test_L, L)
+
+
+p_fb = Specifications()
+p_fb.update_specifications(
+    {
+        "M": 3,
+        "I": 3,
+        "io_matrix": np.eye(3).tolist(),
+        "alpha_c": [0.3, 0.3, 0.4],
+        "c_min": [0.0, 0.0, 0.0],
+        "epsilon": [1.0, 0.8, 1.3],
+        "gamma": [0.25, 0.45, 0.35],
+        "gamma_g": [0.05, 0.1, 0.02],
+        "initial_Kg_ratio": 0.01,
+        "Z": [[1.0, 1.3, 0.9]],
+        "cit_rate": [[0.2, 0.3, 0.25]],
+    }
+)
+p_fb_open = copy.deepcopy(p_fb)
+p_fb_open.update_specifications({"zeta_K": [0.5]})
+p_fb_small = copy.deepcopy(p_fb)
+p_fb_small.update_specifications({"zeta_K": [1.0]})
+p_fb_one = Specifications()
+
+
+@pytest.mark.parametrize(
+    "p,method",
+    [
+        (p_fb, "SS"),
+        (p_fb, "TPI"),
+        (p_fb_open, "SS"),
+        (p_fb_small, "SS"),
+        (p_fb_small, "TPI"),
+        (p_fb_one, "SS"),
+        (p_fb_one, "TPI"),
+    ],
+    ids=[
+        "SS, closed",
+        "TPI, closed",
+        "SS, partial open",
+        "SS, small open",
+        "TPI, small open",
+        "SS, M=1",
+        "TPI, M=1",
+    ],
+)
+def test_solve_w_r(p, method):
+    """
+    At the interest rate and wage solve_w_r returns, labor and capital
+    markets clear and every industry's first order conditions hold,
+    with industry M's output the numeraire.
+    """
+    if method == "SS":
+        shape = ()
+        p_m_shape = (p.M,)
+    else:
+        shape = (p.T,)
+        p_m_shape = (p.T, p.M)
+    L = np.ones(shape) * 1.0
+    B = np.ones(shape) * 3.0
+    D_d = np.ones(shape) * 0.5
+    K_g = np.ones(shape) * 0.2
+    Y_vec = np.zeros(p_m_shape)
+    Y_vec[..., :-1] = 0.15
+    r, w, K_vec, L_vec, Y_vec, K, K_d, K_f, _ = firm.solve_w_r(
+        np.ones(shape) * 0.05,
+        np.ones(shape) * 1.0,
+        L,
+        B,
+        D_d,
+        Y_vec,
+        K_g,
+        p,
+        method,
+    )
+    # markets clear
+    assert np.allclose(L_vec.sum(-1), L)
+    assert np.allclose(K_vec.sum(-1), K)
+    # every industry's first order conditions hold
+    p_m = firm.get_pm(w, Y_vec, L_vec, p, method)
+    assert np.allclose(p_m[..., -1], 1.0)
+    small_open = p.zeta_K[-1] == 1
+    for m in range(p.M):
+        r_m = np.squeeze(
+            firm.get_r(Y_vec[..., m], K_vec[..., m], p_m, p, method, m)
+        )
+        if small_open:
+            assert np.allclose(r, p.world_int_rate[-1])
+            # the open economy's capital demand is approximate, so
+            # only industries m < M meet the world interest rate
+            if m < p.M - 1:
+                assert np.allclose(r_m, r)
+        else:
+            assert np.allclose(r_m, r)
+
+
+@pytest.mark.parametrize(
+    "p,method",
+    [(p_fb, "SS"), (p_fb, "TPI"), (p_fb_small, "TPI")],
+    ids=["SS, closed", "TPI, closed", "TPI, small open"],
+)
+def test_solve_w_r_scaled_consumption(p, method):
+    """
+    With consumption scaled by lambda, at the solution labor and capital
+    markets clear, every industry's first order conditions hold,
+    industries m < M produce lambda times their consumption demand, and
+    industry M's output equals lambda times its consumption demand plus
+    its other demand.  Given the demands that solve it with lambda = 1,
+    lambda is one.
+    """
+    if method == "SS":
+        shape = ()
+        p_m_shape = (p.M,)
+    else:
+        shape = (p.T,)
+        p_m_shape = (p.T, p.M)
+    L = np.ones(shape) * 1.0
+    B = np.ones(shape) * 3.0
+    D_d = np.ones(shape) * 0.5
+    K_g = np.ones(shape) * 0.2
+    C_m = np.zeros(p_m_shape)
+    C_m[...] = [0.15, 0.15, 0.1]
+    guesses = (np.ones(shape) * 0.05, np.ones(shape) * 1.0)
+    # demand for industry M other than consumption that lambda = 1 meets
+    out = firm.solve_w_r(*guesses, L, B, D_d, C_m.copy(), K_g, p, method)
+    other_1 = out[4][..., -1] - C_m[..., -1]
+    out_1 = firm.solve_w_r(
+        *guesses,
+        L,
+        B,
+        D_d,
+        C_m.copy(),
+        K_g,
+        p,
+        method,
+        C_m=C_m,
+        Y_M_other=other_1,
+    )
+    assert np.allclose(out_1[4], out[4])
+    assert np.allclose(out_1[0], out[0])
+    assert np.allclose(out_1[1], out[1])
+    # more labor than the demand needs: every industry produces more
+    out_2 = firm.solve_w_r(
+        *guesses,
+        L * 1.05,
+        B,
+        D_d,
+        C_m.copy(),
+        K_g,
+        p,
+        method,
+        C_m=C_m,
+        Y_M_other=other_1,
+    )
+    r, w, K_vec, L_vec, Y_vec, K = out_2[:6]
+    lam = Y_vec[..., 0] / C_m[..., 0]
+    assert np.all(lam > 1)
+    assert np.allclose(Y_vec[..., :-1], lam[..., None] * C_m[..., :-1])
+    assert np.allclose(Y_vec[..., -1], lam * C_m[..., -1] + other_1)
+    assert np.allclose(L_vec.sum(-1), L * 1.05)
+    assert np.allclose(K_vec.sum(-1), K)
+    p_m = firm.get_pm(w, Y_vec, L_vec, p, method)
+    assert np.allclose(p_m[..., -1], 1.0)
+    for m in range(p.M - 1):
+        r_m = np.squeeze(
+            firm.get_r(Y_vec[..., m], K_vec[..., m], p_m, p, method, m)
+        )
+        assert np.allclose(r_m, r)

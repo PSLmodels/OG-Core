@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `run_TPI` could fail to solve the transition with several industries: its starting guess for the wage and interest rate used total output, capital and labor with the last industry's factor shares, so when that industry's capital share was far from the economy's the solver diverged. The guess now uses the last industry's own output, capital and labor. Single-industry results are unchanged.
+- With several industries, the transition could diverge when the last industry is small: during the iteration, any gap between the labor and capital households supply and what the guessed demand needs fell on industry M, moving the wage and interest rate by about one over its share. The firm block (`firm.solve_w_r`, with `firm.get_factor_demands` and `firm.get_L_from_KLratio`) now solves the wage and interest rate so that every industry's first order conditions hold and factor markets clear, in the steady state and on the transition; on the transition it scales consumption so that every industry shares the gap, and industry M's demand other than consumption is an outer-loop variable. The equilibrium is the same. With one industry, results are unchanged.
 
 ## [0.25.2] - 2026-11-23
 

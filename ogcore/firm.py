@@ -1,5 +1,8 @@
+import logging
 import numpy as np
 from ogcore import aggregates as aggr
+
+logger = logging.getLogger(__name__)
 
 """
 ------------------------------------------------------------------------
@@ -703,6 +706,273 @@ def solve_L(Y, K, K_g, p, method, m=-1):
         )
 
     return L
+
+
+def get_L_from_KLratio(Y, KLratio, K_g, p, method, m=-1):
+    r"""
+    Find labor demand from output and the capital-labor ratio, using
+    the production function.
+
+    .. math::
+        \hat{L}_{m,t} = \left(\frac{\left(\frac{\hat{Y}_{m,t}}
+        {Z_{m,t}}\right)^{\frac{\varepsilon_m-1}{\varepsilon_m}} -
+        \gamma_{g,m}^{\frac{1}{\varepsilon_m}}\hat{K}_{g,m,t}^
+        {\frac{\varepsilon_m-1}{\varepsilon_m}}}
+        {\gamma_{m}^{\frac{1}{\varepsilon_m}}
+        \left(\frac{\hat{K}_{m,t}}{\hat{L}_{m,t}}\right)^
+        {\frac{\varepsilon_m-1}{\varepsilon_m}} +
+        (1-\gamma_m-\gamma_{g,m})^{\frac{1}{\varepsilon_m}}}
+        \right)^{\frac{\varepsilon_m}{\varepsilon_m-1}}
+
+    Args:
+        Y (array_like): output of industry m
+        KLratio (array_like): capital-labor ratio of industry m
+        K_g (array_like): public capital stock
+        p (OG-Core Specifications object): model parameters
+        method (str): adjusts calculation dimensions based on 'SS' or
+            'TPI'
+        m (int): index of the production industry
+
+    Returns:
+        L (array_like): labor demand of industry m
+    """
+    gamma = p.gamma[m]
+    epsilon = p.epsilon[m]
+    if method == "SS":
+        Z = p.Z[-1, m]
+    else:
+        Z = p.Z[: p.T, m]
+    # public capital drops out of production when there is none
+    gamma_g = np.where(np.asarray(K_g) == 0, 0.0, p.gamma_g[m])
+    K_g = np.where(np.asarray(K_g) == 0, 1.0, K_g)
+    if epsilon == 1:
+        L = (Y / (Z * KLratio**gamma * K_g**gamma_g)) ** (1 / (1 - gamma_g))
+    else:
+        rho = (epsilon - 1) / epsilon
+        numer = (np.maximum(Y, _FLOOR) / Z) ** rho - gamma_g ** (
+            1 / epsilon
+        ) * np.maximum(K_g, _FLOOR) ** rho
+        denom = gamma ** (1 / epsilon) * KLratio**rho + (
+            1 - gamma - gamma_g
+        ) ** (1 / epsilon)
+        L = np.maximum(numer / denom, _FLOOR) ** (1 / rho)
+
+    return L
+
+
+def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method):
+    r"""
+    Find capital and labor demand by industry at a given interest rate
+    and wage.  Industries :math:`m<M` produce the output demanded of
+    them with the capital-labor ratio that minimizes their cost.
+    Industry M uses the labor and capital they leave.
+
+    .. math::
+        \begin{split}
+        \hat{K}_{m,t} &= \frac{\hat{K}_{m,t}}{\hat{L}_{m,t}}
+            \hat{L}_{m,t}, \quad \hat{L}_{m,t}\ \text{from
+            production,} \quad m<M \\
+        \hat{L}_{M,t} &= \hat{L}_t - \sum_{m<M}\hat{L}_{m,t}, \quad
+        \hat{K}_{M,t} = \hat{K}_t - \sum_{m<M}\hat{K}_{m,t}
+        \end{split}
+
+    Args:
+        r (array_like): the real interest rate
+        w (array_like): the wage rate
+        L (array_like): aggregate labor supply
+        B (array_like): domestic savings available for capital
+        D_d (array_like): government debt held by domestic households
+        Y_vec (array_like): output by industry, industry M's entry is
+            replaced
+        K_g (array_like): public capital stock
+        p (OG-Core Specifications object): model parameters
+        method (str): adjusts calculation dimensions based on 'SS' or
+            'TPI'
+
+    Returns:
+        (tuple): demands by industry and capital stocks:
+
+            * K_vec (array_like): capital demand by industry
+            * L_vec (array_like): labor demand by industry
+            * Y_vec (array_like): output by industry
+            * K (array_like): total capital
+            * K_d (array_like): capital held by domestic households
+            * K_f (array_like): capital held by foreign households
+            * K_demand_open (array_like): capital demand at the world
+              interest rate
+    """
+    if method == "SS":
+        world_r = p.world_int_rate[-1]
+        zeta_K = p.zeta_K[-1]
+    else:
+        world_r = p.world_int_rate[: p.T]
+        zeta_K = p.zeta_K[: p.T]
+    # Find wage rate consistent with open economy interest rate
+    # this is an approximation - assumes only KL in rest of world
+    # production function
+    w_open = get_w_from_r(world_r, p, method)
+    K_vec = np.zeros_like(Y_vec)
+    L_vec = np.zeros_like(Y_vec)
+    Y_vec = Y_vec.copy()
+    K_demand_open = 0.0
+    for m in range(p.M - 1):
+        KLratio = get_KLratio(r, w, p, method, m)
+        L_vec[..., m] = get_L_from_KLratio(
+            Y_vec[..., m], KLratio, K_g, p, method, m
+        )
+        K_vec[..., m] = KLratio * L_vec[..., m]
+        K_demand_open = K_demand_open + get_K(
+            world_r, w_open, L_vec[..., m], p, method, m
+        )
+    # Find output, labor demand, capital demand for industry M
+    L_vec[..., -1] = np.maximum(0.001, L - L_vec.sum(-1))
+    K_demand_open = K_demand_open + get_K(
+        world_r, w_open, L_vec[..., -1], p, method, -1
+    )
+    K, K_d, K_f = aggr.get_K_splits(B, K_demand_open, D_d, zeta_K)
+    K_vec[..., -1] = np.maximum(0.001, K - K_vec.sum(-1))
+    Y_vec[..., -1] = get_Y(K_vec[..., -1], K_g, L_vec[..., -1], p, method, -1)
+
+    return K_vec, L_vec, Y_vec, K, K_d, K_f, K_demand_open
+
+
+def solve_w_r(
+    r, w, L, B, D_d, Y_vec, K_g, p, method, C_m=None, Y_M_other=None
+):
+    r"""
+    Solve for the interest rate and wage at which the labor and
+    capital industries :math:`m<M` demand at those prices
+    (``get_factor_demands``) leave industry M the labor and capital
+    whose marginal products are those prices.  Industry M's output is
+    the numeraire, so every industry's first order conditions hold
+    and the labor and capital markets clear.
+
+    .. math::
+        w_t = MPL_{M,t}(\hat{K}_{M,t}(r_t, w_t), \hat{L}_{M,t}(r_t, w_t)),
+        \quad r_t = r_{M,t}(\hat{K}_{M,t}(r_t, w_t),
+        \hat{L}_{M,t}(r_t, w_t))
+
+    If the consumption demand for each industry's output ``C_m`` and
+    the other demand for industry M's output ``Y_M_other`` are given,
+    consumption is also scaled by :math:`\lambda_t` so that industry
+    M's output equals the demand for it:
+
+    .. math::
+        \hat{Y}_{m,t} = \hat{Y}^{0}_{m,t} + (\lambda_t - 1)\hat{C}_{m,t},
+        \quad m<M, \qquad
+        \hat{Y}_{M,t} = \lambda_t\hat{C}_{M,t} + \hat{Y}^{other}_{M,t}
+
+    so that labor and capital beyond what the guessed demand needs are
+    used by every industry, as the households who earn the extra income
+    would spend it, rather than by industry M alone.  At an equilibrium
+    the goods markets clear with households' consumption, so
+    :math:`\lambda_t = 1`.
+
+    Each period is solved separately by Newton's method in
+    :math:`(r_t, \log w_t)`, and :math:`\lambda_t` if used, starting
+    from the guesses and :math:`\lambda_t=1`.  If :math:`\zeta_K=1`
+    the interest rate is the world interest rate.  With one industry
+    the interest rate and wage do not depend on the other unknowns.
+
+    Args:
+        r (array_like): guess of the real interest rate
+        w (array_like): guess of the wage rate
+        L (array_like): aggregate labor supply
+        B (array_like): domestic savings available for capital
+        D_d (array_like): government debt held by domestic households
+        Y_vec (array_like): output demanded of each industry
+        K_g (array_like): public capital stock
+        p (OG-Core Specifications object): model parameters
+        method (str): adjusts calculation dimensions based on 'SS' or
+            'TPI'
+        C_m (array_like or None): consumption demand for each
+            industry's output, included in ``Y_vec``
+        Y_M_other (array_like or None): demand for industry M's output
+            other than consumption
+
+    Returns:
+        (tuple): prices and demands:
+
+            * r (array_like): the real interest rate
+            * w (array_like): the wage rate
+            * K_vec, L_vec, Y_vec, K, K_d, K_f, K_demand_open: as
+              returned by ``get_factor_demands`` at these prices
+    """
+    if method == "SS":
+        p_m = np.ones(p.M)
+        world_r = p.world_int_rate[-1]
+        small_open = p.zeta_K[-1] == 1
+    else:
+        p_m = np.ones((p.T, p.M))
+        world_r = p.world_int_rate[: p.T]
+        small_open = p.zeta_K[: p.T] == 1
+    scale_C = C_m is not None and p.M > 1
+
+    def errors(x):
+        r, w, lam = x[0], np.exp(x[1]), x[-1]
+        Y_dem = Y_vec
+        if scale_C:
+            Y_dem = Y_vec + (lam - 1)[..., None] * C_m
+        K_vec, L_vec, Y_vec_r, K, K_d, K_f, K_open = get_factor_demands(
+            r, w, L, B, D_d, Y_dem, K_g, p, method
+        )
+        r_M = np.squeeze(
+            get_r(Y_vec_r[..., -1], K_vec[..., -1], p_m, p, method, -1)
+        )
+        w_M = np.squeeze(
+            get_w(Y_vec_r[..., -1], L_vec[..., -1], p_m, p, method, -1)
+        )
+        r_M = np.where(small_open, world_r, r_M)
+        e = [r_M - r, np.log(np.maximum(w_M, _FLOOR)) - x[1]]
+        if scale_C:
+            Y_M = Y_vec_r[..., -1]
+            e.append((Y_M - lam * C_m[..., -1] - Y_M_other) / Y_M)
+        demands = (K_vec, L_vec, Y_vec_r, K, K_d, K_f, K_open)
+        return np.array(e), (r_M, w_M) + demands
+
+    x = [np.asarray(r, dtype=float), np.log(np.asarray(w, dtype=float))]
+    if scale_C:
+        x.append(np.ones_like(x[0]))
+    x = np.array(x)
+    e, out = errors(x)
+    if p.M == 1 and not scale_C:
+        return out
+    n = x.shape[0]
+    h = 1e-7
+    for _ in range(100):
+        err = np.abs(e).sum(axis=0)
+        if np.max(err) < 1e-12:
+            break
+        # Jacobian of the errors by finite differences; each period's
+        # system is independent of the others
+        J = np.empty((n, n) + x.shape[1:])
+        for k in range(n):
+            x_h = x.copy()
+            x_h[k] = x_h[k] + h
+            J[:, k] = (errors(x_h)[0] - e) / h
+        # move the period axis first to solve each period's system
+        J_t = np.moveaxis(J.reshape(n, n, -1), -1, 0)
+        e_t = np.moveaxis(e.reshape(n, -1), -1, 0)
+        dx = -np.linalg.solve(J_t, e_t[..., None])[..., 0]
+        dx = np.moveaxis(dx, 0, -1).reshape(x.shape)
+        # halve the step in periods where it does not reduce the error
+        step = np.ones_like(x[0])
+        for _ in range(30):
+            x_new = x + step * dx
+            e_new, out_new = errors(x_new)
+            worse = ~(np.abs(e_new).sum(axis=0) < err)
+            if not np.any(worse):
+                break
+            step = np.where(worse, step / 2, step)
+        x, e, out = x_new, e_new, out_new
+    err = np.abs(e).sum(axis=0)
+    if np.max(err) > 1e-8:
+        logger.warning(
+            "The interest rate and wage of the firm block did not solve "
+            f"in every period: largest error {np.max(err):.2e}"
+        )
+
+    return out
 
 
 def adj_cost(K, Kp1, p, method):

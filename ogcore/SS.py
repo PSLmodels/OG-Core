@@ -549,52 +549,23 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     I_g = fiscal.get_I_g(Y, Ig_baseline, p, "SS")
     K_g = fiscal.get_K_g(0, I_g, p, "SS")
 
-    # Find wage rate consistent with open economy interest rate
-    # this is an approximation - assumes only KL in rest of world
-    # production function
-    w_open = firm.get_w_from_r(p.world_int_rate[-1], p, "SS")
-
-    # Find output, labor demand, capital demand for M-1 industries
-    L_vec = np.zeros(p.M)
-    K_vec = np.zeros(p.M)
+    # Find output demanded of each industry
     C_vec = np.zeros(p.I)
-    K_demand_open_vec = np.zeros(p.M)
     for i_ind in range(p.I):
         C_vec[i_ind] = aggr.get_C(c_i[i_ind, :, :], p, "SS").item()
     Y_vec = np.dot(p.io_matrix.T, C_vec)
-    for m_ind in range(p.M - 1):
-        KYrat_m = firm.get_KY_ratio(r, p_m, p, "SS", m_ind)
-        K_vec[m_ind] = KYrat_m * Y_vec[m_ind]
-        L_vec[m_ind] = firm.solve_L(
-            Y_vec[m_ind], K_vec[m_ind], K_g, p, "SS", m_ind
-        )
-        K_demand_open_vec[m_ind] = firm.get_K(
-            p.world_int_rate[-1], w_open, L_vec[m_ind], p, "SS", m_ind
-        )
-    # Find output, labor demand, capital demand for industry M
-    L_M = max(0.001, L - L_vec.sum())  # make sure L_M > 0
-    K_demand_open_vec[-1] = firm.get_K(
-        p.world_int_rate[-1], w_open, L_M, p, "SS", -1
+    # Find the interest rate and wage at which every industry's first
+    # order conditions hold and the labor and capital markets clear,
+    # and the labor, capital and output of each industry; the FDC
+    # fund's assets (owed balances and reserve) add to domestic savings
+    new_r, new_w, K_vec, L_vec, Y_vec, K, K_d, K_f, _ = firm.solve_w_r(
+        r, w, L, B + F + Z_fdc, D_d, Y_vec, K_g, p, "SS"
     )
-    # the FDC fund's assets (owed balances and reserve) add to
-    # domestic savings
-    K, K_d, K_f = aggr.get_K_splits(
-        B + F + Z_fdc, K_demand_open_vec.sum(), D_d, p.zeta_K[-1]
-    )
-    K_M = max(0.001, K - K_vec.sum())  # make sure K_M > 0
-    L_vec[-1] = L_M
-    K_vec[-1] = K_M
-    Y_vec[-1] = firm.get_Y(K_vec[-1], K_g, L_vec[-1], p, "SS", -1)
     # Find GDP
     Y = (p_m * Y_vec).sum()
     I_g = fiscal.get_I_g(Y, Ig_baseline, p, "SS")
     K_g = fiscal.get_K_g(0, I_g, p, "SS")
     foreign_aid = fiscal.get_foreign_aid(Y, FA_baseline, p, "SS")
-    if p.zeta_K[-1] == 1.0:
-        new_r = p.world_int_rate[-1]
-    else:
-        new_r = firm.get_r(Y_vec[-1], K_vec[-1], p_m, p, "SS", -1)
-    new_w = firm.get_w(Y_vec[-1], L_vec[-1], p_m, p, "SS")
 
     new_r_gov = fiscal.get_r_gov(new_r, p.debt_ratio_ss, p, "scalar", t=-1)
     # now get accurate measure of debt service cost

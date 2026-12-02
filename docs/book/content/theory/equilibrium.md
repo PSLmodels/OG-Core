@@ -129,13 +129,13 @@ The computational algorithm for solving for the steady-state follows the steps b
     15. Using the law of motion of the stock of infrastructure, {eq}`EqStnrz_Kgmt`, and $\bar{I}_{g}$, solve for $\overline{K}_{g}$
     16. Find output and factor demands for M-1 industries:
         1. By {eq}`EqStnrzMarkClrGoods_Mm1`, $\overline{Y}_{m}=\overline{C}_{m}$ for $1\leq m \leq M-1$, where $\overline{C}_{m}$ is determined by {eq}`EqStnrzEqCmt`.
-        2. The capital-output ratio can be determined from the FOC for the firms' choice of capital: $\frac{\bar{K}_m}{\bar{Y}_m} = \gamma_m\left[\frac{\bar{r} +\bar{\delta}_M - \bar{\tau}^{corp}_m\bar{\delta}^{\tau}_m - \bar{\tau}^{inv}_m\bar{\delta}_M}{\left(1 - \bar{\tau}^{corp}_m\right)\bar{p}_m(\bar{Z}_m)^\frac{\varepsilon_m-1}{\varepsilon_m}}\right]^{-\varepsilon_m}$
-        3. Capital demand can thus be found: $\bar{K}_{m} = \frac{\bar{K}_m}{\bar{Y}_m} * \bar{Y}_m$
-        4. Labor demand can be found by inverting the production function:
+        2. At an interest rate $\bar{r}$ and wage $\bar{w}$, the ratio of the firms' FOCs for capital and labor, {eq}`EqStnrzFOC_K` and {eq}`EqStnrzFOC_L`, gives the capital-labor ratio: $\frac{\bar{K}_m}{\bar{L}_m} = \frac{\gamma_m}{1-\gamma_m-\gamma_{g,m}}\left[\frac{\bar{w}\left(1 - \bar{\tau}^{corp}_m\right)}{\bar{r} +\bar{\delta}_M - \bar{\tau}^{corp}_m\bar{\delta}^{\tau}_m - \bar{\tau}^{inv}_m\bar{\delta}_M}\right]^{\varepsilon_m}$
+        3. Labor demand can be found from the production function:
            ```{math}
            :label: EqSS_solveL
-             \bar{L}_{m} = \left(\frac{\left(\frac{\bar{Y}_m}{\bar{Z}_m}\right)^{\frac{\varepsilon_m-1}{\varepsilon_m}} - \gamma_{m}^{\frac{1}{\varepsilon_m}}\bar{K}_m^{\frac{\varepsilon_m-1}{\varepsilon_m}} - \gamma_{g,m}^{\frac{1}{\varepsilon_m}}\bar{K}_{g,m}^{\frac{\varepsilon_m-1}{\varepsilon_m}}}{(1-\gamma_m-\gamma_{g,m})^{\frac{1}{\varepsilon_m}}}\right)^{\frac{\varepsilon_m}{\varepsilon_m-1}}
+             \bar{L}_{m} = \left(\frac{\left(\frac{\bar{Y}_m}{\bar{Z}_m}\right)^{\frac{\varepsilon_m-1}{\varepsilon_m}} - \gamma_{g,m}^{\frac{1}{\varepsilon_m}}\bar{K}_{g,m}^{\frac{\varepsilon_m-1}{\varepsilon_m}}}{\gamma_{m}^{\frac{1}{\varepsilon_m}}\left(\frac{\bar{K}_m}{\bar{L}_m}\right)^{\frac{\varepsilon_m-1}{\varepsilon_m}} + (1-\gamma_m-\gamma_{g,m})^{\frac{1}{\varepsilon_m}}}\right)^{\frac{\varepsilon_m}{\varepsilon_m-1}}
            ```
+        4. Capital demand can thus be found: $\bar{K}_{m} = \frac{\bar{K}_m}{\bar{L}_m} * \bar{L}_m$
         5. Use the steady-state world interest rate $\bar{r}^*$ and labor demand $\bar{L}_m$ to solve for private capital demand at the world interest rate $\bar{K}_m^{r^*}$ using the steady-state version of {eq}`EqFirmsMPKg_opt`
 
            ```{math}
@@ -152,12 +152,13 @@ The computational algorithm for solving for the steady-state follows the steps b
             3.  Aggregate capital supply is then determined as $\bar{K} = \bar{K}^{d} + \bar{K}^{f}$.
         4.  $\bar{K}_M = \bar{K} - \sum_{m=1}^{M-1}\bar{K}_{m}$
         5.  Use the factor demands and $\bar{K}_g$ in the production function for industry $M$ to find $\bar{Y}_M$.
+        6.  Find the interest rate and wage at which industry $M$'s FOCs {eq}`EqStnrzFOC_K` and {eq}`EqStnrzFOC_L`, with $\bar{p}_M=1$, give back the $\bar{r}$ and $\bar{w}$ used in steps 16 and 17. Starting from $\bar{r}^i$ and $\bar{w}^i$, steps 16 and 17 are repeated by Newton's method in $(\bar{r}, \log\bar{w})$. Every industry's FOCs then hold and the labor and capital markets clear. These are the updated values $\bar{r}^{i'}$ and $\bar{w}^{i'}$.[^firm_block_note]
     18. Find an updated value for GDP, $\bar{Y}^{i'} = \sum_{m=1}^{M} \bar{p}_m\bar{Y}_m$ using {eq}`EqStnrzNomGDP`.
     19. Find a updated values for $\bar{I}_{g}^{i'}$ and $\bar{K}_g^{i'}$ using  $\bar{Y}^{i'}$ and equations {eq}`EqStnrz_Igt` and {eq}`EqStnrz_Kgmt`
 3. Given updated inner-loop values based on initial guesses for outer-loop variables $\Bigl\{\bar{r}_p^i, \bar{r}^i, \bar{w}^i, \bigl\{\bar{p}_m^i\bigr\}_{m=1}^{M-1}, \overline{BQ}^i, \overline{TR}^i, factor^i\Bigr\}$, solve for updated values of outer-loop variables $\Bigl\{\bar{r}_p^{i'}, \bar{r}^{i'}, \bar{w}^{i'}, \bigl\{\bar{p}_m^{i'}\bigr\}_{m=1}^{M-1}, \overline{BQ}^{i'}, \overline{TR}^{i'}, factor^{i'}\Bigr\}$ using the remaining equations:
 
-    1. Use $\bar{Y}_M$ and $\bar{K}_M$ in {eq}`EqStnrzFOC_K` to solve for updated value of the rental rate on private capital $\bar{r}^{i'}$.
-    2. Use $\bar{Y}_M$ and $\bar{L}_M$ in {eq}`EqStnrzFOC_L` to solve for updated value of the wage rate $\bar{w}^{i'}$.
+    1. The updated rental rate on private capital $\bar{r}^{i'}$ is found in step 17.
+    2. The updated wage rate $\bar{w}^{i'}$ is found in step 17.
     3. Use $\bar{r}^{i'}$ in equation {eq}`EqUnbalGBC_rate_wedge` to get $\bar{r}_{gov}^{i'}$
     4. Use $\bar{K}_g^{i'}$ and $\bar{Y}^{i'}$ in {eq}`EqFirmsMPKg_opt` for each industry $m$ to solve for the value of the marginal product of government capital in each industry, $\overline{MPK}_{g,m}$
     5. Use $\boldsymbol{\overline{MPK}}_g$, $\bar{r}^{i'}$, $\bar{r}_{gov}^{i'}$, $\bar{D}$, and $\bar{K}$ to find the return on the households' investment portfolio $\bar{r}_{p}^{i'}$ using equation {eq}`EqStnrz_rate_p`.
@@ -367,14 +368,15 @@ The stationary non-steady state (transition path) solution algorithm has followi
 16. Using the law of motion of the stock of infrastructure, {eq}`EqStnrz_Kgmt`, and $\hat{I}_{g,t}$, solve for $\hat{K}_{g,t}^{i}$
 17. Find output and factor demands for M-1 industries:
     1. By {eq}`EqMarkClrGoods_Mm1`, $\hat{Y}_{m,t}=\hat{C}_{m,t}$, where $\hat{C}_{m,t}$ is determined by {eq}`EqStnrzEqCmt`
-    2. The capital-output ratio can be determined from the FOC for the firms' choice of capital: $\frac{\hat{K}_{m,t}}{\hat{Y}_{m,t}} = \gamma_m\left[\frac{r_t + \delta_{M,t} - \tau^{corp}_{m,t}\delta^{\tau}_{m,t} - \tau^{inv}_{m,t}\delta_{M,t}}{(1-\tau^{corp}_{m,t})p_{m,t}({Z}_{m,t})^\frac{\varepsilon_m -1}{\varepsilon_m}}\right]^{-\varepsilon_m}$
-    3. Capital demand can thus be found: $\hat{K}_{m,t} = \frac{\hat{K}_{m,t}}{\hat{Y}_{m,t}} * \hat{Y}_{m,t}$
-    4. Labor demand can be found by inverting the production function:
+    2. At an interest rate $r_t$ and wage $\hat{w}_t$, the ratio of the firms' FOCs for capital and labor gives the capital-labor ratio: $\frac{\hat{K}_{m,t}}{\hat{L}_{m,t}} = \frac{\gamma_m}{1-\gamma_m-\gamma_{g,m}}\left[\frac{\hat{w}_t(1-\tau^{corp}_{m,t})}{r_t + \delta_{M,t} - \tau^{corp}_{m,t}\delta^{\tau}_{m,t} - \tau^{inv}_{m,t}\delta_{M,t}}\right]^{\varepsilon_m}$
+    3. Labor demand can be found from the production function:
 
       ```{math}
       :label: EqTPI_solveL
-        \hat{L}_{m,t} = \left(\frac{\left(\frac{\hat{Y}_{m,t}}{Z_{m,t}}\right)^{\frac{\varepsilon_m-1}{\varepsilon_m}} - \gamma_{m}^{\frac{1}{\varepsilon_m}}\hat{K}_{m,t}^{\frac{\varepsilon_m-1}{\varepsilon_m}} - \gamma_{g,m}^{\frac{1}{\varepsilon_m}}\hat{K}_{g,m,t}^{\frac{\varepsilon_m-1}{\varepsilon_m}}}{(1-\gamma_m-\gamma_{g,m})^{\frac{1}{\varepsilon_m}}}\right)^{\frac{\varepsilon_m}{\varepsilon_m-1}}
+        \hat{L}_{m,t} = \left(\frac{\left(\frac{\hat{Y}_{m,t}}{Z_{m,t}}\right)^{\frac{\varepsilon_m-1}{\varepsilon_m}} - \gamma_{g,m}^{\frac{1}{\varepsilon_m}}\hat{K}_{g,m,t}^{\frac{\varepsilon_m-1}{\varepsilon_m}}}{\gamma_{m}^{\frac{1}{\varepsilon_m}}\left(\frac{\hat{K}_{m,t}}{\hat{L}_{m,t}}\right)^{\frac{\varepsilon_m-1}{\varepsilon_m}} + (1-\gamma_m-\gamma_{g,m})^{\frac{1}{\varepsilon_m}}}\right)^{\frac{\varepsilon_m}{\varepsilon_m-1}}
       ```
+
+    4. Capital demand can thus be found: $\hat{K}_{m,t} = \frac{\hat{K}_{m,t}}{\hat{L}_{m,t}} * \hat{L}_{m,t}$
 
     5. Use the interest rate $r_t^*$ and labor demand $\hat{L}_{m,t}$ to solve for private capital demand at the world interest rate $\hat{K}_{m,t}^{r^*}$ using {eq}`EqFirmsMPKg_opt`
 
@@ -392,12 +394,13 @@ The stationary non-steady state (transition path) solution algorithm has followi
      6. Aggregate capital supply is then determined as $\hat{K}_t^{i'} = \hat{K}_t^{d,i} + \hat{K}_t^{f,i}$.
      7. $\hat{K}_{M,t} = \hat{K}_t^{i'} - \sum_{m=1}^{M-1}\hat{K}_{m,t}$
      8. Use the factor demands and $\hat{K}_{g,t}$ in the production function for industry $M$ to find $\hat{Y}_{M,t}$
+     9. Find the interest rate and wage at which industry $M$'s FOCs {eq}`EqStnrzFOC_K` and {eq}`EqStnrzFOC_L`, with $p_{M,t}=1$, give back the $r_t$ and $\hat{w}_t$ used in steps 17 and 18, together with a scale $\lambda_t$ of consumption: industries $m<M$ produce $\hat{Y}_{m,t}=\lambda_t\hat{C}_{m,t}$, and industry $M$'s output must equal the demand for it, $\hat{Y}_{M,t}=\lambda_t\hat{C}_{M,t}+\hat{Y}^{other}_{M,t}$, where $\hat{Y}^{other}_{M,t}$ is investment, government consumption and infrastructure investment and net capital outflows less remittances and foreign aid. Its path is an outer-loop guess, which starts at the steady state and is updated with the other outer-loop variables from the value each iteration implies; its distance from that value counts toward convergence. Starting from $r_t^i$, $\hat{w}_t^i$ and $\lambda_t=1$, steps 17 and 18 are repeated by Newton's method in $(r_t, \log\hat{w}_t, \lambda_t)$, each period separately. Every industry's FOCs then hold and the labor and capital markets clear. These are the updated values $r_t^{i'}$ and $\hat{w}_t^{i'}$. At the equilibrium the goods markets clear with the households' consumption, so $\lambda_t=1$; during the iteration, labor and capital beyond what the guessed demand needs are used by every industry, as the households who earn the extra income would spend it.[^static_eq_note]
 19. Find an updated path for GDP, $\hat{Y}_t^{i'} = \sum_{m=1}^{M} p_{m,t} \hat{Y}_{m,t}$
 20. Find a updated path for $\hat{I}_{g,t}$ and $\hat{K}_{g,t}$ using  $\hat{Y}_t^{i'}$, equations {eq}`EqStnrz_Igt` and {eq}`EqStnrz_Kgmt`
 21. Given updated inner-loop values based on initial guesses for outer-loop variables $\{r_{p,t}^i, r_t^i, \hat{w}_t^i, \boldsymbol{p}_t, \hat{BQ}_t^i, \hat{TR}_t^i\}$, solve for updated values of outer-loop variables $\{r_{p,t}^{i'}, r_t^{i'}, \hat{w}_t^{i'}, \boldsymbol{p}_t^{i'}, \hat{BQ}_t^{i'}, \hat{TR}_t^{i'}\}$ using the remaining equations (for all periods $t$ in the transition path):
 
-    1. Use $\hat{Y}_{M,t}^{i'}$ and $\hat{K}_{M,t}^{i'}$ in {eq}`EqStnrzFOC_K` to solve for updated value of the rental rate on private capital $r_t^{i'}$.
-    2. Use $\hat{Y}_{M,t}^{i'}$ and $\hat{L}_{M,t}^{i}$ in {eq}`EqStnrzFOC_L` to solve for updated value of the wage rate $\hat{w}_t^{i'}$.
+    1. The updated rental rate on private capital $r_t^{i'}$ is found in step 18.
+    2. The updated wage rate $\hat{w}_t^{i'}$ is found in step 18.
     3. Use $r_t^{i'}$ in equations {eq}`EqUnbalGBC_rate_wedge` to get $r_{gov,t}^{i'}$
     4. Use $\hat{K}_{g,t}^{i'}$ and $\hat{Y}_t^{i''}$ in in {eq}`EqFirmsMPKg_opt` for each industry $m$ to solve for the value of the marginal product of government capital in each industry, $MPK_{g,m,t}^{i'}$
     5. Use $\boldsymbol{MPK}_{g,t}^{i'}$, $r_t^{i'}$, $r_{gov,t}^{i'}$, $\hat{D}_t^{i'}$, and $\hat{K}_t^{i'}$ to find the return on the households' investment portfolio, $r_{p,t}^{i'}$
@@ -444,3 +447,7 @@ Under alternative model configurations, the solution algorithm changes slightly.
   This section contains the footnotes for this chapter.
 
   [^citation_note]: See {cite}`AuerbachEtAl:1981,AuerbachEtAl:1983`, {cite}`AuerbachKotlikoff:1983a,AuerbachKotlikoff:1983b,AuerbachKotlikoff:1983c`, and {cite}`AuerbachKotlikoff:1985`.
+
+  [^firm_block_note]: Industry $M$ uses the labor and capital the other industries leave. If the other industries' demands did not respond to the wage and interest rate, an error in aggregate labor or capital during the iteration would fall entirely on industry $M$, and its factor prices, and so all prices, would move by about the inverse of industry $M$'s share of labor or capital. Solving for the interest rate and wage together with every industry's demands spreads the error across industries. It is the same equilibrium, since at a solution every industry's FOCs give the same interest rate and wage.
+
+  [^static_eq_note]: This is the static equilibrium within each period that multi-sector overlapping generations models solve inside their outer loop over prices. Without it, the outputs of industries $m<M$ are fixed at the guessed demand within an iteration, so industry $M$ alone takes up any difference between the labor and capital households supply and the demand at the guessed prices, which makes the transition path diverge when industry $M$ is small.
