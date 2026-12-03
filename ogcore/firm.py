@@ -839,7 +839,18 @@ def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method):
 
 
 def solve_w_r(
-    r, w, L, B, D_d, Y_vec, K_g, p, method, C_m=None, Y_M_other=None
+    r,
+    w,
+    L,
+    B,
+    D_d,
+    Y_vec,
+    K_g,
+    p,
+    method,
+    C_m=None,
+    Y_M_other=None,
+    p_M=None,
 ):
     r"""
     Solve for the interest rate and wage at which the labor and
@@ -897,6 +908,8 @@ def solve_w_r(
             industry's output, included in ``Y_vec``
         Y_M_other (array_like or None): demand for industry M's output
             other than consumption
+        p_M (array_like or None): guess of industry M's price, used in
+            its first order conditions (None: one)
 
     Returns:
         (tuple): prices and demands:
@@ -914,6 +927,8 @@ def solve_w_r(
         p_m = np.ones((p.T, p.M))
         world_r = p.world_int_rate[: p.T]
         small_open = p.zeta_K[: p.T] == 1
+    if p_M is not None:
+        p_m[..., -1] = p_M
     scale_C = C_m is not None and p.M > 1
 
     def errors(x):

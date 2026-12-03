@@ -559,7 +559,7 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     # and the labor, capital and output of each industry; the FDC
     # fund's assets (owed balances and reserve) add to domestic savings
     new_r, new_w, K_vec, L_vec, Y_vec, K, K_d, K_f, _ = firm.solve_w_r(
-        r, w, L, B + F + Z_fdc, D_d, Y_vec, K_g, p, "SS"
+        r, w, L, B + F + Z_fdc, D_d, Y_vec, K_g, p, "SS", p_M=p_m[-1]
     )
     # Find GDP
     Y = (p_m * Y_vec).sum()
