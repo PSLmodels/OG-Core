@@ -1658,6 +1658,21 @@ def SS_initial_guesses(p, b_val=None, n_val=None, r_tr_scalars=[1.0, 1.0]):
     return guesses, b_guess, n_guess
 
 
+def _root_solved(sol):
+    """
+    Whether the steady-state root finder solved: it reports success and
+    its errors are finite (some methods, such as "lm", report success
+    when every error is NaN).
+
+    Args:
+        sol (scipy.optimize.OptimizeResult): result of ``opt.root``
+
+    Returns:
+        solved (bool): True if solved
+    """
+    return bool(sol.success) and bool(np.all(np.isfinite(sol.fun)))
+
+
 def run_SS(p, client=None):
     """
     Solve for steady-state equilibrium of OG-Core.
@@ -1830,7 +1845,7 @@ def run_SS(p, client=None):
                     method=p.SS_root_method,
                     tol=p.mindist_SS,
                 )
-                if sol.success:
+                if _root_solved(sol):
                     SS_solved = True
                     break
     r_p_ss = sol.x[0]
@@ -1853,7 +1868,7 @@ def run_SS(p, client=None):
             # budget_balance = True, but that's ok - will be fixed in
             # SS_solver
 
-    if ENFORCE_SOLUTION_CHECKS and not sol.success:
+    if ENFORCE_SOLUTION_CHECKS and not _root_solved(sol):
         raise RuntimeError("Steady state equilibrium not found")
     # Trigger flag that model has been solved
     fsolve_flag = True

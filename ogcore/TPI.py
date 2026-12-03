@@ -1095,6 +1095,11 @@ def _euler_error_message(eul_savings, eul_laborleisure):
         ("labor", eul_laborleisure),
     ):
         abs_err = np.absolute(err)
+        n_nan = int(np.isnan(abs_err).sum())
+        if n_nan:
+            msg += f" {n_nan} {name} FOC errors are NaN."
+        if n_nan == abs_err.size:
+            continue
         t, s, j = np.unravel_index(np.nanargmax(abs_err), abs_err.shape)
         msg += (
             f" Max {name} FOC error = {abs_err[t, s, j]:.2e} at period "
@@ -1385,6 +1390,7 @@ def run_TPI(p, client=None):
     # Start transition path iteration (TPI)
     TPIiter = 0
     TPIdist = 10
+    nonfinite_iters = 0
     euler_errors = np.zeros((p.T + p.S, 2 * p.S, p.J))
     TPIdist_vec = np.zeros(p.maxiter)
     stall = None
@@ -2086,6 +2092,19 @@ def run_TPI(p, client=None):
         TPIiter += 1
         logger.info(f"Iteration: {TPIiter}")
         logger.info(f"Distance: {TPIdist}")
+        # A non-finite distance does not recover under the damped update,
+        # and an accelerated update gets one reset (above): stop after two
+        # in a row, so the checks after the loop fail at once
+        if np.isfinite(TPIdist):
+            nonfinite_iters = 0
+        else:
+            nonfinite_iters += 1
+            if nonfinite_iters >= 2:
+                logger.error(
+                    "TPI distance is not finite (NaN or inf) in two "
+                    "consecutive iterations; stopping."
+                )
+                break
         # Stall detection: when the best distance has stopped improving
         # over a window of iterations, further iterations repeat the same
         # pattern and cannot reach the tolerance -- diagnose the cause and,
@@ -2407,7 +2426,9 @@ def run_TPI(p, client=None):
         (TPIiter >= p.maxiter) or not (np.absolute(TPIdist) <= p.mindist_TPI)
     ) and ENFORCE_SOLUTION_CHECKS:
         msg = "Transition path equlibrium not found (TPIdist)"
-        if stall == "oscillating":
+        if not np.isfinite(TPIdist):
+            msg += "; the distance is not finite (NaN or inf)"
+        elif stall == "oscillating":
             msg += (
                 "; the outer loop stalled cycling -- try a lower nu, or "
                 "TPI_outer_method='anderson'"

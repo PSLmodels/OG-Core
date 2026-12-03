@@ -1776,14 +1776,15 @@ def test_run_TPI_fdc_return_wedge(tmpdir):
 def test_run_TPI_nan_distance_not_converged(tmpdir, monkeypatch):
     """
     A transition whose distance is not finite (NaN) is not converged: the
-    loop does not stop on it and the solution check fails.
+    loop stops after two such iterations instead of running to maxiter,
+    and the solution check fails with a message saying so.
     """
     p = Specifications(
         baseline=True, num_workers=1, baseline_dir=tmpdir, output_base=tmpdir
     )
     with open(os.path.join(CUR_PATH, "testing_params.json")) as f:
         p.update_specifications(json.load(f))
-    p.update_specifications({"maxiter": 2})
+    p.update_specifications({"maxiter": 10})
     ss = SS.run_SS(p, client=None)
     utils.mkdirs(os.path.join(tmpdir, "SS"))
     with open(os.path.join(tmpdir, "SS", "SS_vars.pkl"), "wb") as f:
@@ -1795,5 +1796,15 @@ def test_run_TPI_nan_distance_not_converged(tmpdir, monkeypatch):
         "pct_diff_func",
         lambda simul, data: np.full(np.shape(simul), np.nan),
     )
-    with pytest.raises(RuntimeError, match="equlibrium not found"):
+    # count the iterations through the stall check, called once each
+    calls = []
+    diagnose_stall = TPI.solvers.diagnose_stall
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return diagnose_stall(*args, **kwargs)
+
+    monkeypatch.setattr(TPI.solvers, "diagnose_stall", counted)
+    with pytest.raises(RuntimeError, match="distance is not finite"):
         TPI.run_TPI(p, client=None)
+    assert len(calls) == 1

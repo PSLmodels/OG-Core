@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.25.6] - Unreleased
 
 ### Fixed
-- A non-finite (NaN) distance or error no longer counts as converged. The transition loop stopped on a NaN distance, and the checks after it passed NaN distances, resource-constraint errors and Euler errors, so `run_TPI` reported "Time path iteration complete" and returned NaN paths. The steady-state loop and its resource-constraint check had the same pattern. They now treat NaN as failure. Results that converged are unchanged.
+- A non-finite (NaN) distance or error no longer counts as converged. On the transition, the loop stopped on a NaN distance and the checks after it passed NaN distances, resource-constraint errors and Euler errors, so a run could end without an error and with NaN paths. The loop now stops after two non-finite distances in a row, and the checks fail with a message saying the distance is not finite; the stall diagnosis no longer reports a NaN run as cycling. In the steady state, the resource-constraint check passed NaN, and the "lm" root finder reports success when every error is NaN; both now count as failure. Results that converged are unchanged.
 
 ## [0.25.2] - 2026-11-23
 
