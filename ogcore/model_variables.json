@@ -161,6 +161,24 @@
       "label": "Bequests ($BQ_t$)",
       "toGDP_label": "Bequests-to-GDP ($BQ_{t}/Y_t$"
     },
+    "X": {
+        "desc": "Value of exports, net exports plus imports (only with foreign trade by industry)",
+        "section": "Economic Aggregates",
+        "type": "array-like",
+        "TPI dimensions": "T",
+        "SS dimensions": "scalar",
+        "label": "Exports ($X_t$)",
+        "toGDP_label": "Exports-to-GDP ($X_{t}/Y_t$)"
+    },
+    "imports": {
+        "desc": "Value of imports, the import content of final demand (only with foreign trade by industry)",
+        "section": "Economic Aggregates",
+        "type": "array-like",
+        "TPI dimensions": "T",
+        "SS dimensions": "scalar",
+        "label": "Imports ($IM_t$)",
+        "toGDP_label": "Imports-to-GDP ($IM_{t}/Y_t$)"
+    },
     "RM": {
       "desc": "Aggregate remittances",
       "section": "Economic Aggregates",

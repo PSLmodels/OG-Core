@@ -308,6 +308,9 @@ def extra_unknowns(p):
       (``zeta_K > 0``): its investment is then demand for those
       industries' output, and it depends on that output through the
       capital demand at the world interest rate
+    * ``"X"``: the value of exports, with foreign trade by industry
+      (``trade_by_industry``): exports are demand for the industries
+      in ``export_shares`` and equal net exports plus imports
 
     Args:
         p (OG-Core Specifications object): model parameters
@@ -321,6 +324,8 @@ def extra_unknowns(p):
         names.append("G")
     if p.K_from_industries and p.zeta_K[-1] > 0:
         names.append("K_f")
+    if p.trade_by_industry:
+        names.append("X")
     return names
 
 
@@ -408,6 +413,8 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     extras = dict(zip(extra_names, outer_loop_vars[12:]))
     G_guess = extras.get("G")
     K_f_guess = extras.get("K_f")
+    X_guess = extras.get("X")
+    fC, fG, fIg, fK = 1.0 - p.import_shares
 
     p_m = np.array(p_m)  # TODO: why is this a list otherwise?
     p_i, p_g, p_Ig = aggr.get_io_prices(p_m, p, "SS")
@@ -616,6 +623,18 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         if K_f_guess is not None:
             I_inv += aggr.get_I(None, K_f_guess, K_f_guess, p, "total_ss")
         Y_vec = Y_vec + p.io_matrix_K * I_inv
+    if X_guess is not None:
+        # foreign trade by industry: the domestic share of each
+        # final-demand category, plus exports at the guessed value
+        Y_vec = (
+            fC * np.dot(p.io_matrix.T, C_vec)
+            + fIg * p.io_matrix_Ig * I_g
+            + aggr.get_exports_by_industry(X_guess, p_m, p, "SS")
+        )
+        if G_guess is not None:
+            Y_vec = Y_vec + fG * p.io_matrix_g * G_guess
+        if p.K_from_industries:
+            Y_vec = Y_vec + fK * p.io_matrix_K * I_inv
     # Find the interest rate and wage at which every industry's first
     # order conditions hold and the labor and capital markets clear,
     # and the labor, capital and output of each industry; the FDC
@@ -830,6 +849,30 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     # foreign flows are values; industry M meets them in its own units
     for _v in (net_capital_outflows_vec, RM_vec, foreign_aid_vec):
         _v[-1] = _v[-1] / new_p_m[-1]
+    X_new = None
+    if X_guess is not None:
+        # foreign trade by industry: exports are net exports (payments
+        # to foreigners less their new investment, remittances and aid)
+        # plus imports, the import content of final demand
+        I_f = aggr.get_I(None, K_f, K_f, p, "total_ss")
+        I_tot = I_d + I_f
+        imports = aggr.get_imports(
+            float((p_m * C_m_vec).sum()),
+            p_g * G,
+            p_Ig * I_g,
+            I_tot,
+            p,
+        )
+        X_new = net_capital_outflows - I_f - new_RM - foreign_aid + imports
+        C_m_vec = fC * C_m_vec
+        G_vec = fG * G_vec
+        I_g_vec = fIg * I_g_vec
+        I_d_vec = fK * p.io_matrix_K * I_tot
+        net_capital_outflows_vec = aggr.get_exports_by_industry(
+            X_new, new_p_m, p, "SS"
+        )
+        RM_vec = np.zeros(p.M)
+        foreign_aid_vec = np.zeros(p.M)
     rc_error = aggr.resource_constraint(
         Y_vec,
         C_m_vec,
@@ -860,7 +903,7 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         new_factor,
         new_BQ,
         average_income_model,
-    ) + tuple({"G": G, "K_f": K_f}[name] for name in extras)
+    ) + tuple({"G": G, "K_f": K_f, "X": X_new}[name] for name in extras)
 
 
 def SS_solver(
@@ -882,6 +925,7 @@ def SS_solver(
     scattered_p=None,
     G=None,
     K_f=None,
+    X=None,
 ):
     """
     Solves for the steady state distribution of capital, labor, as well
@@ -913,6 +957,9 @@ def SS_solver(
         K_f (scalar): guess of foreign-owned capital, used only when
             industries other than M supply private capital goods and
             zeta_K > 0 (see ``extra_unknowns``); if None, zero
+        X (scalar): guess of the value of exports, used only with
+            foreign trade by industry (``p.trade_by_industry``); if
+            None, zero
 
     Returns:
         output (dictionary): dictionary with steady state solution
@@ -934,6 +981,7 @@ def SS_solver(
     extras = {
         "G": p.alpha_G[-1] * Y if G is None else G,
         "K_f": 0.0 if K_f is None else K_f,
+        "X": 0.0 if X is None else X,
     }
     while (dist > p.mindist_SS) and (iteration < maxiter_ss):
         # Solve for the steady state levels of b and n, given w, r,
@@ -1372,7 +1420,7 @@ def SS_solver(
     # government consumption, and infrastructure investment into
     # demands for industry output; private investment is in units of
     # the capital good and the foreign flows are values (both industry
-    # M's output by default)
+    # M's output by default; with trade by industry, see below)
     G_vec_ss = p.io_matrix_g * Gss
     # Map consumption goods back to demands for production goods
     logger.info(f"IO: {p.io_matrix.T.shape}, C: {C_vec_ss.shape}")
@@ -1397,6 +1445,38 @@ def SS_solver(
     # foreign flows are values; industry M meets them in its own units
     for _v in (net_capital_outflows_vec, RM_vec_ss, foreign_aid_vec_ss):
         _v[-1] = _v[-1] / p_m_ss[-1]
+    X_ss = None
+    if p.trade_by_industry:
+        # foreign trade by industry: domestic shares of final demand, and
+        # exports (net exports plus imports) in place of all foreign flows
+        # on industry M
+        fC, fG, fIg, fK = 1.0 - p.import_shares
+        I_f_ss = aggr.get_I(None, K_f_ss, K_f_ss, p, "total_ss")
+        I_tot_ss = I_d_ss + I_f_ss
+        imports_ss = aggr.get_imports(
+            float((p_m_ss * C_m_vec_ss).sum()),
+            p_g_ss * Gss,
+            p_Ig_ss * I_g_ss,
+            I_tot_ss,
+            p,
+        )
+        X_ss = (
+            net_capital_outflows - I_f_ss - RM_ss - foreign_aid_ss + imports_ss
+        )
+        C_m_vec_ss = fC * C_m_vec_ss
+        G_vec_ss = fG * G_vec_ss
+        I_g_vec_ss = fIg * I_g_vec_ss
+        I_d_vec_ss = fK * p.io_matrix_K * I_tot_ss
+        net_capital_outflows_vec = aggr.get_exports_by_industry(
+            X_ss, p_m_ss, p, "SS"
+        )
+        if aggr.get_balancing_exports(X_ss, p_m_ss, p, "SS") < 0:
+            logger.warning(
+                "Steady-state balancing exports are negative: imports and "
+                "net exports are below the fixed exports"
+            )
+        RM_vec_ss = np.zeros(p.M)
+        foreign_aid_vec_ss = np.zeros(p.M)
     RC = aggr.resource_constraint(
         Y_vec_ss,
         C_m_vec_ss,
@@ -1544,6 +1624,10 @@ def SS_solver(
         "euler_labor_leisure": euler_labor_leisure,
         "resource_constraint_error": RC,
     }
+    if X_ss is not None:
+        # exports and imports in value, with foreign trade by industry
+        output["X"] = X_ss
+        output["imports"] = imports_ss
 
     return output
 
@@ -1847,7 +1931,14 @@ def run_SS(p, client=None):
                     + [TRguess]
                 )
                 for name in extra_unknowns(p):
-                    guesses.append(float(ss_solutions[name]))
+                    # an unknown the baseline did not have (a reform that
+                    # turns on trade by industry) starts as in a baseline
+                    if name in ss_solutions:
+                        guesses.append(float(ss_solutions[name]))
+                    elif name == "G":
+                        guesses.append(p.alpha_G[-1] * Yguess)
+                    else:
+                        guesses.append(0.0)
                 # Scatter the parameters to the workers once, rather
                 # than once per residual evaluation
                 scattered_p = scatter_params(p, client)
@@ -2001,6 +2092,7 @@ def run_SS(p, client=None):
         scattered_p,
         G=extra_ss.get("G"),
         K_f=extra_ss.get("K_f"),
+        X=extra_ss.get("X"),
     )
     if output["G"] < 0.0:
         warnings.warn(

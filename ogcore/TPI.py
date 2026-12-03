@@ -1399,7 +1399,18 @@ def run_TPI(p, client=None):
     # guessed demand; from the end of each iteration, and from the steady
     # state at first
     C_m_ss = np.dot(p.io_matrix.T, ss_vars["C_i"])
-    Y_M_other = np.ones(p.T) * (ss_vars["Y_m"][-1] - C_m_ss[-1])
+    # Foreign trade by industry (p.trade_by_industry): the domestic share
+    # (1 - import share) of each final-demand category is demand for the
+    # industries in its input-output row, and exports, of value net
+    # exports plus imports, are demand in the composition export_shares.
+    # The value of exports is then an outer-loop variable like G. Without
+    # it the factors are exactly one and all net exports are industry M's.
+    trade = p.trade_by_industry
+    fC, fG, fIg, fK = 1.0 - p.import_shares
+    Y_M_other = np.ones(p.T) * (ss_vars["Y_m"][-1] - fC * C_m_ss[-1])
+    if trade:
+        # the value of exports, from the steady state at first
+        X_guess = np.ones(p.T) * float(ss_vars["X"])
 
     # Start transition path iteration (TPI)
     TPIiter = 0
@@ -1747,6 +1758,22 @@ def run_TPI(p, client=None):
             np.tile(p.io_matrix.reshape(1, p.I, p.M), (p.T, 1, 1))
             * np.tile(C_vec[: p.T, :].reshape(p.T, p.I, 1), (1, 1, p.M))
         ).sum(axis=1)
+        C_m_dom = C_m_vec
+        if trade:
+            # the domestic share of each category, plus exports at the
+            # guessed value
+            C_m_dom = fC * C_m_vec
+            Y_vec = (
+                C_m_dom
+                + fIg * I_g[: p.T, np.newaxis] * p.io_matrix_Ig
+                + aggr.get_exports_by_industry(
+                    X_guess, p_m[: p.T, :], p, "TPI"
+                )
+            )
+            if p.G_from_industries:
+                Y_vec = Y_vec + fG * G_guess[: p.T, np.newaxis] * p.io_matrix_g
+            if p.K_from_industries:
+                Y_vec = Y_vec + fK * I_inv[:, np.newaxis] * p.io_matrix_K
         # Find the interest rate and wage at which every industry's
         # first order conditions hold and the labor and capital markets
         # clear, and the labor, capital and output of each industry
@@ -1770,7 +1797,7 @@ def run_TPI(p, client=None):
             K_g[: p.T].copy(),
             p,
             "TPI",
-            C_m=C_m_vec,
+            C_m=C_m_dom,
             Y_M_other=Y_M_other,
             p_M=p_m[: p.T, -1] if p.K_from_industries else None,
         )
@@ -1994,7 +2021,40 @@ def run_TPI(p, client=None):
             fiscal.get_debt_service_f(r_p_new[: p.T], D_f[: p.T]),
             p,
         )
-        if p.K_from_industries:
+        if trade:
+            # net exports in value: payments to foreigners less their
+            # new investment, remittances and aid; exports are net
+            # exports plus imports, and industry M's other demand is
+            # the domestic share of investment, government consumption
+            # and infrastructure plus its exports
+            I_f = aggr.get_I(
+                None, K_f[1 : p.T + 1], K_f[: p.T], p, "total_tpi"
+            )
+            I_tot_new = I_d_new + I_f
+            net_exports = (
+                capital_outflows - I_f - RM[: p.T] - foreign_aid[: p.T]
+            )
+            imports = aggr.get_imports(
+                (p_m[: p.T, :] * C_m_vec).sum(-1),
+                p_g[: p.T] * G[: p.T],
+                p_Ig[: p.T] * I_g[: p.T],
+                I_tot_new,
+                p,
+            )
+            X_new = net_exports + imports
+            Y_M_other_new = (
+                fK * p.io_matrix_K[-1] * I_tot_new
+                + fG * p.io_matrix_g[-1] * G[: p.T]
+                + fIg * p.io_matrix_Ig[-1] * I_g[: p.T]
+                + aggr.get_exports_by_industry(X_new, p_m[: p.T, :], p, "TPI")[
+                    :, -1
+                ]
+            )
+            G_dist = G_dist + list(
+                np.abs(X_new - X_guess)
+                / np.maximum(np.maximum(np.abs(X_new), np.abs(X_guess)), 1.0)
+            )
+        elif p.K_from_industries:
             I_f = aggr.get_I(
                 None, K_f[1 : p.T + 1], K_f[: p.T], p, "total_tpi"
             )
@@ -2009,11 +2069,12 @@ def run_TPI(p, client=None):
             Y_M_other_new = (
                 I_d_new + capital_outflows - RM[: p.T] - foreign_aid[: p.T]
             )
-        Y_M_other_new = (
-            Y_M_other_new
-            + p.io_matrix_g[-1] * G[: p.T]
-            + p.io_matrix_Ig[-1] * I_g[: p.T]
-        )
+        if not trade:
+            Y_M_other_new = (
+                Y_M_other_new
+                + p.io_matrix_g[-1] * G[: p.T]
+                + p.io_matrix_Ig[-1] * I_g[: p.T]
+            )
         if p.M > 1:
             # its distance from the guess counts toward convergence, on
             # its own scale as G's
@@ -2048,6 +2109,8 @@ def run_TPI(p, client=None):
                 )
             if p.M > 1:
                 Y_M_other = utils.convex_combo(Y_M_other_new, Y_M_other, p.nu)
+            if trade:
+                X_guess = utils.convex_combo(X_new, X_guess, p.nu)
         else:
             # Accelerated outer step on the packed macro/price vector
             # {r_p, r, w, p_m, BQ[, TR][, B0]}, with G when other
@@ -2090,6 +2153,8 @@ def run_TPI(p, client=None):
                 blocks.append((K_f_guess, K_f))
             if p.M > 1:
                 blocks.append((Y_M_other, Y_M_other_new))
+            if trade:
+                blocks.append((X_guess, X_new))
             if G_dist:
                 x, gx = solvers.pack_outer_vars(blocks, p.T)
             # Anchored/trust-region control: grow the radius after an improving
@@ -2374,7 +2439,7 @@ def run_TPI(p, client=None):
     # government consumption, and infrastructure investment into
     # demands for industry output; private investment is in units of
     # the capital good and the foreign flows are values (both industry
-    # M's output by default)
+    # M's output by default; with trade by industry, see below)
     G_vec = G[: p.T, np.newaxis] * p.io_matrix_g
     # Map consumption goods back to demands for production goods
     C_m_vec = (
@@ -2401,6 +2466,40 @@ def run_TPI(p, client=None):
     # foreign flows are values; industry M meets them in its own units
     for _v in (net_capital_outflows_vec, RM_vec, foreign_aid_vec):
         _v[:, -1] = _v[:, -1] / p_m[: p.T, -1]
+    if trade:
+        # domestic shares of final demand, and exports (net exports plus
+        # imports) in the composition export_shares in place of all
+        # foreign flows on industry M
+        I_f = aggr.get_I(None, K_f[1 : p.T + 1], K_f[: p.T], p, "total_tpi")
+        I_tot = I_d[: p.T] + I_f
+        net_exports = (
+            net_capital_outflows[: p.T] - I_f - RM[: p.T] - foreign_aid[: p.T]
+        )
+        imports = aggr.get_imports(
+            (p_m[: p.T, :] * C_m_vec).sum(-1),
+            p_g[: p.T] * G[: p.T],
+            p_Ig[: p.T] * I_g[: p.T],
+            I_tot,
+            p,
+        )
+        C_m_vec = fC * C_m_vec
+        G_vec = fG * G_vec
+        I_g_vec = fIg * I_g_vec
+        I_d_vec = fK * I_tot[:, np.newaxis] * p.io_matrix_K
+        net_capital_outflows_vec = aggr.get_exports_by_industry(
+            net_exports + imports, p_m[: p.T, :], p, "TPI"
+        )
+        X_bal = aggr.get_balancing_exports(
+            net_exports + imports, p_m[: p.T, :], p, "TPI"
+        )
+        if np.any(X_bal < 0):
+            logger.warning(
+                "Balancing exports are negative in "
+                f"{int(np.sum(X_bal < 0))} periods: imports and net exports "
+                "are below the fixed exports"
+            )
+        RM_vec = np.zeros((p.T, p.M))
+        foreign_aid_vec = np.zeros((p.T, p.M))
     RC_error = aggr.resource_constraint(
         Y_vec,
         C_m_vec,
@@ -2541,6 +2640,10 @@ def run_TPI(p, client=None):
         "euler_labor_leisure": eul_laborleisure[: p.T, ...],
         "resource_constraint_error": RC_error[: p.T, ...],
     }
+    if trade:
+        # exports and imports in value, with foreign trade by industry
+        output["X"] = net_exports + imports
+        output["imports"] = imports
 
     tpi_dir = os.path.join(p.output_base, "TPI")
     utils.mkdirs(tpi_dir)

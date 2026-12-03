@@ -923,7 +923,8 @@ def solve_w_r(
         method (str): adjusts calculation dimensions based on 'SS' or
             'TPI'
         C_m (array_like or None): consumption demand for each
-            industry's output, included in ``Y_vec``
+            industry's output (its domestic share, with foreign trade
+            by industry), included in ``Y_vec``
         Y_M_other (array_like or None): demand for industry M's output
             other than consumption
         p_M (array_like or None): price of industry M's output when it

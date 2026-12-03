@@ -353,6 +353,7 @@ class Specifications(paramtools.Parameters):
             "delta_tau_annual",
             "cit_rate",
             "inv_tax_credit",
+            "fixed_exports",
         ]
         for item in tp_param_list2:
             param_in = getattr(self, item)
@@ -360,6 +361,17 @@ class Specifications(paramtools.Parameters):
                 param_in, dims=(self.T + self.S, self.M), item=item
             )
             setattr(self, item, param_out)
+        # exports set outside the balance of payments turn on foreign trade
+        # by industry (set here, after their extension over time)
+        if np.any(self.fixed_exports != 0):
+            if self.M > 1:
+                self.trade_by_industry = True
+            else:
+                warnings.warn(
+                    "fixed_exports is used only with several industries; "
+                    "with one industry it is ignored.",
+                    stacklevel=3,
+                )
         # Deal with parameters that vary across consumption good and over time
         tp_param_list3 = ["tau_c"]
         for item in tp_param_list3:
@@ -676,6 +688,53 @@ class Specifications(paramtools.Parameters):
         # capital good (io_matrix_K) is the numeraire; otherwise good M is
         # and the model is unchanged
         self.K_from_industries = bool(np.any(self.io_matrix_K[:-1] != 0))
+        # Foreign trade by industry: final demand has import content
+        # (import_shares, by input-output row) and exports have a
+        # composition (export_shares); exports are net exports plus
+        # imports. Without it (and always with one industry) the whole
+        # foreign balance is net exports of industry M, as before.
+        # read from the ParamTools data, as io_matrix is, so the result is
+        # the same however many times this runs
+        self.import_shares = np.asarray(
+            self.to_array("import_shares"), dtype=float
+        )
+        if self.import_shares.shape != (4,):
+            raise ValueError(
+                "import_shares should have 4 entries (consumption goods, "
+                "government consumption, infrastructure investment, "
+                f"private capital goods); got {self.import_shares.shape}."
+            )
+        x = np.asarray(self.to_array("export_shares"), dtype=float)
+        if x.shape != (self.M,):
+            # the default (one entry) puts exports on industry M; any other
+            # length is a mistake worth flagging
+            if x.shape != (1,) and self.M > 1:
+                warnings.warn(
+                    f"export_shares should have M={self.M} entries; got "
+                    f"{x.shape}. Exports are put on industry M.",
+                    stacklevel=3,
+                )
+            x = last_industry.copy()
+        elif not x.sum() > 0:
+            raise ValueError(
+                "export_shares should sum to 1; they sum to "
+                f"{x.sum()}, so exports have no composition."
+            )
+        elif not np.isclose(x.sum(), 1.0, atol=1e-6):
+            warnings.warn(
+                f"export_shares should sum to 1; they sum to {x.sum()}.",
+                stacklevel=3,
+            )
+        self.export_shares = x
+        if self.M == 1 and np.any(self.import_shares > 0):
+            warnings.warn(
+                "import_shares is used only with several industries; "
+                "with one industry it is ignored.",
+                stacklevel=3,
+            )
+        self.trade_by_industry = self.M > 1 and (
+            bool(np.any(self.import_shares > 0)) or bool(np.any(x[:-1] != 0))
+        )
 
     def _validate_pension_regimes(self, regimes):
         """

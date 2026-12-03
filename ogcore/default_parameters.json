@@ -550,6 +550,69 @@
             }
         }
     },
+    "import_shares": {
+        "title": "Import content of final demand",
+        "description": "Share of each final-demand category that is imported, in the order of the input-output matrix rows: consumption goods, government consumption, public infrastructure investment, private capital goods. Imports displace the industries in that category's input-output row. Exports, in the composition export_shares, are net exports plus imports. Imports are valued at domestic industry prices (perfect substitutes for domestic output). Used only with several industries; with no imports, exports from industry M only and no fixed_exports (the defaults), the whole foreign balance is industry M's net exports.",
+        "short_description": "Import content of final demand",
+        "param_notation": "$s_C, s_G, s_{Ig}, s_K$",
+        "section_1": "Open Economy Parameters",
+        "notes": "Measure as imports over domestic value added plus imports of each final-demand column of a social accounting matrix, at basic prices.",
+        "type": "float",
+        "number_dims": 1,
+        "value": [
+            {
+                "value": [0.0, 0.0, 0.0, 0.0]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 0.95
+            }
+        }
+    },
+    "export_shares": {
+        "title": "Composition of exports by industry",
+        "description": "Quantity of each industry's output per unit of exports (M entries summing to 1). Exports are in this composition and their value is net exports plus imports (see import_shares). A vector whose length is not M (the default) puts exports on industry M.",
+        "short_description": "Composition of exports by industry",
+        "param_notation": "$x_m$",
+        "section_1": "Open Economy Parameters",
+        "notes": "Measure as the domestic value added by industry of the export column of a social accounting matrix. These are quantity shares: if model prices differ from one where the data are measured, divide each value by its price and rescale to sum to 1.",
+        "type": "float",
+        "number_dims": 1,
+        "value": [
+            {
+                "value": [1.0]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 1.0
+            }
+        }
+    },
+    "fixed_exports": {
+        "title": "Exports set outside the balance of payments, by industry",
+        "description": "Quantity of each industry's output exported regardless of the foreign balance (for example sales under long-term contracts), in model units, by period (rows) and industry (columns). Total exports are these plus the balancing exports in the composition export_shares, whose value is net exports plus imports less the value of these. Rows beyond those given repeat the last row, which the steady state uses. Zero (the default) leaves all exports to the balance of payments. Used only with several industries; nonzero values turn on foreign trade by industry.",
+        "short_description": "Exports set outside the balance of payments",
+        "param_notation": "$X^{fix}_{m,t}$",
+        "section_1": "Open Economy Parameters",
+        "notes": "Detrended like other quantities (per effective worker); a path constant in levels falls by the growth of population and productivity each period.",
+        "type": "float",
+        "number_dims": 2,
+        "value": [
+            {
+                "value": [[0.0]]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 100.0
+            }
+        }
+    },
     "Z": {
         "title": "Total factor productivity in firm production function",
         "description": "Total factor productivity in firm production function.  Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",

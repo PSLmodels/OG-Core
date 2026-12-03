@@ -1839,6 +1839,40 @@ def test_SS_capital_from_other_industries(zeta_K):
     )
 
 
+def test_SS_trade_by_industry():
+    """
+    With foreign trade by industry, the steady state solves and every
+    industry's goods market clears (the Walras check); exports by
+    industry are worth total exports, and imports are the import content
+    of final demand.
+    """
+    p = _small_SS_params(
+        dict(
+            M3_GOV,
+            zeta_K=[0.1],
+            io_matrix=np.eye(3).tolist()
+            + [[0.2, 0.5, 0.3], [0.6, 0.0, 0.4], [0.1, 0.3, 0.6]],
+            import_shares=[0.1, 0.05, 0.15, 0.2],
+            export_shares=[0.5, 0.3, 0.2],
+        )
+    )
+    assert p.trade_by_industry
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    ss = SS.run_SS(p, client=None)
+    assert np.abs(ss["resource_constraint_error"]).max() < 1e-6
+    X_m = aggregates.get_exports_by_industry(ss["X"], ss["p_m"], p, "SS")
+    assert np.isclose((ss["p_m"] * X_m).sum(), ss["X"], rtol=1e-10)
+    I_f = aggregates.get_I(None, ss["K_f"], ss["K_f"], p, "total_ss")
+    imports = aggregates.get_imports(
+        float(np.dot(ss["p_i"], ss["C_i"])),
+        ss["p_g"] * ss["G"],
+        ss["p_Ig"] * ss["I_g"],
+        ss["I_d"] + I_f,
+        p,
+    )
+    assert np.isclose(ss["imports"], imports, rtol=1e-8)
+
+
 def test_SS_budget_balance_uses_solved_GDP():
     """
     With a balanced budget GDP is a root-finder unknown. The final pass

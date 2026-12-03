@@ -870,3 +870,54 @@ def test_io_matrix_capital_row():
     p.update_specifications({"io_matrix": io[:4]})
     assert np.array_equal(p.io_matrix_K, [0.0, 1.0])
     assert not p.K_from_industries
+
+
+def test_trade_by_industry_parameters():
+    """
+    Foreign trade by industry is off by default and with one industry;
+    import shares or exports from industries other than M turn it on, as
+    do fixed exports, which are extended over time like other paths.
+    """
+    p = Specifications()
+    assert not p.trade_by_industry
+    assert np.array_equal(p.import_shares, np.zeros(4))
+    assert np.array_equal(p.export_shares, [1.0])
+    p.update_specifications(dict(IO_M2))
+    assert not p.trade_by_industry
+    assert np.array_equal(p.export_shares, [0.0, 1.0])
+    p.update_specifications({"import_shares": [0.1, 0.0, 0.0, 0.2]})
+    assert p.trade_by_industry
+    p.update_specifications(
+        {"import_shares": [0.0] * 4, "export_shares": [0.3, 0.7]}
+    )
+    assert p.trade_by_industry
+    p.update_specifications({"export_shares": [0.0, 1.0]})
+    assert not p.trade_by_industry
+    p.update_specifications({"fixed_exports": [[0.02, 0.0]]})
+    assert p.trade_by_industry
+    assert p.fixed_exports.shape == (p.T + p.S, 2)
+    assert np.allclose(p.fixed_exports[-1], [0.02, 0.0])
+
+
+def test_trade_by_industry_parameter_warnings():
+    """
+    Export shares of the wrong length or that do not sum to one are
+    flagged, and ones that sum to zero rejected; import shares need one
+    entry per final-demand category, and are flagged with one industry.
+    """
+    p = Specifications()
+    p.update_specifications(dict(IO_M2))
+    with pytest.warns(UserWarning, match="M=2 entries"):
+        p.update_specifications({"export_shares": [0.2, 0.3, 0.5]})
+    assert np.array_equal(p.export_shares, [0.0, 1.0])
+    with pytest.warns(UserWarning, match="sum to 1"):
+        p.update_specifications({"export_shares": [0.2, 0.3]})
+    with pytest.raises(ValueError, match="import_shares"):
+        p.update_specifications({"import_shares": [0.1, 0.1]})
+    p = Specifications()
+    with pytest.raises(ValueError, match="no composition"):
+        p.update_specifications(dict(IO_M2, export_shares=[0.0, 0.0]))
+    p = Specifications()
+    with pytest.warns(UserWarning, match="import_shares is used only"):
+        p.update_specifications({"import_shares": [0.1, 0.0, 0.0, 0.0]})
+    assert not p.trade_by_industry

@@ -906,6 +906,97 @@ def get_r_p(r, r_gov, p_m, K_vec, K_g, D, MPKg_vec, p, method):
     return np.squeeze(r_p)
 
 
+def get_imports(C_value, G_value, Ig_value, K_value, p):
+    r"""
+    Imports: the import content of each final-demand category, in value.
+
+    .. math::
+        IM_t = s_C\, C_t + s_G\, p_{g,t} G_t + s_{Ig}\, p_{Ig,t} I_{g,t}
+        + s_K\, I_t
+
+    Args:
+        C_value (array_like): value of consumption at producer prices
+        G_value (array_like): value of government consumption
+        Ig_value (array_like): value of public infrastructure investment
+        K_value (array_like): value of private investment (domestic and
+            foreign-owned)
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        imports (array_like): value of imports
+
+    """
+    s = p.import_shares
+    return s[0] * C_value + s[1] * G_value + s[2] * Ig_value + s[3] * K_value
+
+
+def get_fixed_exports(p, method):
+    """
+    Exports of each industry's output set outside the balance of
+    payments (``fixed_exports``, quantities in model units, for example
+    sales under long-term contracts).
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' (the last period's values) or 'TPI' (the
+            first T periods)
+
+    Returns:
+        Xfix (Numpy array): fixed exports by industry, shape (M,) or
+            (T, M)
+
+    """
+    if method == "SS":
+        return np.asarray(p.fixed_exports)[-1, :]
+    return np.asarray(p.fixed_exports)[: p.T, :]
+
+
+def get_exports_by_industry(X, p_m, p, method):
+    r"""
+    Exports of each industry's output. Exports of total value
+    :math:`X_t` are the fixed exports plus balancing exports in the
+    composition ``export_shares``.
+
+    .. math::
+        X_{m,t} = x_m \frac{X_t - \sum_{m'} p_{m',t} X^{fix}_{m',t}}
+        {\sum_{m'} x_{m'} p_{m',t}} + X^{fix}_{m,t}
+
+    Args:
+        X (array_like): value of exports, net exports plus imports
+        p_m (array_like): industry prices (last axis industries)
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' or 'TPI', for the fixed exports
+
+    Returns:
+        X_m (array_like): quantity of each industry's output exported
+
+    """
+    p_m = np.asarray(p_m)
+    Xfix = get_fixed_exports(p, method)
+    p_X = (p_m * p.export_shares).sum(axis=-1)
+    X_bal = np.asarray(X) - (p_m * Xfix).sum(axis=-1)
+    return (X_bal / p_X)[..., np.newaxis] * p.export_shares + Xfix
+
+
+def get_balancing_exports(X, p_m, p, method):
+    """
+    Value of the exports that balance the foreign account: total exports
+    less the fixed exports, valued at industry prices.
+
+    Args:
+        X (array_like): value of exports, net exports plus imports
+        p_m (array_like): industry prices (last axis industries)
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' or 'TPI'
+
+    Returns:
+        X_bal (array_like): value of the balancing exports
+
+    """
+    Xfix = get_fixed_exports(p, method)
+    return np.asarray(X) - (np.asarray(p_m) * Xfix).sum(axis=-1)
+
+
 def resource_constraint(Y, C, G, I_d, I_g, net_capital_flows, RM, foreign_aid):
     r"""
     Compute the error in the resource constraint.
