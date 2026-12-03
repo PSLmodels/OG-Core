@@ -1772,7 +1772,7 @@ def run_TPI(p, client=None):
             "TPI",
             C_m=C_m_vec,
             Y_M_other=Y_M_other,
-            p_M=p_m[: p.T, -1] if p.K_from_industries else None,
+            p_M=p_m[: p.T, -1],
         )
 
         Y = (p_m[: p.T, :] * Y_vec[: p.T, :]).sum(-1)

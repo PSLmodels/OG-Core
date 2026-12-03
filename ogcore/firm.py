@@ -926,8 +926,9 @@ def solve_w_r(
             industry's output, included in ``Y_vec``
         Y_M_other (array_like or None): demand for industry M's output
             other than consumption
-        p_M (array_like or None): price of industry M's output when it
-            is not the numeraire (None: one)
+        p_M (array_like or None): guess of industry M's price, used in
+            its first order conditions and, when the capital good is the
+            numeraire, in the wage at the world interest rate (None: one)
 
     Returns:
         (tuple): prices and demands:
@@ -945,8 +946,8 @@ def solve_w_r(
         p_m = np.ones((p.T, p.M))
         world_r = p.world_int_rate[: p.T]
         small_open = p.zeta_K[: p.T] == 1
-    # industry M's price (one when it is the numeraire): its first order
-    # conditions give the wage and interest rate in units of the numeraire
+    # industry M's price: its first order conditions give the wage and
+    # interest rate in units of the numeraire
     if p_M is not None:
         p_m[..., -1] = p_M
     scale_C = C_m is not None and p.M > 1
@@ -956,8 +957,20 @@ def solve_w_r(
         Y_dem = Y_vec
         if scale_C:
             Y_dem = Y_vec + (lam - 1)[..., None] * C_m
+        # the wage at the world interest rate is in units of the
+        # numeraire: industry M's price enters it only when the capital
+        # good is the numeraire
         K_vec, L_vec, Y_vec_r, K, K_d, K_f, K_open = get_factor_demands(
-            r, w, L, B, D_d, Y_dem, K_g, p, method, p_M=p_m[..., -1]
+            r,
+            w,
+            L,
+            B,
+            D_d,
+            Y_dem,
+            K_g,
+            p,
+            method,
+            p_M=p_m[..., -1] if p.K_from_industries else 1.0,
         )
         r_M = np.squeeze(
             get_r(Y_vec_r[..., -1], K_vec[..., -1], p_m, p, method, -1)
