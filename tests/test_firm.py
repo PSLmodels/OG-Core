@@ -1165,12 +1165,13 @@ def test_solve_w_r(p, method):
 )
 def test_solve_w_r_scaled_consumption(p, method):
     """
-    With consumption scaled by lambda, at the solution labor and capital
-    markets clear, every industry's first order conditions hold,
-    industries m < M produce lambda times their consumption demand, and
-    industry M's output equals lambda times its consumption demand plus
-    its other demand.  Given the demands that solve it with lambda = 1,
-    lambda is one.
+    With consumption scaled by kappa, at the solution labor and capital
+    markets clear, every industry's first order conditions hold (in the
+    small open economy, industry M's capital condition is not imposed),
+    industries m < M produce kappa times their consumption demand, and
+    industry M's output equals kappa times its consumption demand plus
+    its other demand.  Given the demands that solve it with kappa = 1,
+    kappa is one.
     """
     if method == "SS":
         shape = ()
@@ -1185,7 +1186,7 @@ def test_solve_w_r_scaled_consumption(p, method):
     C_m = np.zeros(p_m_shape)
     C_m[...] = [0.15, 0.15, 0.1]
     guesses = (np.ones(shape) * 0.05, np.ones(shape) * 1.0)
-    # demand for industry M other than consumption that lambda = 1 meets
+    # demand for industry M other than consumption that kappa = 1 meets
     out = firm.solve_w_r(*guesses, L, B, D_d, C_m.copy(), K_g, p, method)
     other_1 = out[4][..., -1] - C_m[..., -1]
     out_1 = firm.solve_w_r(
@@ -1217,16 +1218,42 @@ def test_solve_w_r_scaled_consumption(p, method):
         Y_M_other=other_1,
     )
     r, w, K_vec, L_vec, Y_vec, K = out_2[:6]
-    lam = Y_vec[..., 0] / C_m[..., 0]
-    assert np.all(lam > 1)
-    assert np.allclose(Y_vec[..., :-1], lam[..., None] * C_m[..., :-1])
-    assert np.allclose(Y_vec[..., -1], lam * C_m[..., -1] + other_1)
+    kappa = Y_vec[..., 0] / C_m[..., 0]
+    assert np.all(kappa > 1)
+    assert np.allclose(Y_vec[..., :-1], kappa[..., None] * C_m[..., :-1])
+    assert np.allclose(Y_vec[..., -1], kappa * C_m[..., -1] + other_1)
     assert np.allclose(L_vec.sum(-1), L * 1.05)
     assert np.allclose(K_vec.sum(-1), K)
     p_m = firm.get_pm(w, Y_vec, L_vec, p, method)
     assert np.allclose(p_m[..., -1], 1.0)
-    for m in range(p.M - 1):
+    small_open = p.zeta_K[-1] == 1
+    for m in range(p.M):
+        if small_open and m == p.M - 1:
+            continue
         r_m = np.squeeze(
             firm.get_r(Y_vec[..., m], K_vec[..., m], p_m, p, method, m)
         )
         assert np.allclose(r_m, r)
+
+
+def test_solve_w_r_warns_when_not_finite(caplog):
+    """
+    If the firm block's errors are not finite, it says so rather than
+    returning silently.
+    """
+    shape = (p_fb.T,)
+    C_m = np.zeros((p_fb.T, p_fb.M))
+    C_m[...] = [0.15, 0.15, 0.1]
+    with caplog.at_level("WARNING", logger="ogcore.firm"):
+        firm.solve_w_r(
+            np.ones(shape) * 0.05,
+            np.ones(shape) * 1.0,
+            np.ones(shape) * np.nan,
+            np.ones(shape) * 3.0,
+            np.ones(shape) * 0.5,
+            C_m,
+            np.ones(shape) * 0.2,
+            p_fb,
+            "TPI",
+        )
+    assert "not finite" in caplog.text

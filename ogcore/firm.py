@@ -780,7 +780,9 @@ def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method):
         r (array_like): the real interest rate
         w (array_like): the wage rate
         L (array_like): aggregate labor supply
-        B (array_like): domestic savings available for capital
+        B (array_like): domestic savings: household savings and the
+            FDC fund's assets, which hold capital and domestic
+            government debt
         D_d (array_like): government debt held by domestic households
         Y_vec (array_like): output by industry, industry M's entry is
             replaced
@@ -843,9 +845,11 @@ def solve_w_r(
     Solve for the interest rate and wage at which the labor and
     capital industries :math:`m<M` demand at those prices
     (``get_factor_demands``) leave industry M the labor and capital
-    whose marginal products are those prices.  Industry M's output is
-    the numeraire, so every industry's first order conditions hold
-    and the labor and capital markets clear.
+    whose marginal products are those prices.  Industry M's first
+    order conditions and every industry's capital-labor ratio then
+    hold, and the labor and capital markets clear; the outer loop sets
+    the prices of industries :math:`m<M` from their first order
+    conditions for labor (``get_pm``).
 
     .. math::
         w_t = MPL_{M,t}(\hat{K}_{M,t}(r_t, w_t), \hat{L}_{M,t}(r_t, w_t)),
@@ -854,31 +858,35 @@ def solve_w_r(
 
     If the consumption demand for each industry's output ``C_m`` and
     the other demand for industry M's output ``Y_M_other`` are given,
-    consumption is also scaled by :math:`\lambda_t` so that industry
+    consumption is also scaled by :math:`\kappa_t` so that industry
     M's output equals the demand for it:
 
     .. math::
-        \hat{Y}_{m,t} = \hat{Y}^{0}_{m,t} + (\lambda_t - 1)\hat{C}_{m,t},
+        \hat{Y}_{m,t} = \hat{Y}^{0}_{m,t} + (\kappa_t - 1)\hat{C}_{m,t},
         \quad m<M, \qquad
-        \hat{Y}_{M,t} = \lambda_t\hat{C}_{M,t} + \hat{Y}^{other}_{M,t}
+        \hat{Y}_{M,t} = \kappa_t\hat{C}_{M,t} + \hat{Y}^{other}_{M,t}
 
     so that labor and capital beyond what the guessed demand needs are
     used by every industry, as the households who earn the extra income
     would spend it, rather than by industry M alone.  At an equilibrium
     the goods markets clear with households' consumption, so
-    :math:`\lambda_t = 1`.
+    :math:`\kappa_t = 1`.
 
     Each period is solved separately by Newton's method in
-    :math:`(r_t, \log w_t)`, and :math:`\lambda_t` if used, starting
-    from the guesses and :math:`\lambda_t=1`.  If :math:`\zeta_K=1`
-    the interest rate is the world interest rate.  With one industry
+    :math:`(r_t, \log w_t)`, and :math:`\kappa_t` if used, starting
+    from the guesses and :math:`\kappa_t=1`.  If :math:`\zeta_K=1`
+    the interest rate is the world interest rate and industry M's
+    capital is what remains of the capital demand at that rate, so its
+    capital first order condition is not imposed.  With one industry
     the interest rate and wage do not depend on the other unknowns.
 
     Args:
         r (array_like): guess of the real interest rate
         w (array_like): guess of the wage rate
         L (array_like): aggregate labor supply
-        B (array_like): domestic savings available for capital
+        B (array_like): domestic savings: household savings and the
+            FDC fund's assets, which hold capital and domestic
+            government debt
         D_d (array_like): government debt held by domestic households
         Y_vec (array_like): output demanded of each industry
         K_g (array_like): public capital stock
@@ -966,7 +974,12 @@ def solve_w_r(
             step = np.where(worse, step / 2, step)
         x, e, out = x_new, e_new, out_new
     err = np.abs(e).sum(axis=0)
-    if np.max(err) > 1e-8:
+    if not np.all(np.isfinite(err)):
+        logger.warning(
+            "The interest rate and wage of the firm block are not finite "
+            f"in {int(np.sum(~np.isfinite(err)))} period(s)"
+        )
+    elif np.max(err) > 1e-8:
         logger.warning(
             "The interest rate and wage of the firm block did not solve "
             f"in every period: largest error {np.max(err):.2e}"

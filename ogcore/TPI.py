@@ -1946,8 +1946,9 @@ def run_TPI(p, client=None):
                 Y_M_other = utils.convex_combo(Y_M_other_new, Y_M_other, p.nu)
         else:
             # Accelerated outer step on the packed macro/price vector
-            # {r_p, r, w, p_m, BQ[, TR][, B0]}; the update rule (Anderson)
-            # uses the recent residual history. Auxiliaries stay damped below.
+            # {r_p, r, w, p_m, BQ[, TR][, B0]}, with industry M's other
+            # demand (Y_M_other) when M > 1; the update rule (Anderson)
+            # uses the recent residual history.
             blocks = [
                 (r_p, r_p_new),
                 (r, rnew),
