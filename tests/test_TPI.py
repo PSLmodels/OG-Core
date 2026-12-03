@@ -1773,7 +1773,7 @@ def test_run_TPI_fdc_return_wedge(tmpdir):
     _check_fdc_fund_reserve_path(tp_r, ss_r, growth, tG1)
 
 
-def test_run_TPI_steady_state_is_fixed_point(tmpdir):
+def test_run_TPI_steady_state_is_fixed_point(tmpdir, monkeypatch):
     """
     With several industries, nothing varying over time, and the economy
     starting at the steady state, the transition path stays at the steady
@@ -1816,8 +1816,8 @@ def test_run_TPI_steady_state_is_fixed_point(tmpdir):
         x = getattr(p, name)
         for t in range(len(x)):
             x[t] = x[-1]
-    SS.ENFORCE_SOLUTION_CHECKS = False
-    TPI.ENFORCE_SOLUTION_CHECKS = False
+    monkeypatch.setattr(SS, "ENFORCE_SOLUTION_CHECKS", False)
+    monkeypatch.setattr(TPI, "ENFORCE_SOLUTION_CHECKS", False)
     ss = SS.run_SS(p, client=None)
     utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
     with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
