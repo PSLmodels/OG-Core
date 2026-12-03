@@ -649,8 +649,7 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         K_g,
         p,
         "SS",
-        # industry M's price is one unless the capital good is the numeraire
-        p_M=p_m[-1] if p.K_from_industries else None,
+        p_M=p_m[-1],
     )
     # Find GDP
     Y = (p_m * Y_vec).sum()
