@@ -1244,9 +1244,9 @@ def run_TPI(p, client=None):
     p_m[: p.T, :] = firm.get_pm(
         w[: p.T], Y_vec_init[: p.T, :], L_vec_init[: p.T, :], p, "TPI"
     )
-    p_m = p_m / p_m[:, -1].reshape(
+    p_m = p_m / aggr.numeraire_price(p_m, p, "TPI").reshape(
         p.T + p.S, 1
-    )  # normalize prices by industry M
+    )  # normalize prices by the numeraire
     Y = (
         (Y_vec_init * p_m)
         .sum(axis=1)
@@ -1271,9 +1271,9 @@ def run_TPI(p, client=None):
     p_m[: p.T, :] = firm.get_pm(
         w[: p.T], Y_vec_init[: p.T, :], L_vec_init[: p.T, :], p, "TPI"
     )
-    p_m = p_m / p_m[:, -1].reshape(
+    p_m = p_m / aggr.numeraire_price(p_m, p, "TPI").reshape(
         p.T + p.S, 1
-    )  # normalize prices by industry M
+    )  # normalize prices by the numeraire
     p_i = (
         np.tile(p.io_matrix.reshape(1, p.I, p.M), (p.T + p.S, 1, 1))
         * np.tile(p_m.reshape(p.T + p.S, 1, p.M), (1, p.I, 1))
@@ -1334,6 +1334,11 @@ def run_TPI(p, client=None):
     # industries that supply it, when these include industries other
     # than M (see the TPI loop)
     G_guess = G.copy()
+    # guess of foreign-owned capital, whose investment is demand for the
+    # output of the industries that make capital goods, when these
+    # include industries other than M and foreigners hold capital
+    K_f_from_guess = p.K_from_industries and np.any(p.zeta_K[: p.T] > 0)
+    K_f_guess = np.array(K_f, dtype=float)
     if p.baseline:
         K_g0 = p.initial_Kg_ratio * Y[0]
     else:
@@ -1694,7 +1699,16 @@ def run_TPI(p, client=None):
             # government's transfers (a deficit at tG1, or a negative
             # spread after it)
             fdc_fund_revenue = fdc_fund_payment - fdc_fund_transfer
-        # Find output demanded of each industry
+        # immigrants arrive with the savings and FDC holdings of their age
+        imm_wealth = bmat_splus1[: p.T]
+        if fdc_on:
+            imm_wealth = imm_wealth + fdc_path.claims
+
+        # Find output demanded of industries m < M: the demands for the
+        # consumption goods and, at the previous iteration's paths, for
+        # the government consumption, infrastructure and capital goods
+        # given by the input-output matrix. Industry M uses the labor
+        # and capital left over.
         C_vec = np.zeros((p.T, p.I))
         for i_ind in range(p.I):
             C_vec[:, i_ind] = aggr.get_C(c_i[: p.T, i_ind, :, :], p, "TPI")
@@ -1704,6 +1718,27 @@ def run_TPI(p, client=None):
         ).sum(axis=1) + I_g[: p.T, np.newaxis] * p.io_matrix_Ig
         if p.G_from_industries:
             Y_vec = Y_vec + G_guess[: p.T, np.newaxis] * p.io_matrix_g
+        if p.K_from_industries:
+            # Investment goods: domestic capital is domestic savings less
+            # domestic holdings of government debt; foreign-owned capital
+            # is the current guess
+            K_d_inv = aggr.get_K_splits(B + F + Z_fdc, 0.0, D_d, 0.0)[1]
+            I_inv = aggr.get_I(
+                imm_wealth,
+                K_d_inv[1 : p.T + 1],
+                K_d_inv[: p.T],
+                p,
+                "TPI",
+            )
+            if K_f_from_guess:
+                I_inv = I_inv + aggr.get_I(
+                    None,
+                    K_f_guess[1 : p.T + 1],
+                    K_f_guess[: p.T],
+                    p,
+                    "total_tpi",
+                )
+            Y_vec = Y_vec + I_inv[:, np.newaxis] * p.io_matrix_K
         # consumption demand for each industry's output; the firm block
         # scales it so that consumption takes up labor and capital beyond
         # the guessed demand, as the households who earn the extra income
@@ -1737,6 +1772,7 @@ def run_TPI(p, client=None):
             "TPI",
             C_m=C_m_vec,
             Y_M_other=Y_M_other,
+            p_M=p_m[: p.T, -1] if p.K_from_industries else None,
         )
 
         Y = (p_m[: p.T, :] * Y_vec[: p.T, :]).sum(-1)
@@ -1838,6 +1874,15 @@ def run_TPI(p, client=None):
             D_d[: p.T],
             p.zeta_K[: p.T],
         )
+        if K_f_from_guess:
+            # foreign-owned capital is an outer-loop variable like G
+            G_dist = G_dist + list(
+                np.abs(K_f[: p.T] - K_f_guess[: p.T])
+                / np.maximum(
+                    np.maximum(np.abs(K_f[: p.T]), np.abs(K_f_guess[: p.T])),
+                    1.0,
+                )
+            )
         r_gov_new = fiscal.get_r_gov(
             rnew[: p.T], Dnew[: p.T] / Y[: p.T], p, "TPI"
         )
@@ -1858,9 +1903,9 @@ def run_TPI(p, client=None):
 
         # compute new prices
         new_p_m = firm.get_pm(wnew, Y_vec, L_vec, p, "TPI")
-        new_p_m = new_p_m / new_p_m[:, -1].reshape(
+        new_p_m = new_p_m / aggr.numeraire_price(new_p_m, p, "TPI").reshape(
             p.T, 1
-        )  # normalize prices by industry M
+        )  # normalize prices by the numeraire
 
         b_mat_shift = np.append(
             np.reshape(b_splus1init, (1, p.S, p.J)),
@@ -1933,31 +1978,46 @@ def run_TPI(p, client=None):
         RM = aggr.get_RM(Y[: p.T], p, "TPI")
         RM = np.concatenate([RM, np.ones(p.S) * RM[-1]])
         # demand for industry M's output other than consumption implied
-        # by this iteration: investment, government spending and net
-        # capital outflows, less remittances and foreign aid, as in the
-        # resource constraint. With several industries its guess is an
-        # outer-loop variable, whose distance from the implied value counts
-        # toward convergence (absolute when small, since it can cross zero)
-        YM_dist = []
-        if p.M > 1:
-            imm_wealth = bmat_splus1[: p.T]
-            if fdc_on:
-                imm_wealth = imm_wealth + fdc_path.claims
-            Y_M_other_new = (
-                aggr.get_I(imm_wealth, K_d[1 : p.T + 1], K_d[: p.T], p, "TPI")
-                + p.io_matrix_Ig[-1] * I_g[: p.T]
-                + p.io_matrix_g[-1] * G[: p.T]
-                + aggr.get_capital_outflows(
-                    r_p_new[: p.T],
-                    K_f[: p.T],
-                    new_borrowing_f[: p.T],
-                    fiscal.get_debt_service_f(r_p_new[: p.T], D_f[: p.T]),
-                    p,
-                )
-                - RM[: p.T]
-                - foreign_aid[: p.T]
+        # by this iteration, as in the resource constraint; with several
+        # industries its guess is an outer-loop variable like G
+        I_d_new = aggr.get_I(
+            imm_wealth,
+            K_d[1 : p.T + 1],
+            K_d[: p.T],
+            p,
+            "TPI",
+        )
+        capital_outflows = aggr.get_capital_outflows(
+            r_p_new[: p.T],
+            K_f[: p.T],
+            new_borrowing_f[: p.T],
+            fiscal.get_debt_service_f(r_p_new[: p.T], D_f[: p.T]),
+            p,
+        )
+        if p.K_from_industries:
+            I_f = aggr.get_I(
+                None, K_f[1 : p.T + 1], K_f[: p.T], p, "total_tpi"
             )
-            YM_dist = list(
+            # foreign flows are values in units of the numeraire; they
+            # are met by industry M, so in its units they are divided
+            # by its price (1 when it is the numeraire)
+            flows_M = (
+                capital_outflows - I_f - RM[: p.T] - foreign_aid[: p.T]
+            ) / p_m[: p.T, -1]
+            Y_M_other_new = p.io_matrix_K[-1] * (I_d_new + I_f) + flows_M
+        else:
+            Y_M_other_new = (
+                I_d_new + capital_outflows - RM[: p.T] - foreign_aid[: p.T]
+            )
+        Y_M_other_new = (
+            Y_M_other_new
+            + p.io_matrix_g[-1] * G[: p.T]
+            + p.io_matrix_Ig[-1] * I_g[: p.T]
+        )
+        if p.M > 1:
+            # its distance from the guess counts toward convergence, on
+            # its own scale as G's
+            G_dist = G_dist + list(
                 np.abs(Y_M_other_new - Y_M_other)
                 / np.maximum(
                     np.maximum(np.abs(Y_M_other_new), np.abs(Y_M_other)), 1.0
@@ -1981,6 +2041,10 @@ def run_TPI(p, client=None):
             if p.G_from_industries:
                 G_guess[: p.T] = utils.convex_combo(
                     G[: p.T], G_guess[: p.T], p.nu
+                )
+            if K_f_from_guess:
+                K_f_guess[: p.T] = utils.convex_combo(
+                    K_f[: p.T], K_f_guess[: p.T], p.nu
                 )
             if p.M > 1:
                 Y_M_other = utils.convex_combo(Y_M_other_new, Y_M_other, p.nu)
@@ -2015,17 +2079,18 @@ def run_TPI(p, client=None):
             # x_next ~= gx (e.g. Anderson's undamped first step), so it is
             # overridden with this to avoid declaring false convergence.
             accel_dist = float(np.max(utils.pct_diff_func(gx, x)))
-            if p.G_from_industries:
-                # G is accelerated with the prices, but its distance is
-                # measured on its own scale (G_dist)
+            if G_dist:
+                # G, K_f and industry M's other demand are accelerated with
+                # the prices, but their distance is measured on their own
+                # scale (G_dist)
                 accel_dist = max(accel_dist, float(np.max(G_dist)))
+            if p.G_from_industries:
                 blocks.append((G_guess, G))
+            if K_f_from_guess:
+                blocks.append((K_f_guess, K_f))
             if p.M > 1:
-                # industry M's other demand is accelerated with the prices,
-                # but its distance is measured on its own scale
-                accel_dist = max(accel_dist, float(np.max(YM_dist)))
                 blocks.append((Y_M_other, Y_M_other_new))
-            if p.G_from_industries or p.M > 1:
+            if G_dist:
                 x, gx = solvers.pack_outer_vars(blocks, p.T)
             # Anchored/trust-region control: grow the radius after an improving
             # accelerated step and shrink it (resetting the memory) after a
@@ -2134,7 +2199,6 @@ def run_TPI(p, client=None):
             + list(utils.pct_diff_func(BQnew[: p.T], BQ[: p.T]).flatten())
             + list(utils.pct_diff_func(TR_new[: p.T], TR[: p.T]))
             + G_dist
-            + YM_dist
         ).max()
         if outer_updater is not None:
             # accelerated methods: use the true residual accel_dist, computed
@@ -2297,6 +2361,8 @@ def run_TPI(p, client=None):
     # solve resource constraint
     # foreign debt service costs
     debt_service_f = fiscal.get_debt_service_f(r_p, D_f)
+    # gross rental payments to foreign capital owners, (r_p + delta) K_f,
+    # plus foreign debt service less new foreign borrowing
     net_capital_outflows = aggr.get_capital_outflows(
         r_p[: p.T],
         K_f[: p.T],
@@ -2306,8 +2372,9 @@ def run_TPI(p, client=None):
     )
     # Fill in arrays: the input-output matrix maps consumption goods,
     # government consumption, and infrastructure investment into
-    # demands for industry output; private investment and the foreign
-    # sector flows are in units of industry M
+    # demands for industry output; private investment is in units of
+    # the capital good and the foreign flows are values (both industry
+    # M's output by default)
     G_vec = G[: p.T, np.newaxis] * p.io_matrix_g
     # Map consumption goods back to demands for production goods
     C_m_vec = (
@@ -2315,14 +2382,25 @@ def run_TPI(p, client=None):
         * np.tile(C_vec[: p.T, :].reshape(p.T, p.I, 1), (1, 1, p.M))
     ).sum(axis=1)
     I_d_vec = np.zeros((p.T, p.M))
-    I_d_vec[:, -1] = I_d[: p.T]
     I_g_vec = I_g[: p.T, np.newaxis] * p.io_matrix_Ig
     net_capital_outflows_vec = np.zeros((p.T, p.M))
-    net_capital_outflows_vec[:, -1] = net_capital_outflows[: p.T]
+    if p.K_from_industries:
+        # investment in domestic- and foreign-owned capital is made of
+        # the composite capital good; the rest of the foreign flows are
+        # in units of the numeraire
+        I_f = aggr.get_I(None, K_f[1 : p.T + 1], K_f[: p.T], p, "total_tpi")
+        I_d_vec = (I_d[: p.T] + I_f)[:, np.newaxis] * p.io_matrix_K
+        net_capital_outflows_vec[:, -1] = net_capital_outflows[: p.T] - I_f
+    else:
+        I_d_vec[:, -1] = I_d[: p.T]
+        net_capital_outflows_vec[:, -1] = net_capital_outflows[: p.T]
     RM_vec = np.zeros((p.T, p.M))
     RM_vec[:, -1] = RM[: p.T]
     foreign_aid_vec = np.zeros((p.T, p.M))
     foreign_aid_vec[:, -1] = foreign_aid[: p.T]
+    # foreign flows are values; industry M meets them in its own units
+    for _v in (net_capital_outflows_vec, RM_vec, foreign_aid_vec):
+        _v[:, -1] = _v[:, -1] / p_m[: p.T, -1]
     RC_error = aggr.resource_constraint(
         Y_vec,
         C_m_vec,

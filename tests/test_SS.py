@@ -1790,6 +1790,55 @@ def test_SS_government_from_other_industries():
     assert va[1] > va_base[1] and va[2] < va_base[2]
 
 
+def test_SS_capital_row_on_last_industry():
+    """
+    A capital-goods row that puts all private investment on industry M
+    gives exactly the steady state without it.
+    """
+    io = np.eye(3).tolist()
+    last = [0.0, 0.0, 1.0]
+    rows = [[0.2, 0.5, 0.3], [0.6, 0.0, 0.4]]
+    base = _solve_small_SS(dict(M3_GOV, io_matrix=io + rows))
+    with_K = _solve_small_SS(dict(M3_GOV, io_matrix=io + rows + [last]))
+    assert base["p_m"][-1] == 1.0
+    assert _numeric_outputs_equal(base, with_K) is None
+
+
+@pytest.mark.parametrize("zeta_K", [0.0, 0.1], ids=["closed", "partly open"])
+def test_SS_capital_from_other_industries(zeta_K):
+    """
+    With private capital goods made by several industries, the capital
+    good is the numeraire: its price is one, industry M's is not. The
+    steady state solves, every industry's goods market clears including
+    industry M's (the Walras check), and foreign-owned capital, a solver
+    unknown, is zeta_K times the excess demand for capital at the world
+    interest rate, with that demand at industry M's price.
+    """
+    row_K = [0.1, 0.3, 0.6]
+    p = _small_SS_params(
+        dict(
+            M3_GOV,
+            zeta_K=[zeta_K],
+            io_matrix=np.eye(3).tolist()
+            + [[0.2, 0.5, 0.3], [0.6, 0.0, 0.4], row_K],
+        )
+    )
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    ss = SS.run_SS(p, client=None)
+    assert np.isclose(np.dot(row_K, ss["p_m"]), 1.0)
+    assert not np.isclose(ss["p_m"][-1], 1.0)
+    assert np.abs(ss["resource_constraint_error"]).max() < 1e-6
+    r_world = p.world_int_rate[-1]
+    w_open = firm.get_w_from_r(r_world, p, "SS", p_mm=ss["p_m"][-1])
+    K_open = sum(
+        firm.get_K(r_world, w_open, ss["L_m"][m], p, "SS", m)
+        for m in range(p.M)
+    )
+    assert np.isclose(
+        ss["K_f"], zeta_K * (K_open - ss["K_d"]), rtol=1e-6, atol=1e-10
+    )
+
+
 def test_SS_budget_balance_uses_solved_GDP():
     """
     With a balanced budget GDP is a root-finder unknown. The final pass

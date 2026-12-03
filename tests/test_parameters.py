@@ -854,3 +854,19 @@ def test_io_matrix_warnings(io, match):
         p.update_specifications(dict(IO_M2, io_matrix=io))
     assert np.array_equal(p.io_matrix_g, [0.0, 1.0])
     assert np.array_equal(p.io_matrix_Ig, [0.0, 1.0])
+
+
+def test_io_matrix_capital_row():
+    """
+    An io_matrix with I + 3 rows gives the industry shares of the
+    private capital good in its last row, and the capital good is the
+    numeraire only when industries other than M make capital goods.
+    """
+    p = Specifications()
+    io = [[0.5, 0.5], [0.2, 0.8], [0.7, 0.3], [0.1, 0.9], [0.4, 0.6]]
+    p.update_specifications(dict(IO_M2, io_matrix=io))
+    assert np.array_equal(p.io_matrix_K, [0.4, 0.6])
+    assert p.K_from_industries
+    p.update_specifications({"io_matrix": io[:4]})
+    assert np.array_equal(p.io_matrix_K, [0.0, 1.0])
+    assert not p.K_from_industries

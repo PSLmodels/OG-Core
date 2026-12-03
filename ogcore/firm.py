@@ -262,7 +262,7 @@ def get_w(Y, L, p_m, p, method, m=-1):
     return w
 
 
-def get_KLratio_KLonly(r, p, method, m=-1):
+def get_KLratio_KLonly(r, p, method, m=-1, p_mm=1.0):
     r"""
     This function solves for the capital-labor ratio given the interest
     rate, r, and parameters when the production function is only a
@@ -281,6 +281,9 @@ def get_KLratio_KLonly(r, p, method, m=-1):
         method (str): adjusts calculation dimensions based on 'SS' or
             'TPI'
         m (int): production industry index
+        p_mm (array_like): the industry's price (one for industry M
+            when it is the numeraire); the cost of capital in the
+            formula is divided by it
 
     Returns:
         KLratio (array_like): the capital-labor ratio
@@ -295,11 +298,13 @@ def get_KLratio_KLonly(r, p, method, m=-1):
     epsilon = p.epsilon[m]
     if epsilon == 1:
         # Cobb-Douglas case
-        cost_of_capital = get_cost_of_capital(r, p, method, m)
+        # the industry's price times the marginal product of capital
+        # equals the cost of capital (p_mm = 1: industry M, numeraire)
+        cost_of_capital = get_cost_of_capital(r, p, method, m) / p_mm
         KLratio = ((gamma * Z) / cost_of_capital) ** (1 / (1 - gamma))
     else:
         # General CES case
-        cost_of_capital = get_cost_of_capital(r, p, method, m)
+        cost_of_capital = get_cost_of_capital(r, p, method, m) / p_mm
         bracket = cost_of_capital * (Z * (gamma ** (1 / epsilon))) ** -1
         denom = (bracket ** (epsilon - 1)) - (gamma ** (1 / epsilon))
         # Guard against division by zero while preserving sign
@@ -383,7 +388,7 @@ def get_MPx(Y, x, share, p, method, m=-1):
     return MPx
 
 
-def get_w_from_r(r, p, method, m=-1):
+def get_w_from_r(r, p, method, m=-1, p_mm=1.0):
     r"""
     Solve for a wage rate from a given interest rate.  N.B. this is only
     appropriate if the production function only uses capital and labor
@@ -406,12 +411,17 @@ def get_w_from_r(r, p, method, m=-1):
         method (str): adjusts calculation dimensions based on 'SS' or
             'TPI'
         m (int or None): production industry index
+        p_mm (array_like): the industry's price (one for industry M
+            when it is the numeraire); the wage is p_mm times the
+            marginal product of labor at the capital-labor ratio where
+            p_mm times the marginal product of capital equals the cost
+            of capital
 
     Returns:
         w (array_like): the real wage rate
 
     """
-    KLratio = get_KLratio_KLonly(r, p, method, m)
+    KLratio = get_KLratio_KLonly(r, p, method, m, p_mm)
 
     if method == "TPI":
         Z = p.Z[: p.T, m]
@@ -437,7 +447,8 @@ def get_w_from_r(r, p, method, m=-1):
             )
         )
 
-    return w
+    # in units of the numeraire: the industry's price times its MPL
+    return p_mm * w
 
 
 def get_K_KLonly(L, r, p, method, m=-1):
@@ -760,7 +771,7 @@ def get_L_from_KLratio(Y, KLratio, K_g, p, method, m=-1):
     return L
 
 
-def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method):
+def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method, p_M=1.0):
     r"""
     Find capital and labor demand by industry at a given interest rate
     and wage.  Industries :math:`m<M` produce the output demanded of
@@ -790,6 +801,8 @@ def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method):
         p (OG-Core Specifications object): model parameters
         method (str): adjusts calculation dimensions based on 'SS' or
             'TPI'
+        p_M (array_like): price of industry M's output (one when it is
+            the numeraire)
 
     Returns:
         (tuple): demands by industry and capital stocks:
@@ -812,7 +825,7 @@ def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method):
     # Find wage rate consistent with open economy interest rate
     # this is an approximation - assumes only KL in rest of world
     # production function
-    w_open = get_w_from_r(world_r, p, method)
+    w_open = get_w_from_r(world_r, p, method, p_mm=p_M)
     K_vec = np.zeros_like(Y_vec)
     L_vec = np.zeros_like(Y_vec)
     Y_vec = Y_vec.copy()
@@ -839,7 +852,18 @@ def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method):
 
 
 def solve_w_r(
-    r, w, L, B, D_d, Y_vec, K_g, p, method, C_m=None, Y_M_other=None
+    r,
+    w,
+    L,
+    B,
+    D_d,
+    Y_vec,
+    K_g,
+    p,
+    method,
+    C_m=None,
+    Y_M_other=None,
+    p_M=None,
 ):
     r"""
     Solve for the interest rate and wage at which the labor and
@@ -852,9 +876,14 @@ def solve_w_r(
     conditions for labor (``get_pm``).
 
     .. math::
-        w_t = MPL_{M,t}(\hat{K}_{M,t}(r_t, w_t), \hat{L}_{M,t}(r_t, w_t)),
+        w_t = p_{M,t}MPL_{M,t}(\hat{K}_{M,t}(r_t, w_t),
+        \hat{L}_{M,t}(r_t, w_t)),
         \quad r_t = r_{M,t}(\hat{K}_{M,t}(r_t, w_t),
         \hat{L}_{M,t}(r_t, w_t))
+
+    where :math:`r_{M,t}` is the interest rate from industry M's first
+    order condition for capital at its price :math:`p_{M,t}` (one
+    unless the capital good is the numeraire).
 
     If the consumption demand for each industry's output ``C_m`` and
     the other demand for industry M's output ``Y_M_other`` are given,
@@ -897,6 +926,8 @@ def solve_w_r(
             industry's output, included in ``Y_vec``
         Y_M_other (array_like or None): demand for industry M's output
             other than consumption
+        p_M (array_like or None): price of industry M's output when it
+            is not the numeraire (None: one)
 
     Returns:
         (tuple): prices and demands:
@@ -914,6 +945,10 @@ def solve_w_r(
         p_m = np.ones((p.T, p.M))
         world_r = p.world_int_rate[: p.T]
         small_open = p.zeta_K[: p.T] == 1
+    # industry M's price (one when it is the numeraire): its first order
+    # conditions give the wage and interest rate in units of the numeraire
+    if p_M is not None:
+        p_m[..., -1] = p_M
     scale_C = C_m is not None and p.M > 1
 
     def errors(x):
@@ -922,7 +957,7 @@ def solve_w_r(
         if scale_C:
             Y_dem = Y_vec + (lam - 1)[..., None] * C_m
         K_vec, L_vec, Y_vec_r, K, K_d, K_f, K_open = get_factor_demands(
-            r, w, L, B, D_d, Y_dem, K_g, p, method
+            r, w, L, B, D_d, Y_dem, K_g, p, method, p_M=p_m[..., -1]
         )
         r_M = np.squeeze(
             get_r(Y_vec_r[..., -1], K_vec[..., -1], p_m, p, method, -1)

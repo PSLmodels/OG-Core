@@ -2290,3 +2290,41 @@ def test_get_io_prices():
     assert np.array_equal(p_Ig, np.ones(3))
     with pytest.raises(ValueError):
         aggr.get_io_prices(p_m, p, "XX")
+
+
+def test_numeraire_price():
+    """
+    With several industries supplying capital, the capital good is the
+    numeraire: its price is the capital row's weighted industry price.
+    Otherwise industry M is the numeraire.
+    """
+    p = Specifications()
+    p.update_specifications(
+        {
+            "M": 2,
+            "I": 1,
+            "alpha_c": [1.0],
+            "gamma": [0.3, 0.35],
+            "epsilon": [1.0, 1.0],
+            "Z": [[1.0, 1.0]],
+            "gamma_g": [0.0, 0.0],
+            "cit_rate": [[0.21, 0.21]],
+            "io_matrix": [[0.5, 0.5], [0.0, 1.0], [0.0, 1.0], [0.3, 0.7]],
+        }
+    )
+    p_m = np.array([1.5, 1.2])
+    assert np.isclose(
+        aggr.numeraire_price(p_m, p, "SS"), 0.3 * 1.5 + 0.7 * 1.2
+    )
+    path = np.array([[1.5, 1.2], [2.0, 1.0]])
+    assert np.allclose(aggr.numeraire_price(path, p, "TPI"), [1.29, 1.3])
+    # with industry M supplying all capital, industry M is the numeraire,
+    # as without the capital row
+    p_M_only = copy.deepcopy(p)
+    p_M_only.update_specifications(
+        {"io_matrix": [[0.5, 0.5], [0.0, 1.0], [0.0, 1.0], [0.0, 1.0]]}
+    )
+    assert np.isclose(aggr.numeraire_price(p_m, p_M_only, "SS"), 1.2)
+    assert np.allclose(
+        aggr.numeraire_price(path, p_M_only, "TPI"), path[:, -1]
+    )

@@ -609,24 +609,27 @@ class Specifications(paramtools.Parameters):
         Check the input-output matrix and split it into the rows used
         by the model.
 
-        ``io_matrix`` has M columns and either I rows (one per
-        consumption good) or I + 2 rows, where row I + 1 gives the
-        industry shares of the government consumption composite and
-        row I + 2 those of the public infrastructure investment
-        composite. Missing government rows put all of that spending on
-        industry M, as the model did before these rows existed.
+        ``io_matrix`` has M columns and I, I + 2 or I + 3 rows. The
+        first I rows are the consumption goods; row I + 1 gives the
+        industry shares of the government consumption composite, row
+        I + 2 those of the public infrastructure investment composite,
+        and row I + 3 those of the private capital good. Missing rows
+        put all of that spending on industry M, as the model did before
+        these rows existed.
 
         The value is read from the ParamTools data rather than from
         the attribute, so that the split is the same however many
         times this runs. Sets ``io_matrix`` to the I consumption rows,
-        and ``io_matrix_g`` and ``io_matrix_Ig`` to the two government
-        rows (each of length M).
+        ``io_matrix_g`` and ``io_matrix_Ig`` to the two government rows
+        and ``io_matrix_K`` to the private capital row (each of length
+        M).
 
-        A matrix that does not have M columns and I or I + 2 rows gets
-        a warning rather than an error, since a revision may set M or I
-        before the matching matrix; government spending is then put on
-        industry M. A matrix whose rows do not sum to one also gets a
-        warning, and is used as given.
+        A matrix that does not have M columns and I, I + 2 or I + 3
+        rows gets a warning rather than an error, since a revision may
+        set M or I before the matching matrix; government spending and
+        private capital goods are then put on industry M. A matrix
+        whose rows do not sum to one also gets a warning, and is used
+        as given.
 
         """
         io_full = np.asarray(self.to_array("io_matrix"), dtype=float)
@@ -635,17 +638,19 @@ class Specifications(paramtools.Parameters):
         self.io_matrix = io_full
         self.io_matrix_g = last_industry
         self.io_matrix_Ig = last_industry.copy()
+        self.io_matrix_K = last_industry.copy()
         if io_full.ndim != 2 or io_full.shape[1] != self.M:
             warnings.warn(
                 f"io_matrix should have M={self.M} columns; got shape "
                 f"{io_full.shape}.",
                 stacklevel=3,
             )
-        elif io_full.shape[0] not in (self.I, self.I + 2):
+        elif io_full.shape[0] not in (self.I, self.I + 2, self.I + 3):
             warnings.warn(
-                "io_matrix should have I rows (consumption goods) or "
-                "I + 2 rows (consumption goods, government consumption, "
-                f"infrastructure investment), with I={self.I}; got "
+                "io_matrix should have I rows (consumption goods), I + 2 "
+                "rows (consumption goods, government consumption, "
+                "infrastructure investment) or I + 3 rows (and private "
+                f"capital goods), with I={self.I}; got "
                 f"{io_full.shape[0]} rows.",
                 stacklevel=3,
             )
@@ -657,14 +662,20 @@ class Specifications(paramtools.Parameters):
                     stacklevel=3,
                 )
             self.io_matrix = io_full[: self.I, :]
-            if io_full.shape[0] == self.I + 2:
+            if io_full.shape[0] >= self.I + 2:
                 self.io_matrix_g = io_full[self.I, :]
                 self.io_matrix_Ig = io_full[self.I + 1, :]
+            if io_full.shape[0] == self.I + 3:
+                self.io_matrix_K = io_full[self.I + 2, :]
         # Government consumption is a guess in the steady-state solver
         # (and its time path is carried between TPI iterations) only
         # when industries other than M supply it; otherwise it does not
         # feed back into industry output and the solvers are unchanged
         self.G_from_industries = bool(np.any(self.io_matrix_g[:-1] != 0))
+        # When industries other than M supply private capital goods, the
+        # capital good (io_matrix_K) is the numeraire; otherwise good M is
+        # and the model is unchanged
+        self.K_from_industries = bool(np.any(self.io_matrix_K[:-1] != 0))
 
     def _validate_pension_regimes(self, regimes):
         """

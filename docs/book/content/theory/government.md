@@ -347,7 +347,7 @@ Businesses face a linear tax rate $\tau^{corp}_{m,t}$, which can vary by industr
     Y_t \equiv \sum_{m=1}^M p_{m,t} Y_{m,t} \quad\forall t
   ```
 
-  where GDP $Y_t$ is in terms of the numeraire good of industry-$M$ output.[^NomRealGDP]
+  where GDP $Y_t$ is in terms of the numeraire, the private capital good (industry-$M$ output by default).[^NomRealGDP]
 
 
 (SecGovPensions)=
@@ -839,7 +839,7 @@ Note that the budget closure rule (described in Section ref{`SecUnbalGBCcloseRul
     D_{t+1} + Rev_t + \Psi^{fdc}_t + FA_t = (1 + r_{gov,t})D_t + p_{g,t}G_t + p_{I_g,t}I_{g,t} + Pensions_t + TR_t + UBI_t + \Phi^{fdc}_t  \quad\forall t
   ```
 
-  where $r_{gov,t}$ is the interest rate paid by the government defined in equation {eq}`EqUnbalGBC_rate_wedge` below, $G_{t}$ is the quantity of the composite government consumption good, $I_{g,t}$ is the quantity of the composite infrastructure investment good, $TR_{t}$ are non-pension government transfers, $UBI_t$ is the total UBI transfer outlays across households in time $t$, and $\Psi^{fdc}_t$ and $\Phi^{fdc}_t$ are the FDC fund revenue paid to the government and the transfers the government pays the fund, both zero when the pillar is off or `r_fdc_wedge` is zero. The prices of the two government composites are determined by the input-output matrix rows for government consumption and infrastructure investment, $p_{g,t}=\sum_m\pi_{I+1,m}p_{m,t}$ and $p_{I_g,t}=\sum_m\pi_{I+2,m}p_{m,t}$ (both equal to one when industry $M$ supplies all of the good). The spending shares $\alpha_{G,t}$ and $\alpha_{I,t}$ are shares of GDP in value, so the quantities are $G_t=\alpha_{G,t}Y_t/p_{g,t}$ in the periods before the closure rule binds and $I_{g,t}=\alpha_{I,t}Y_t/p_{I_g,t}$. All other variables in {eq}`EqUnbalGBCbudgConstr` are real variables denominated in units of current-period output in industry $M$ the numeraire ($p_{M,t}=1$ for all $t$).
+  where $r_{gov,t}$ is the interest rate paid by the government defined in equation {eq}`EqUnbalGBC_rate_wedge` below, $G_{t}$ is the quantity of the composite government consumption good, $I_{g,t}$ is the quantity of the composite infrastructure investment good, $TR_{t}$ are non-pension government transfers, $UBI_t$ is the total UBI transfer outlays across households in time $t$, and $\Psi^{fdc}_t$ and $\Phi^{fdc}_t$ are the FDC fund revenue paid to the government and the transfers the government pays the fund, both zero when the pillar is off or `r_fdc_wedge` is zero. The prices of the two government composites are determined by the input-output matrix rows for government consumption and infrastructure investment, $p_{g,t}=\sum_m\pi_{I+1,m}p_{m,t}$ and $p_{I_g,t}=\sum_m\pi_{I+2,m}p_{m,t}$ (both equal to one when the numeraire good supplies all of it). The spending shares $\alpha_{G,t}$ and $\alpha_{I,t}$ are shares of GDP in value, so the quantities are $G_t=\alpha_{G,t}Y_t/p_{g,t}$ in the periods before the closure rule binds and $I_{g,t}=\alpha_{I,t}Y_t/p_{I_g,t}$. All other variables in {eq}`EqUnbalGBCbudgConstr` are real variables denominated in units of the current-period numeraire, the private capital good (industry $M$'s output by default, with $p_{M,t}=1$ for all $t$).
 
   We assume that government spending on public goods in terms of the numeraire good is a fixed fraction of GDP each period in the initial periods.
 
@@ -1013,7 +1013,7 @@ Note that the budget closure rule (described in Section ref{`SecUnbalGBCcloseRul
 
   [^param_note]: We assume that whatever parameters the tax functions have in the last year of the budget window persist forever.
 
-  [^NomRealGDP]: All quantities in OG-Core are real in the sense that their prices can only be denominated in terms of one of the goods in the model. We have made the assumption that all prices are given in terms of industry-$M$ output as the numeraire good. However, we can convert the real amounts in the model to currency prices using the income adjustment factor described in equation {eq}`EqIncFactor` in Section {ref}`SecHHincFactor` of Chapter {ref}`Chap_House`.
+  [^NomRealGDP]: All quantities in OG-Core are real in the sense that their prices can only be denominated in terms of one of the goods in the model. We have made the assumption that all prices are given in terms of the private capital good as the numeraire (industry-$M$ output by default; see Chapter {ref}`Chap_House`). However, we can convert the real amounts in the model to currency prices using the income adjustment factor described in equation {eq}`EqIncFactor` in Section {ref}`SecHHincFactor` of Chapter {ref}`Chap_House`.
 
   [^UBIgrowthadj]: The steady-state assumption in equation {eq}`EqUBIubi_mod_NonGrwAdj_SS` implies that the UBI amount is growth adjusted for every period after the steady-state is reached.
 

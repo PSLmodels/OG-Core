@@ -28,10 +28,10 @@ def get_io_prices(p_m, p, method):
         p_{I_g,t} = \sum_{m=1}^{M}\pi_{I+2,m}p_{m,t}
 
     The government goods are priced with industry prices relative to
-    industry M, the numeraire. At a solution $p_{M,t}=1$, so this
-    changes nothing there, but it makes $p_{g,t}$ and $p_{I_g,t}$
-    exactly one when industry M supplies all of the good, whatever the
-    current solver guess of $p_{M,t}$.
+    the numeraire (``numeraire_price``). At a solution the numeraire's
+    price is one, so this changes nothing there, but when the numeraire
+    good supplies all of a government good it makes that good's price
+    exactly one, whatever the current solver guess of the prices.
 
     Args:
         p_m (array_like): industry prices, length M for the steady
@@ -53,17 +53,17 @@ def get_io_prices(p_m, p, method):
     """
     p_m = np.asarray(p_m)
     if method == "SS":
-        # government goods are priced relative to industry M, the
-        # numeraire, so that their price is exactly one when industry M
-        # supplies all of them, even at a solver guess with p_M != 1
-        p_rel = p_m / p_m[-1]
+        # government goods are priced relative to the numeraire, so that
+        # their price is exactly one when the numeraire good supplies all
+        # of them, even at a solver guess where its price is not one
+        p_rel = p_m / numeraire_price(p_m, p, "SS")
         return (
             np.dot(p.io_matrix, p_m),
             np.dot(p.io_matrix_g, p_rel),
             np.dot(p.io_matrix_Ig, p_rel),
         )
     if method == "TPI":
-        p_rel = p_m / p_m[:, -1:]
+        p_rel = p_m / numeraire_price(p_m, p, "TPI")[:, None]
         return (
             (p.io_matrix[np.newaxis, :, :] * p_m[:, np.newaxis, :]).sum(
                 axis=2
@@ -72,6 +72,35 @@ def get_io_prices(p_m, p, method):
             (p.io_matrix_Ig[np.newaxis, :] * p_rel).sum(axis=1),
         )
     raise ValueError("method must be 'SS' or 'TPI'")
+
+
+def numeraire_price(p_m, p, method):
+    r"""
+    Price of the numeraire at industry prices ``p_m``: industry M's
+    output, or, when several industries make the private capital good
+    (row I + 3 of the input-output matrix), the capital good, a fixed
+    bundle of industries' output whose price is
+
+    .. math::
+        \sum_{m=1}^{M}\pi_{I+3,m}p_{m,t}
+
+    Args:
+        p_m (array_like): industry prices, length M for the steady
+            state or T x M (or (T + S) x M) for the time path
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' for the steady state or 'TPI' for the time
+            path
+
+    Returns:
+        price (scalar or array_like): price of the numeraire, a scalar
+            for the steady state or one value per period
+    """
+    p_m = np.asarray(p_m)
+    if p.K_from_industries:
+        if method == "SS":
+            return np.dot(p.io_matrix_K, p_m)
+        return (p_m * p.io_matrix_K[np.newaxis, :]).sum(axis=1)
+    return p_m[-1] if method == "SS" else p_m[:, -1]
 
 
 def get_L(n, p, method):
@@ -894,9 +923,13 @@ def resource_constraint(Y, C, G, I_d, I_g, net_capital_flows, RM, foreign_aid):
         Y (array_like): aggregate output by industry
         C (array_like): aggregate consumption by industry
         G (array_like): aggregate government spending by industry
-        I_d (array_like): aggregate private investment from domestic households
+        I_d (array_like): private investment demand for each industry
+            (domestic, and foreign-owned too when several industries
+            make the capital good)
         I_g (array_like): investment in government capital
-        net_capital_flows (array_like): net capital outflows
+        net_capital_flows (array_like): net capital outflows met by each
+            industry, in its units (net of foreign investment when it is
+            counted in I_d)
         RM (array_like): aggregate remittances
         foreign_aid (array_like): foreign aid payments
 
