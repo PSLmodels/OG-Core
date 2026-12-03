@@ -294,6 +294,36 @@ def scatter_params(p, client):
     return scattered_p
 
 
+def extra_unknowns(p):
+    """
+    Names of the steady-state unknowns added by the input-output rows
+    for government consumption and private capital goods, in the order
+    they follow the other outer-loop variables (and the solver's
+    guesses).
+
+    * ``"G"``: government consumption, when industries other than M
+      supply it (it then feeds those industries' output)
+    * ``"K_f"``: foreign-owned capital, when industries other than M
+      supply private capital goods and foreigners hold capital
+      (``zeta_K > 0``): its investment is then demand for those
+      industries' output, and it depends on that output through the
+      capital demand at the world interest rate
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        names (list): names of the extra unknowns
+
+    """
+    names = []
+    if p.G_from_industries:
+        names.append("G")
+    if p.K_from_industries and p.zeta_K[-1] > 0:
+        names.append("K_f")
+    return names
+
+
 def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     """
     This function solves for the inner loop of the SS.  That is, given
@@ -303,7 +333,10 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     Args:
         outer_loop_vars (tuple): tuple of outer loop variables,
             (bssmat, nssmat, r_p, r, w, p_m, Y, BQ, TR, Ig_baseline,
-            FA_baseline, factor)
+            FA_baseline, factor), followed by the guesses of the extra
+            unknowns named by ``extra_unknowns(p)``: government
+            consumption G and foreign-owned capital K_f, each only when
+            it feeds back into the output of industries other than M
         bssmat (Numpy array): initial guess at savings, size = SxJ
         nssmat (Numpy array): initial guess at labor supply, size = SxJ
         r_p (scalar): return on household investment portfolio
@@ -318,6 +351,10 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         FA_baseline (scalar): foreign aid in the baseline steady
             state, used only if baseline_spending=True
         factor (scalar): scaling factor converting model units to dollars
+        G (scalar): quantity of the government consumption good
+            (optional, see outer_loop_vars)
+        K_f (scalar): foreign-owned capital, in units of the capital
+            good (optional, see outer_loop_vars)
         p (OG-Core Specifications object): model parameters
         client (Dask client object): client
         scattered_p (Dask Future or None): future pointing to the
@@ -347,6 +384,9 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
             * new_BQ (array_like): aggregate bequest amount(s)
             * average_income_model (scalar): average income in model
                 units
+            * new values of the extra unknowns in outer_loop_vars, in
+                the same order: government consumption implied by the
+                budget, and foreign-owned capital
 
     """
     # unpack variables to pass to function
@@ -363,10 +403,14 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         Ig_baseline,
         FA_baseline,
         factor,
-    ) = outer_loop_vars
+    ) = outer_loop_vars[:12]
+    extra_names = extra_unknowns(p)
+    extras = dict(zip(extra_names, outer_loop_vars[12:]))
+    G_guess = extras.get("G")
+    K_f_guess = extras.get("K_f")
 
     p_m = np.array(p_m)  # TODO: why is this a list otherwise?
-    p_i = np.dot(p.io_matrix, p_m)
+    p_i, p_g, p_Ig = aggr.get_io_prices(p_m, p, "SS")
     BQ = np.array(BQ)
     RM = np.array(aggr.get_RM(Y, p, "SS"))
     # initialize array for euler errors
@@ -546,55 +590,53 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     D, D_d, D_f, new_borrowing, _, new_borrowing_f = fiscal.get_D_ss(
         r_gov, Y, p
     )
-    I_g = fiscal.get_I_g(Y, Ig_baseline, p, "SS")
+    I_g = fiscal.get_I_g(Y, Ig_baseline, p, "SS", p_Ig)
     K_g = fiscal.get_K_g(0, I_g, p, "SS")
 
-    # Find wage rate consistent with open economy interest rate
-    # this is an approximation - assumes only KL in rest of world
-    # production function
-    w_open = firm.get_w_from_r(p.world_int_rate[-1], p, "SS")
+    # immigrants arrive with the savings and FDC holdings of their age
+    imm_wealth = b_splus1 + pensions.fdc_survivor_claims(
+        fdc, p.rho[-1, :, :], p
+    )
 
-    # Find output, labor demand, capital demand for M-1 industries
-    L_vec = np.zeros(p.M)
-    K_vec = np.zeros(p.M)
+    # Find output demanded of each industry: the demands for the
+    # consumption goods and for the government consumption,
+    # infrastructure and capital goods given by the input-output matrix
     C_vec = np.zeros(p.I)
-    K_demand_open_vec = np.zeros(p.M)
     for i_ind in range(p.I):
         C_vec[i_ind] = aggr.get_C(c_i[i_ind, :, :], p, "SS").item()
-    Y_vec = np.dot(p.io_matrix.T, C_vec)
-    for m_ind in range(p.M - 1):
-        KYrat_m = firm.get_KY_ratio(r, p_m, p, "SS", m_ind)
-        K_vec[m_ind] = KYrat_m * Y_vec[m_ind]
-        L_vec[m_ind] = firm.solve_L(
-            Y_vec[m_ind], K_vec[m_ind], K_g, p, "SS", m_ind
-        )
-        K_demand_open_vec[m_ind] = firm.get_K(
-            p.world_int_rate[-1], w_open, L_vec[m_ind], p, "SS", m_ind
-        )
-    # Find output, labor demand, capital demand for industry M
-    L_M = max(0.001, L - L_vec.sum())  # make sure L_M > 0
-    K_demand_open_vec[-1] = firm.get_K(
-        p.world_int_rate[-1], w_open, L_M, p, "SS", -1
+    Y_vec = np.dot(p.io_matrix.T, C_vec) + p.io_matrix_Ig * I_g
+    if G_guess is not None:
+        Y_vec = Y_vec + p.io_matrix_g * G_guess
+    if p.K_from_industries:
+        # Investment goods: domestic capital is domestic savings less
+        # domestic holdings of government debt; foreign-owned capital is
+        # the current guess
+        K_d_inv = aggr.get_K_splits(B + F + Z_fdc, 0.0, D_d, 0.0)[1]
+        I_inv = aggr.get_I(imm_wealth, K_d_inv, K_d_inv, p, "SS")
+        if K_f_guess is not None:
+            I_inv += aggr.get_I(None, K_f_guess, K_f_guess, p, "total_ss")
+        Y_vec = Y_vec + p.io_matrix_K * I_inv
+    # Find the interest rate and wage at which every industry's first
+    # order conditions hold and the labor and capital markets clear,
+    # and the labor, capital and output of each industry; the FDC
+    # fund's assets (owed balances and reserve) add to domestic savings
+    new_r, new_w, K_vec, L_vec, Y_vec, K, K_d, K_f, _ = firm.solve_w_r(
+        r,
+        w,
+        L,
+        B + F + Z_fdc,
+        D_d,
+        Y_vec,
+        K_g,
+        p,
+        "SS",
+        p_M=p_m[-1],
     )
-    # the FDC fund's assets (owed balances and reserve) add to
-    # domestic savings
-    K, K_d, K_f = aggr.get_K_splits(
-        B + F + Z_fdc, K_demand_open_vec.sum(), D_d, p.zeta_K[-1]
-    )
-    K_M = max(0.001, K - K_vec.sum())  # make sure K_M > 0
-    L_vec[-1] = L_M
-    K_vec[-1] = K_M
-    Y_vec[-1] = firm.get_Y(K_vec[-1], K_g, L_vec[-1], p, "SS", -1)
     # Find GDP
     Y = (p_m * Y_vec).sum()
-    I_g = fiscal.get_I_g(Y, Ig_baseline, p, "SS")
+    I_g = fiscal.get_I_g(Y, Ig_baseline, p, "SS", p_Ig)
     K_g = fiscal.get_K_g(0, I_g, p, "SS")
     foreign_aid = fiscal.get_foreign_aid(Y, FA_baseline, p, "SS")
-    if p.zeta_K[-1] == 1.0:
-        new_r = p.world_int_rate[-1]
-    else:
-        new_r = firm.get_r(Y_vec[-1], K_vec[-1], p_m, p, "SS", -1)
-    new_w = firm.get_w(Y_vec[-1], L_vec[-1], p_m, p, "SS")
 
     new_r_gov = fiscal.get_r_gov(new_r, p.debt_ratio_ss, p, "scalar", t=-1)
     # now get accurate measure of debt service cost
@@ -641,8 +683,8 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
 
     # Find updated goods prices
     new_p_m = firm.get_pm(new_w, Y_vec, L_vec, p, "SS")
-    new_p_m = new_p_m / new_p_m[-1]  # normalize prices by industry M
-    new_p_i = np.dot(p.io_matrix, new_p_m)
+    new_p_m = new_p_m / aggr.numeraire_price(new_p_m, p, "SS")
+    new_p_i, new_p_g, new_p_Ig = aggr.get_io_prices(new_p_m, p, "SS")
     new_p_tilde = aggr.get_ptilde(new_p_i, p.tau_c[-1, :], p.alpha_c)
 
     num_params = len(p.etr_params[-1][0])
@@ -739,6 +781,8 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         debt_service,
         p,
         fdc_fund_revenue,
+        p_g=new_p_g,
+        p_Ig=new_p_Ig,
     )
     new_TR = fiscal.get_TR(
         Y,
@@ -752,33 +796,39 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         p,
         "SS",
         fdc_fund_revenue,
+        p_g=new_p_g,
+        p_Ig=new_p_Ig,
     )
 
-    G_vec = np.zeros(p.M)
-    G_vec[-1] = G
+    G_vec = p.io_matrix_g * G
     C_m_vec = np.dot(p.io_matrix.T, C_vec)
     I_d_vec = np.zeros(p.M)
-    # immigrants arrive with the savings and FDC holdings of their age
-    I_d = aggr.get_I(
-        b_splus1 + pensions.fdc_survivor_claims(fdc, p.rho[-1, :, :], p),
-        K_d,
-        K_d,
-        p,
-        "SS",
-    )
-    I_d_vec[-1] = I_d
-    I_g_vec = np.zeros(p.M)
-    I_g_vec[-1] = I_g
+    I_d = aggr.get_I(imm_wealth, K_d, K_d, p, "SS")
+    I_g_vec = p.io_matrix_Ig * I_g
     debt_service_f = fiscal.get_debt_service_f(r_p, D_f)
+    # gross rental payments to foreign capital owners, (r_p + delta)
+    # K_f, plus foreign debt service less new foreign borrowing
     net_capital_outflows = aggr.get_capital_outflows(
         r_p, K_f, new_borrowing_f, debt_service_f, p
     )
     net_capital_outflows_vec = np.zeros(p.M)
-    net_capital_outflows_vec[-1] = net_capital_outflows
+    if p.K_from_industries:
+        # investment in domestic- and foreign-owned capital is made of
+        # the composite capital good; the rest of the foreign flows are
+        # in units of the numeraire
+        I_f = aggr.get_I(None, K_f, K_f, p, "total_ss")
+        I_d_vec = p.io_matrix_K * (I_d + I_f)
+        net_capital_outflows_vec[-1] = net_capital_outflows - I_f
+    else:
+        I_d_vec[-1] = I_d
+        net_capital_outflows_vec[-1] = net_capital_outflows
     RM_vec = np.zeros(p.M)
     RM_vec[-1] = new_RM
     foreign_aid_vec = np.zeros(p.M)
     foreign_aid_vec[-1] = foreign_aid
+    # foreign flows are values; industry M meets them in its own units
+    for _v in (net_capital_outflows_vec, RM_vec, foreign_aid_vec):
+        _v[-1] = _v[-1] / new_p_m[-1]
     rc_error = aggr.resource_constraint(
         Y_vec,
         C_m_vec,
@@ -809,7 +859,7 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
         new_factor,
         new_BQ,
         average_income_model,
-    )
+    ) + tuple({"G": G, "K_f": K_f}[name] for name in extras)
 
 
 def SS_solver(
@@ -829,6 +879,8 @@ def SS_solver(
     client,
     fsolve_flag=False,
     scattered_p=None,
+    G=None,
+    K_f=None,
 ):
     """
     Solves for the steady state distribution of capital, labor, as well
@@ -854,6 +906,12 @@ def SS_solver(
         fsolve_flag (bool): flag for whether solution came from fsolve
         scattered_p (Dask Future or None): future pointing to the model
             parameters already scattered to the Dask workers
+        G (scalar): guess of the quantity of the government consumption
+            good, used only when industries other than M supply it
+            (``p.G_from_industries``); if None, alpha_G * Y
+        K_f (scalar): guess of foreign-owned capital, used only when
+            industries other than M supply private capital goods and
+            zeta_K > 0 (see ``extra_unknowns``); if None, zero
 
     Returns:
         output (dictionary): dictionary with steady state solution
@@ -871,6 +929,11 @@ def SS_solver(
         TR_baseline = p.alpha_bs_T[-1] * TR
     if not p.budget_balance and not p.baseline_spending:
         Y = TR / p.alpha_T[-1]
+    extra_names = extra_unknowns(p)
+    extras = {
+        "G": p.alpha_G[-1] * Y if G is None else G,
+        "K_f": 0.0 if K_f is None else K_f,
+    }
     while (dist > p.mindist_SS) and (iteration < maxiter_ss):
         # Solve for the steady state levels of b and n, given w, r,
         # Y, BQ, TR, and factor
@@ -893,7 +956,11 @@ def SS_solver(
             FA_baseline,
             factor,
         )
+        outer_loop_vars = outer_loop_vars + tuple(
+            extras[name] for name in extra_names
+        )
 
+        inner_out = inner_loop(outer_loop_vars, p, client, scattered_p)
         (
             euler_errors,
             new_bmat,
@@ -912,7 +979,14 @@ def SS_solver(
             new_factor,
             new_BQ,
             average_income_model,
-        ) = inner_loop(outer_loop_vars, p, client, scattered_p)
+        ) = inner_out[:17]
+        # distance in the extra unknowns, absolute when small since
+        # they can be (or cross) zero
+        G_dist = []
+        for i, name in enumerate(extra_names):
+            new_x, x = inner_out[17 + i], extras[name]
+            G_dist.append(abs(new_x - x) / max(abs(new_x), abs(x), 1.0))
+            extras[name] = utils.convex_combo(new_x, x, nu_ss)
 
         # update guesses for next iteration
         bmat = utils.convex_combo(new_bmat, bmat, nu_ss)
@@ -934,6 +1008,7 @@ def SS_solver(
                     + list(utils.pct_diff_func(new_BQ, BQ))
                     + [utils.pct_diff_func(new_Y, Y)]
                     + [utils.pct_diff_func(new_factor, factor)]
+                    + G_dist
                 ).max()
             else:
                 # If Y is zero (if there is no output), a percent difference
@@ -946,6 +1021,7 @@ def SS_solver(
                     + list(utils.pct_diff_func(new_BQ, BQ))
                     + [abs(new_Y - Y)]
                     + [utils.pct_diff_func(new_factor, factor)]
+                    + G_dist
                 ).max()
         else:
             if p.baseline_spending:
@@ -960,6 +1036,7 @@ def SS_solver(
                 + list(utils.pct_diff_func(new_BQ, BQ))
                 + [float(utils.pct_diff_func(new_TR, TR))]
                 + [float(utils.pct_diff_func(new_factor, factor))]
+                + G_dist
             ).max()
 
         dist_vec[iteration] = dist
@@ -984,12 +1061,12 @@ def SS_solver(
     Y_vec_ss = new_Y_vec
     r_gov_ss = fiscal.get_r_gov(rss, p.debt_ratio_ss, p, "scalar", t=-1)
     p_m_ss = new_p_m
-    p_i_ss = np.dot(p.io_matrix, p_m_ss)
+    p_i_ss, p_g_ss, p_Ig_ss = aggr.get_io_prices(p_m_ss, p, "SS")
     p_tilde_ss = aggr.get_ptilde(p_i_ss, p.tau_c[-1, :], p.alpha_c)
     RM_ss = new_RM
     TR_ss = new_TR
     Yss = new_Y
-    I_g_ss = fiscal.get_I_g(Yss, Ig_baseline, p, "SS")
+    I_g_ss = fiscal.get_I_g(Yss, Ig_baseline, p, "SS", p_Ig_ss)
     K_g_ss = fiscal.get_K_g(0, I_g_ss, p, "SS")
     Lss = aggr.get_L(nssmat, p, "SS")
     Nss = aggr.get_N(nssmat, p, "SS")
@@ -1020,17 +1097,20 @@ def SS_solver(
         new_borrowing_f,
     ) = fiscal.get_D_ss(r_gov_ss, Yss, p)
     logger.info(f"SS debt = {Dss}, {new_borrowing_f}")
-    w_open = firm.get_w_from_r(p.world_int_rate[-1], p, "SS")
+    w_open = firm.get_w_from_r(p.world_int_rate[-1], p, "SS", p_mm=p_m_ss[-1])
     K_demand_open_ss = np.zeros(p.M)
     for m in range(p.M):
         K_demand_open_ss[m] = firm.get_K(
             p.world_int_rate[-1], w_open, L_vec_ss[m], p, "SS", m
         )
     Kss, K_d_ss, K_f_ss = aggr.get_K_splits(
-        Bss + Fss + Zss, K_demand_open_ss.sum(), D_d_ss, p.zeta_K[-1]
+        Bss + Fss + Zss,
+        K_demand_open_ss.sum(),
+        D_d_ss,
+        p.zeta_K[-1],
     )
     # Yss = firm.get_Y(Kss, K_g_ss, Lss, p, 'SS')
-    I_g_ss = fiscal.get_I_g(Yss, Ig_baseline, p, "SS")
+    I_g_ss = fiscal.get_I_g(Yss, Ig_baseline, p, "SS", p_Ig_ss)
     K_g_ss = fiscal.get_K_g(0, I_g_ss, p, "SS")
     foreign_aid_ss = fiscal.get_foreign_aid(Yss, FA_baseline, p, "SS")
     MPKg_vec = np.zeros(p.M)
@@ -1274,6 +1354,8 @@ def SS_solver(
         debt_service,
         p,
         fdc_fund_revenue_ss - fdc_fund_transfer_ss,
+        p_g=p_g_ss,
+        p_Ig=p_Ig_ss,
     )
 
     # Compute total investment (not just domestic)
@@ -1285,22 +1367,35 @@ def SS_solver(
     net_capital_outflows = aggr.get_capital_outflows(
         r_p_ss, K_f_ss, new_borrowing_f, debt_service_f, p
     )
-    # Fill in arrays, noting that M-1 industries only produce consumption goods
-    G_vec_ss = np.zeros(p.M)
+    # Fill in arrays: the input-output matrix maps consumption goods,
+    # government consumption, and infrastructure investment into
+    # demands for industry output; private investment is in units of
+    # the capital good and the foreign flows are values (both industry
+    # M's output by default)
+    G_vec_ss = p.io_matrix_g * Gss
     # Map consumption goods back to demands for production goods
     logger.info(f"IO: {p.io_matrix.T.shape}, C: {C_vec_ss.shape}")
     C_m_vec_ss = np.dot(p.io_matrix.T, C_vec_ss)
-    G_vec_ss[-1] = Gss
     I_d_vec_ss = np.zeros(p.M)
-    I_d_vec_ss[-1] = I_d_ss
-    I_g_vec_ss = np.zeros(p.M)
-    I_g_vec_ss[-1] = I_g_ss
+    I_g_vec_ss = p.io_matrix_Ig * I_g_ss
     net_capital_outflows_vec = np.zeros(p.M)
-    net_capital_outflows_vec[-1] = net_capital_outflows
+    if p.K_from_industries:
+        # investment in domestic- and foreign-owned capital is made of
+        # the composite capital good; the rest of the foreign flows are
+        # in units of the numeraire
+        I_f_ss = aggr.get_I(None, K_f_ss, K_f_ss, p, "total_ss")
+        I_d_vec_ss = p.io_matrix_K * (I_d_ss + I_f_ss)
+        net_capital_outflows_vec[-1] = net_capital_outflows - I_f_ss
+    else:
+        I_d_vec_ss[-1] = I_d_ss
+        net_capital_outflows_vec[-1] = net_capital_outflows
     RM_vec_ss = np.zeros(p.M)
     RM_vec_ss[-1] = RM_ss
     foreign_aid_vec_ss = np.zeros(p.M)
     foreign_aid_vec_ss[-1] = foreign_aid_ss
+    # foreign flows are values; industry M meets them in its own units
+    for _v in (net_capital_outflows_vec, RM_vec_ss, foreign_aid_vec_ss):
+        _v[-1] = _v[-1] / p_m_ss[-1]
     RC = aggr.resource_constraint(
         Y_vec_ss,
         C_m_vec_ss,
@@ -1372,13 +1467,17 @@ def SS_solver(
         "total_government_outlays": (
             TR_ss
             + UBI_outlays
-            + Gss
-            + I_g_ss
+            + p_g_ss * Gss
+            + p_Ig_ss * I_g_ss
             + debt_service
             + agg_pension_outlays
         ),
         "total_primary_government_outlays": (
-            agg_pension_outlays + TR_ss + UBI_outlays + Gss + I_g_ss
+            agg_pension_outlays
+            + TR_ss
+            + UBI_outlays
+            + p_g_ss * Gss
+            + p_Ig_ss * I_g_ss
         ),
         "G": Gss,
         "UBI": UBI_outlays,
@@ -1403,6 +1502,8 @@ def SS_solver(
         "w": wss,
         "p_m": p_m_ss,
         "p_i": p_i_ss,
+        "p_g": p_g_ss,
+        "p_Ig": p_Ig_ss,
         "p_tilde": p_tilde_ss,
         "b_sp1": bssmat_splus1,
         "b_s": bssmat_s,
@@ -1453,7 +1554,8 @@ def SS_fsolve(guesses, *args):
 
     Args:
         guesses (list): initial guesses outer loop variables (r_p, r,
-            w, p_m, BQ, TR (or Y), factor)
+            w, p_m, Y, BQ, TR, factor), followed by the extra unknowns
+            named by ``extra_unknowns(p)``
         args (tuple): tuple of arguments (bssmat, nssmat, TR_ss,
             Ig_baseline, FA_baseline, factor_ss, p, client[,
             scattered_p])
@@ -1501,7 +1603,12 @@ def SS_fsolve(guesses, *args):
         ) = args
         scattered_p = None
 
-    # Rename the inputs
+    # Rename the inputs. The extra unknowns (government consumption,
+    # foreign-owned capital; see extra_unknowns) are the last guesses.
+    extra_names = extra_unknowns(p)
+    n_extra = len(extra_names)
+    extra_guesses = list(guesses[len(guesses) - n_extra :])
+    guesses = guesses[: len(guesses) - n_extra]
     r_p = guesses[0]
     r = guesses[1]
     w = guesses[2]
@@ -1534,9 +1641,11 @@ def SS_fsolve(guesses, *args):
         FA_baseline,
         factor,
     )
+    outer_loop_vars = outer_loop_vars + tuple(extra_guesses)
 
     # Solve for the steady state levels of b and n, given w, r, TR and
     # factor
+    inner_out = inner_loop(outer_loop_vars, p, client, scattered_p)
     (
         euler_errors,
         bssmat,
@@ -1555,7 +1664,7 @@ def SS_fsolve(guesses, *args):
         new_factor,
         new_BQ,
         average_income_model,
-    ) = inner_loop(outer_loop_vars, p, client, scattered_p)
+    ) = inner_out[:17]
 
     # Create list of errors in general equilibrium variables
     error_r_p = float(new_r_p - r_p)
@@ -1593,6 +1702,8 @@ def SS_fsolve(guesses, *args):
             + list(error_BQ)
             + [error_TR]
         )
+    for i, x in enumerate(extra_guesses):
+        errors.append(float(inner_out[17 + i] - x))
     error_string = [f"{error:.3e}" for error in errors]
     logger.info(f"GE loop errors = {error_string}")
 
@@ -1652,6 +1763,10 @@ def SS_initial_guesses(p, b_val=None, n_val=None, r_tr_scalars=[1.0, 1.0]):
     )
     if p.baseline:
         guesses.append(p.initial_guess_factor_SS)
+    for name in extra_unknowns(p):
+        # alpha_G is a share of GDP in value and all prices start at
+        # one; foreign-owned capital starts at zero
+        guesses.append(p.alpha_G[-1] * Yguess if name == "G" else 0.0)
 
     return guesses, b_guess, n_guess
 
@@ -1730,6 +1845,8 @@ def run_SS(p, client=None):
                     + BQ_items
                     + [TRguess]
                 )
+                for name in extra_unknowns(p):
+                    guesses.append(float(ss_solutions[name]))
                 # Scatter the parameters to the workers once, rather
                 # than once per residual evaluation
                 scattered_p = scatter_params(p, client)
@@ -1831,25 +1948,30 @@ def run_SS(p, client=None):
                 if sol.success:
                     SS_solved = True
                     break
-    r_p_ss = sol.x[0]
-    rss = sol.x[1]
-    wss = sol.x[2]
-    p_m_ss = sol.x[3 : 3 + p.M]
+    sol_x = sol.x
+    extra_names = extra_unknowns(p)
+    extra_ss = dict(zip(extra_names, sol_x[len(sol_x) - len(extra_names) :]))
+    sol_x = sol_x[: len(sol_x) - len(extra_names)]
+    r_p_ss = sol_x[0]
+    rss = sol_x[1]
+    wss = sol_x[2]
+    p_m_ss = sol_x[3 : 3 + p.M]
     if p.baseline:
-        BQss = sol.x[3 + p.M + 1 : -2]
-        TR_ss = sol.x[-2]
-        factor_ss = sol.x[-1]
-        Yss = TR_ss / p.alpha_T[-1]  # may not be right - if
-        # budget_balance = True, but that's ok - will be fixed in
-        # SS_solver
+        BQss = sol_x[3 + p.M + 1 : -2]
+        TR_ss = sol_x[-2]
+        factor_ss = sol_x[-1]
+        # GDP is a solver unknown under a balanced budget; otherwise it
+        # follows from transfers (and SS_solver sets it that way again)
+        if p.budget_balance:
+            Yss = sol_x[3 + p.M]
+        else:
+            Yss = TR_ss / p.alpha_T[-1]
     else:
-        Yss = sol.x[3 + p.M]
-        BQss = sol.x[3 + p.M + 1 : -1]
-        TR_ss = sol.x[-1]
-        if not p.baseline_spending:
-            Yss = TR_ss / p.alpha_T[-1]  # may not be right - if
-            # budget_balance = True, but that's ok - will be fixed in
-            # SS_solver
+        Yss = sol_x[3 + p.M]
+        BQss = sol_x[3 + p.M + 1 : -1]
+        TR_ss = sol_x[-1]
+        if not p.baseline_spending and not p.budget_balance:
+            Yss = TR_ss / p.alpha_T[-1]
 
     if ENFORCE_SOLUTION_CHECKS and not sol.success:
         raise RuntimeError("Steady state equilibrium not found")
@@ -1876,6 +1998,8 @@ def run_SS(p, client=None):
         client,
         fsolve_flag,
         scattered_p,
+        G=extra_ss.get("G"),
+        K_f=extra_ss.get("K_f"),
     )
     if output["G"] < 0.0:
         warnings.warn(

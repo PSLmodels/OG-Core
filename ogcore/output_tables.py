@@ -1191,13 +1191,16 @@ def model_fit_table(
         elif target_desc == r"Revenue to GDP ratio $(T/Y)$":
             model_val = tpi_output["total_tax_revenue"][t] / tpi_output["Y"][t]
         elif target_desc == r"Gov't consumption to GDP ratio $(G/Y)$":
-            model_val = tpi_output["G"][t] / tpi_output["Y"][t]
+            # in value: government consumption at its price
+            p_g = tpi_output["p_g"][t] if "p_g" in tpi_output else 1.0
+            model_val = p_g * tpi_output["G"][t] / tpi_output["Y"][t]
         elif target_desc == r"Pension outlays to GDP ratio $(Pension/Y)$":
             model_val = (
                 tpi_output["agg_pension_outlays"][t] / tpi_output["Y"][t]
             )
         elif target_desc == r"Infrastructure spending to GDP ratio $(I_g/Y)$":
-            model_val = tpi_output["I_g"][t] / tpi_output["Y"][t]
+            p_Ig = tpi_output["p_Ig"][t] if "p_Ig" in tpi_output else 1.0
+            model_val = p_Ig * tpi_output["I_g"][t] / tpi_output["Y"][t]
         elif target_desc == r"Debt to GDP ratio $(D/Y)$":
             model_val = tpi_output["D"][t] / tpi_output["Y"][t]
         # Distributional moments

@@ -774,3 +774,99 @@ def test_pension_regimes_validation_db_ndc(regimes, match):
     p = Specifications()
     with pytest.raises(ValueError, match=match):
         p.update_specifications({"pension_regimes": regimes})
+
+
+IO_M2 = {
+    "M": 2,
+    "I": 2,
+    "alpha_c": [0.5, 0.5],
+    "gamma": [0.3, 0.35],
+    "epsilon": [1.0, 1.0],
+    "Z": [[1.0, 1.0]],
+    "gamma_g": [0.0, 0.0],
+    "cit_rate": [[0.21, 0.21]],
+}
+
+
+def test_io_matrix_consumption_rows_only():
+    """
+    An io_matrix with only the I consumption rows is used as before, and
+    government consumption and infrastructure investment are bought from
+    industry M.
+    """
+    p = Specifications()
+    assert p.io_matrix.shape == (1, 1)
+    assert np.array_equal(p.io_matrix_g, [1.0])
+    assert np.array_equal(p.io_matrix_Ig, [1.0])
+    assert not p.G_from_industries
+    p.update_specifications(dict(IO_M2, io_matrix=[[0.5, 0.5], [0.2, 0.8]]))
+    assert np.array_equal(p.io_matrix, [[0.5, 0.5], [0.2, 0.8]])
+    assert np.array_equal(p.io_matrix_g, [0.0, 1.0])
+    assert np.array_equal(p.io_matrix_Ig, [0.0, 1.0])
+    assert not p.G_from_industries
+
+
+def test_io_matrix_government_rows():
+    """
+    With I + 2 rows, row I is government consumption and row I + 1 is
+    infrastructure investment; io_matrix keeps the I consumption rows.
+    The split survives a later update that does not touch io_matrix, and
+    goes back to industry M when the rows are dropped.
+    """
+    p = Specifications()
+    io = [[0.5, 0.5], [0.2, 0.8], [0.7, 0.3], [0.1, 0.9]]
+    p.update_specifications(dict(IO_M2, io_matrix=io))
+    assert np.array_equal(p.io_matrix, [[0.5, 0.5], [0.2, 0.8]])
+    assert np.array_equal(p.io_matrix_g, [0.7, 0.3])
+    assert np.array_equal(p.io_matrix_Ig, [0.1, 0.9])
+    assert p.G_from_industries
+    p.update_specifications({"frisch": 0.5})
+    assert np.array_equal(p.io_matrix, [[0.5, 0.5], [0.2, 0.8]])
+    assert np.array_equal(p.io_matrix_g, [0.7, 0.3])
+    p.update_specifications({"io_matrix": io[:2]})
+    assert np.array_equal(p.io_matrix_g, [0.0, 1.0])
+    assert not p.G_from_industries
+    # infrastructure from other industries alone does not make G a
+    # solver unknown
+    p.update_specifications({"io_matrix": io[:2] + [[0.0, 1.0], [0.1, 0.9]]})
+    assert not p.G_from_industries
+    assert np.array_equal(p.io_matrix_Ig, [0.1, 0.9])
+
+
+@pytest.mark.parametrize(
+    "io,match",
+    [
+        ([[0.5, 0.5], [0.2, 0.8], [0.7, 0.3]], "I rows"),
+        ([[1.0], [1.0]], "M=2 columns"),
+        ([[0.5, 0.6], [0.2, 0.8]], "sum to 1"),
+    ],
+    ids=["I + 1 rows", "wrong columns", "row sum"],
+)
+def test_io_matrix_warnings(io, match):
+    """
+    A matrix of the wrong shape, or with rows that do not sum to one, is
+    accepted with a warning (a revision may set M or I before the
+    matching matrix); one of the wrong shape leaves government spending
+    on industry M.
+    """
+    p = Specifications()
+    with pytest.warns(UserWarning, match=match):
+        p.update_specifications(dict(IO_M2, io_matrix=io))
+    assert np.array_equal(p.io_matrix_g, [0.0, 1.0])
+    assert np.array_equal(p.io_matrix_Ig, [0.0, 1.0])
+
+
+def test_io_matrix_capital_row():
+    """
+    An io_matrix with I + 3 rows gives the industry shares of the
+    private capital good in its last row, and the capital good is the
+    numeraire only when industries other than M make capital goods.
+    """
+    p = Specifications()
+    io = [[0.5, 0.5], [0.2, 0.8], [0.7, 0.3], [0.1, 0.9], [0.4, 0.6]]
+    p.update_specifications(dict(IO_M2, io_matrix=io))
+    assert np.array_equal(p.io_matrix_K, [0.4, 0.6])
+    assert p.K_from_industries
+    p.update_specifications({"io_matrix": io[:4]})
+    assert np.array_equal(p.io_matrix_K, [0.0, 1.0])
+    assert not p.K_from_industries

@@ -1469,6 +1469,112 @@ def test_run_TPI_anderson_initial_wealth(tmpdir, dask_client):
     assert rc.max() < p.RC_TPI
 
 
+M3_GOV_TPI = {
+    "frisch": 0.41,
+    "cit_rate": [[0.21, 0.25, 0.35]],
+    "M": 3,
+    "I": 3,
+    "epsilon": [1.0, 1.0, 1.0],
+    "gamma": [0.3, 0.35, 0.4],
+    "gamma_g": [0.1, 0.05, 0.15],
+    "alpha_c": [0.2, 0.4, 0.4],
+    "c_min": [0.0, 0.0, 0.0],
+    "initial_guess_r_SS": 0.11,
+    "initial_guess_TR_SS": 0.07,
+    "alpha_I": [0.01],
+    "initial_Kg_ratio": 0.01,
+    "debt_ratio_ss": 1.5,
+    "io_matrix": np.vstack(
+        [np.eye(3), [[0.2, 0.5, 0.3], [0.6, 0.0, 0.4]]]
+    ).tolist(),
+    "TPI_outer_method": "anderson",
+    "nu": 0.2,
+}
+
+
+@pytest.mark.local
+def test_run_TPI_government_from_industries(tmpdir):
+    """
+    With government consumption and infrastructure bought from several
+    industries, the transition path converges with the Anderson outer
+    loop; the goods market of every industry clears in every period, the
+    government goods are priced from industry prices, and government
+    consumption feeding industry output agrees with the budget's.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(M3_GOV_TPI)
+    p.update_specifications(test_params)
+    assert p.G_from_industries
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    TPI.ENFORCE_SOLUTION_CHECKS = True
+    ss_outputs = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss_outputs, f)
+    tpi = TPI.run_TPI(p, client=None)
+    rc = np.abs(np.asarray(tpi["resource_constraint_error"])[: p.T - 1])
+    assert rc.max() < p.RC_TPI
+    # p_g is reported at the prices the last iteration started from
+    # (those of the budget, as p_i is) and p_m after its final update, so
+    # they agree to the outer loop's tolerance
+    p_m = np.asarray(tpi["p_m"])
+    assert np.allclose(
+        tpi["p_g"],
+        (p_m / p_m[:, -1:]) @ np.array([0.2, 0.5, 0.3]),
+        rtol=1e-4,
+    )
+    assert np.allclose(
+        tpi["p_Ig"] * tpi["I_g"], p.alpha_I[: p.T] * tpi["Y"], rtol=1e-8
+    )
+
+
+@pytest.mark.local
+@pytest.mark.parametrize("zeta_K", [0.0, 0.1], ids=["closed", "partly open"])
+def test_run_TPI_capital_from_industries(tmpdir, zeta_K):
+    """
+    With private capital goods made by several industries, the transition
+    path converges with the Anderson outer loop; every industry's goods
+    market clears in every period (including industry M's: the Walras
+    check), and the capital good is the numeraire in every period.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(M3_GOV_TPI)
+    test_params["zeta_K"] = [zeta_K]
+    test_params["io_matrix"] = test_params["io_matrix"] + [[0.1, 0.3, 0.6]]
+    # solve tightly, beyond the 35 iterations of the small test
+    # configuration, so the check on the goods markets is meaningful
+    test_params["maxiter"] = 250
+    test_params["mindist_TPI"] = 1e-5
+    p.update_specifications(test_params)
+    assert p.K_from_industries
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    TPI.ENFORCE_SOLUTION_CHECKS = True
+    ss_outputs = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss_outputs, f)
+    tpi = TPI.run_TPI(p, client=None)
+    rc = np.abs(np.asarray(tpi["resource_constraint_error"])[: p.T - 1])
+    assert rc.max() < p.RC_TPI
+    # the capital good is the numeraire in every period
+    p_m = np.asarray(tpi["p_m"])[: p.T]
+    assert np.allclose(p_m @ np.array([0.1, 0.3, 0.6]), 1.0)
+
+
 class _ReachedTPILoop(Exception):
     """Sentinel raised in place of the household inner loop."""
 
@@ -1771,3 +1877,70 @@ def test_run_TPI_fdc_return_wedge(tmpdir):
     assert tp_r["fdc_fund_reserves"][0] == 0.0
     assert ss_r["fdc_fund_revenue"] > 0.0
     _check_fdc_fund_reserve_path(tp_r, ss_r, growth, tG1)
+
+
+def test_run_TPI_steady_state_is_fixed_point(tmpdir, monkeypatch):
+    """
+    With several industries, nothing varying over time, and the economy
+    starting at the steady state, the transition path stays at the steady
+    state: its equations and starting guesses agree with the steady
+    state's. A starting guess for the wage and interest rate built from
+    the aggregates with the last industry's factor shares fails this.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(
+        {
+            "frisch": 0.41,
+            "cit_rate": [[0.21, 0.25, 0.35]],
+            "M": 3,
+            "I": 3,
+            "epsilon": [1.0, 1.0, 1.0],
+            "gamma": [0.3, 0.35, 0.4],
+            "gamma_g": [0.1, 0.05, 0.15],
+            "alpha_c": [0.2, 0.4, 0.4],
+            "c_min": [0.0, 0.0, 0.0],
+            "initial_guess_r_SS": 0.11,
+            "initial_guess_TR_SS": 0.07,
+            "alpha_I": [0.01],
+            "initial_Kg_ratio": 0.01,
+            "debt_ratio_ss": 1.5,
+            "io_matrix": np.eye(3).tolist(),
+            "constant_demographics": True,
+            "maxiter": 2,
+        }
+    )
+    p.update_specifications(test_params)
+    # tax functions that do not vary over time
+    for name in ("etr_params", "mtrx_params", "mtry_params"):
+        x = getattr(p, name)
+        for t in range(len(x)):
+            x[t] = x[-1]
+    monkeypatch.setattr(SS, "ENFORCE_SOLUTION_CHECKS", False)
+    monkeypatch.setattr(TPI, "ENFORCE_SOLUTION_CHECKS", False)
+    ss = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss, f)
+    # start at the steady state: debt, public capital and government
+    # consumption at their steady-state values
+    p.update_specifications(
+        {
+            "initial_debt_ratio": float(ss["D"] / ss["Y"]),
+            "initial_Kg_ratio": float(ss["K_g"] / ss["Y"]),
+            "initial_foreign_debt_ratio": float(ss["D_f"] / ss["D"]),
+            "alpha_G": [float(ss["G"] / ss["Y"])],
+        }
+    )
+    tpi = TPI.run_TPI(p, client=None)
+    for k in ["r", "w", "r_p", "B", "L", "K", "D", "Y", "BQ", "TR"]:
+        assert np.allclose(
+            np.asarray(tpi[k])[: p.T], ss[k], rtol=1e-6, atol=1e-9
+        ), k
+    assert np.allclose(np.asarray(tpi["p_m"])[: p.T], ss["p_m"], rtol=1e-6)
