@@ -499,12 +499,12 @@ Stationarized pension amount derivative:
   We stationarize the goods market clearing equations for the first $M-1$ industries {eq}`EqMarkClrGoods_Mm1` and for the $M$th industry {eq}`EqMarkClrGoods_M` by dividing both sides by $e^{g_y t}\tilde{N}_t$. On the right-hand-side, we must multiply and divide the $K^d_{t+1}$ term and the $D^f_{t+1}$ term, respectively, by $e^{g_y(t+1)}\tilde{N}_{t+1}$ leaving the coefficient $e^{g_y}(1+\tilde{g}_{n,t+1})$.
   ```{math}
   :label: EqStnrzMarkClrGoods_Mm1
-    \hat{Y}_{m,t} = \hat{C}_{m,t} \quad\forall t \quad\text{and}\quad m=1,2,...M-1
+    \hat{Y}_{m,t} = \hat{C}_{m,t} + \pi_{I+1,m}\hat{G}_t + \pi_{I+2,m}\hat{I}_{g,t} \quad\forall t \quad\text{and}\quad m=1,2,...M-1
   ```
   ```{math}
   :label: EqStnrzMarkClrGoods_M
   \begin{aligned}
-    \hat{Y}_{M,t} &= \hat{C}_{M,t} + \hat{I}_{M,t} + \hat{I}_{g,t} + \hat{G}_t + r_{p,t} \hat{K}^f_t + r_{p,t}\hat{D}^f_t ... \\
+    \hat{Y}_{M,t} &= \hat{C}_{M,t} + \pi_{I+1,M}\hat{G}_t + \pi_{I+2,M}\hat{I}_{g,t} + \hat{I}_{M,t} + r_{p,t} \hat{K}^f_t + r_{p,t}\hat{D}^f_t ... \\
     &\quad - \Bigl(e^{g_y}\bigl[1 + \tilde{g}_{n,t+1}\bigr]\hat{K}^f_{t+1} - \hat{K}^f_t\Bigr) - \Bigl(e^{g_y}\bigl[1 + \tilde{g}_{n,t+1}\bigr]\hat{D}^f_{t+1} - \hat{D}^f_t\Bigr) - \hat{RM}_t \quad\forall t
   \end{aligned}
   ```
