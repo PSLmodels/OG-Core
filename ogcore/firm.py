@@ -198,8 +198,8 @@ def get_r(Y, K, p_m, p, method, m=-1):
         \delta + \tau^{corp}_t\delta^\tau_t + \tau^{inv}_{m,t}
 
     Args:
-        Y (array_like): aggregate output
-        K (array_like): aggregate capital
+        Y (array_like): output of industry m
+        K (array_like): capital of industry m
         p_m (array_like): output prices
         p (OG-Core Specifications object): model parameters
         method (str): adjusts calculation dimensions based on 'SS' or
@@ -241,8 +241,8 @@ def get_w(Y, L, p_m, p, method, m=-1):
         \frac{\hat{Y}_t}{\hat{L}_t}\right]^\frac{1}{\varepsilon}
 
     Args:
-        Y (array_like): aggregate output
-        L (array_like): aggregate labor
+        Y (array_like): output of industry m
+        L (array_like): labor of industry m
         p_m (array_like): output prices
         p (OG-Core Specifications object): model parameters
         method (str): adjusts calculation dimensions based on 'SS' or
