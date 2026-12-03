@@ -6,8 +6,10 @@ import multiprocessing
 from distributed import Client, LocalCluster
 import pytest
 import numpy as np
+import scipy.optimize as opt
 import os
 import pickle
+import json
 from ogcore import SS, utils, aggregates
 from ogcore.parameters import Specifications
 from ogcore import firm
@@ -1698,3 +1700,36 @@ def test_SS_funded_defined_contribution_wedge(wedge):
     assert fdc["fdc_fund_reserves"] == 0.0
     assert fdc["fdc_fund_revenue"] == max(fdc["fdc_spread"], 0.0)
     assert fdc["fdc_fund_transfer"] == max(-fdc["fdc_spread"], 0.0)
+
+
+def test_SS_nan_resource_constraint_fails(tmpdir, monkeypatch):
+    """
+    A steady state whose resource constraint error is not finite (NaN)
+    fails the solution check instead of passing it.
+    """
+    p = Specifications(baseline=True, num_workers=1, output_base=tmpdir)
+    with open(os.path.join(CUR_PATH, "testing_params.json")) as f:
+        p.update_specifications(json.load(f))
+    # other tests may leave the solution checks off
+    monkeypatch.setattr(SS, "ENFORCE_SOLUTION_CHECKS", True)
+    monkeypatch.setattr(
+        SS.aggr,
+        "resource_constraint",
+        lambda *args: np.full(np.shape(args[0]), np.nan),
+    )
+    with pytest.raises(RuntimeError, match="resource constraint"):
+        SS.run_SS(p, client=None)
+
+
+def test_root_solved_rejects_non_finite_errors():
+    """
+    The steady state counts as solved only if the root finder reports
+    success and its errors are finite: some methods report success when
+    every error is NaN.
+    """
+    ok = opt.OptimizeResult(success=True, fun=np.array([1e-12, -1e-12]))
+    assert SS._root_solved(ok)
+    nan = opt.OptimizeResult(success=True, fun=np.array([np.nan, 0.0]))
+    assert not SS._root_solved(nan)
+    failed = opt.OptimizeResult(success=False, fun=np.array([0.0, 0.0]))
+    assert not SS._root_solved(failed)
