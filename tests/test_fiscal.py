@@ -477,3 +477,112 @@ def test_get_K_g(K_g0, I_g, method, leakage, expected):
     test_val = fiscal.get_K_g(K_g0, I_g, p, method)
 
     assert np.allclose(test_val, expected)
+
+
+@pytest.mark.parametrize(
+    "budget_balance", [False, True], ids=["closure", "bb"]
+)
+def test_D_G_path_composite_prices(budget_balance):
+    """
+    Government consumption and infrastructure are quantities of
+    composite goods with prices p_g and p_Ig. With unit prices the
+    paths are those of the default call. Since alpha_G is a share of GDP
+    in value, and the closure rule targets the debt ratio, a price of G
+    other than one changes the quantity of G but not its value p_g * G
+    or the debt path, given infrastructure spending of the same value
+    at its own price.
+    """
+    p = Specifications()
+    p.update_specifications(
+        {
+            "T": 320,
+            "S": 80,
+            "debt_ratio_ss": 1.2,
+            "tG1": 20,
+            "tG2": 256,
+            "alpha_G": [0.05],
+            "rho_G": 0.1,
+            "budget_balance": budget_balance,
+        }
+    )
+    r = np.ones(p.T + p.S) * 0.05
+    p.g_n = np.ones(p.T + p.S) * 0.02
+    zeros = np.zeros_like(TR)
+    I_g = 0.01 * Y[: len(TR)]
+    dg_fixed_values = (
+        Y,
+        Revenue,
+        zeros,
+        zeros,
+        TR,
+        I_g,
+        zeros[: p.T],
+        Gbaseline,
+        0.59,
+    )
+    default = fiscal.D_G_path(r, dg_fixed_values, p)
+    unit = fiscal.D_G_path(
+        r, dg_fixed_values, p, p_g=np.ones(p.T), p_Ig=np.ones(p.T)
+    )
+    for a, b in zip(default, unit):
+        assert np.array_equal(a, b)
+    price = 1.25
+    # the same infrastructure spending in value at a price of 0.8
+    dg_priced = dg_fixed_values[:5] + (I_g / 0.8,) + dg_fixed_values[6:]
+    priced = fiscal.D_G_path(
+        r,
+        dg_priced,
+        p,
+        p_g=np.ones(p.T + p.S) * price,
+        p_Ig=np.ones(p.T + p.S) * 0.8,
+    )
+    assert np.allclose(priced[1] * price, default[1])
+    assert np.allclose(priced[0], default[0])
+
+
+def test_get_G_ss_composite_prices():
+    """
+    The steady-state budget is in units of the numeraire: G is what the
+    budget leaves for government consumption divided by its price, and
+    infrastructure spending is p_Ig * I_g.
+    """
+    p = Specifications()
+    args = (2.2, 2.3, 0.0, 1.6, 0.0, 0.1, 0.0, 0.072076633, 0.042345192, p)
+    G = fiscal.get_G_ss(*args, p_g=1.25, p_Ig=0.8)
+    expected = (2.3 + 0.072076633 - (1.6 + 0.042345192 + 0.8 * 0.1)) / 1.25
+    assert np.isclose(G, expected)
+    assert fiscal.get_G_ss(*args) == fiscal.get_G_ss(*args, p_g=1.0, p_Ig=1.0)
+    p.budget_balance = True
+    assert np.isclose(fiscal.get_G_ss(*args, p_g=1.25), 0.05 * 2.2 / 1.25)
+
+
+def test_get_TR_composite_prices():
+    """
+    With a balanced budget, transfers are revenue less the value of
+    government consumption and infrastructure investment.
+    """
+    p = Specifications()
+    p.budget_balance = True
+    TR = fiscal.get_TR(
+        2.2, 0.5, 0.3, 1.0, 0.1, 0.0, 0.2, 0.0, p, "SS", p_g=1.25, p_Ig=0.8
+    )
+    assert np.isclose(TR, 1.0 - 0.1 - 1.25 * 0.3 - 0.8 * 0.2)
+
+
+def test_get_I_g_composite_price():
+    """
+    alpha_I is a share of GDP in value, so the quantity of infrastructure
+    investment is that value over its price; baseline spending scales
+    the baseline quantity.
+    """
+    p = Specifications()
+    p.alpha_I = np.array([0.1, 0.5])
+    Y = np.array([0.2, 4.0])
+    assert np.isclose(fiscal.get_I_g(Y[-1], None, p, "SS", 0.8), 2.5)
+    assert np.allclose(
+        fiscal.get_I_g(Y, None, p, "TPI", np.array([0.5, 0.8])),
+        [0.04, 2.5],
+    )
+    p.baseline_spending = True
+    p.alpha_bs_I = np.array([0.1, 1.0])
+    assert np.isclose(fiscal.get_I_g(Y[-1], 3.5, p, "SS", 0.8), 3.5)

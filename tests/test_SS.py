@@ -266,23 +266,23 @@ guesses7 = np.array(
 args7 = (bssmat, nssmat, None, None, None, None, p7, None)
 expected7 = np.array(
     [
-        -0.06985935377445636,
-        -0.07388184648847439,
-        2.596215180212739,
-        3.0425352411195634,
-        2.08611520332783,
-        2.5993398246497392,
+        -0.016956878861903266,
+        -0.010723262033649317,
+        0.15051083264043585,
+        0.4301155144381297,
+        0.13869487942169645,
+        0.2831623880617331,
         0.0,
-        1.6276918281128583,
-        -0.0005336644680328222,
-        0.003641474531794135,
-        0.007892881165609,
-        0.007854285496066054,
-        0.011964025188377221,
-        0.00905400047723115,
-        0.0035962471039776792,
-        0.14649226453015723,
-        0.03816296076039217,
+        1.7276574818948547,
+        0.00029269028724589197,
+        0.00490462085745055,
+        0.0093831769693025,
+        0.008808226632638623,
+        0.013137546646491074,
+        0.010606334024308876,
+        0.003948679659176419,
+        0.15548917337053692,
+        0.0727982554774049,
     ]
 )
 
@@ -1698,3 +1698,198 @@ def test_SS_funded_defined_contribution_wedge(wedge):
     assert fdc["fdc_fund_reserves"] == 0.0
     assert fdc["fdc_fund_revenue"] == max(fdc["fdc_spread"], 0.0)
     assert fdc["fdc_fund_transfer"] == max(-fdc["fdc_spread"], 0.0)
+
+
+M3_GOV = {
+    "frisch": 0.41,
+    "cit_rate": [[0.21, 0.25, 0.35]],
+    "M": 3,
+    "I": 3,
+    "epsilon": [1.0, 1.0, 1.0],
+    "gamma": [0.3, 0.35, 0.4],
+    "gamma_g": [0.1, 0.05, 0.15],
+    "alpha_c": [0.2, 0.4, 0.4],
+    "c_min": [0.0, 0.0, 0.0],
+    "initial_guess_r_SS": 0.11,
+    "initial_guess_TR_SS": 0.07,
+    "alpha_I": [0.01],
+    "initial_Kg_ratio": 0.01,
+    "debt_ratio_ss": 1.5,
+}
+
+
+def _numeric_outputs_equal(a, b):
+    for k, v in a.items():
+        try:
+            va = np.asarray(v, dtype=float)
+        except (TypeError, ValueError):
+            continue
+        if not np.array_equal(va, np.asarray(b[k], dtype=float)):
+            return k
+    return None
+
+
+@pytest.mark.parametrize(
+    "updates,io_rows",
+    [
+        ({}, [[1.0]]),
+        (M3_GOV, np.eye(3).tolist()),
+    ],
+    ids=["M=1", "M=3"],
+)
+def test_SS_government_rows_on_last_industry(updates, io_rows):
+    """
+    An io_matrix whose government rows put all government consumption
+    and infrastructure investment on industry M gives exactly the same
+    steady state as one with only the consumption rows, which is the
+    model before these rows existed.
+    """
+    M = len(io_rows[0])
+    last = [0.0] * (M - 1) + [1.0]
+    base = _solve_small_SS(dict(updates, io_matrix=io_rows))
+    rows = _solve_small_SS(dict(updates, io_matrix=io_rows + [last, last]))
+    assert base["p_g"] == 1.0 and base["p_Ig"] == 1.0
+    assert _numeric_outputs_equal(base, rows) is None
+
+
+def test_SS_government_from_other_industries():
+    """
+    With government consumption and infrastructure bought from several
+    industries, the steady state solves; every industry's goods market
+    clears, the first M - 1 industries produce what households and the
+    government demand from them, the government goods are priced from
+    industry prices, and alpha_I is a share of GDP in value.
+    """
+    row_g = [0.2, 0.5, 0.3]
+    row_Ig = [0.6, 0.0, 0.4]
+    ss = _solve_small_SS(
+        dict(M3_GOV, io_matrix=np.eye(3).tolist() + [row_g, row_Ig])
+    )
+    base = _solve_small_SS(dict(M3_GOV, io_matrix=np.eye(3).tolist()))
+    assert np.abs(ss["resource_constraint_error"]).max() < 1e-6
+    assert np.isclose(ss["p_g"], np.dot(row_g, ss["p_m"]))
+    assert np.isclose(ss["p_Ig"], np.dot(row_Ig, ss["p_m"]))
+    assert np.isclose(ss["p_Ig"] * ss["I_g"], 0.01 * ss["Y"])
+    demand = (
+        ss["C_i"] + np.array(row_g) * ss["G"] + np.array(row_Ig) * ss["I_g"]
+    )
+    assert np.allclose(ss["Y_m"][:-1], demand[:-1], rtol=1e-6)
+    # government outlays are valued at the composite prices
+    assert np.isclose(
+        ss["total_primary_government_outlays"],
+        ss["agg_pension_outlays"]
+        + ss["TR"]
+        + ss["UBI"]
+        + ss["p_g"] * ss["G"]
+        + ss["p_Ig"] * ss["I_g"],
+    )
+    # industry 2 now supplies half of government consumption, so it is a
+    # larger share of value added than when industry 3 supplied all of it
+    va = ss["p_m"] * ss["Y_m"] / ss["Y"]
+    va_base = base["p_m"] * base["Y_m"] / base["Y"]
+    assert va[1] > va_base[1] and va[2] < va_base[2]
+
+
+def test_SS_capital_row_on_last_industry():
+    """
+    A capital-goods row that puts all private investment on industry M
+    gives exactly the steady state without it.
+    """
+    io = np.eye(3).tolist()
+    last = [0.0, 0.0, 1.0]
+    rows = [[0.2, 0.5, 0.3], [0.6, 0.0, 0.4]]
+    base = _solve_small_SS(dict(M3_GOV, io_matrix=io + rows))
+    with_K = _solve_small_SS(dict(M3_GOV, io_matrix=io + rows + [last]))
+    assert base["p_m"][-1] == 1.0
+    assert _numeric_outputs_equal(base, with_K) is None
+
+
+@pytest.mark.parametrize("zeta_K", [0.0, 0.1], ids=["closed", "partly open"])
+def test_SS_capital_from_other_industries(zeta_K):
+    """
+    With private capital goods made by several industries, the capital
+    good is the numeraire: its price is one, industry M's is not. The
+    steady state solves, every industry's goods market clears including
+    industry M's (the Walras check), and foreign-owned capital, a solver
+    unknown, is zeta_K times the excess demand for capital at the world
+    interest rate, with that demand at industry M's price.
+    """
+    row_K = [0.1, 0.3, 0.6]
+    p = _small_SS_params(
+        dict(
+            M3_GOV,
+            zeta_K=[zeta_K],
+            io_matrix=np.eye(3).tolist()
+            + [[0.2, 0.5, 0.3], [0.6, 0.0, 0.4], row_K],
+        )
+    )
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    ss = SS.run_SS(p, client=None)
+    assert np.isclose(np.dot(row_K, ss["p_m"]), 1.0)
+    assert not np.isclose(ss["p_m"][-1], 1.0)
+    assert np.abs(ss["resource_constraint_error"]).max() < 1e-6
+    r_world = p.world_int_rate[-1]
+    w_open = firm.get_w_from_r(r_world, p, "SS", p_mm=ss["p_m"][-1])
+    K_open = sum(
+        firm.get_K(r_world, w_open, ss["L_m"][m], p, "SS", m)
+        for m in range(p.M)
+    )
+    assert np.isclose(
+        ss["K_f"], zeta_K * (K_open - ss["K_d"]), rtol=1e-6, atol=1e-10
+    )
+
+
+def test_SS_trade_by_industry():
+    """
+    With foreign trade by industry, the steady state solves and every
+    industry's goods market clears (the Walras check); exports by
+    industry are worth total exports, and imports are the import content
+    of final demand.
+    """
+    p = _small_SS_params(
+        dict(
+            M3_GOV,
+            zeta_K=[0.1],
+            io_matrix=np.eye(3).tolist()
+            + [[0.2, 0.5, 0.3], [0.6, 0.0, 0.4], [0.1, 0.3, 0.6]],
+            import_shares=[0.1, 0.05, 0.15, 0.2],
+            export_shares=[0.5, 0.3, 0.2],
+        )
+    )
+    assert p.trade_by_industry
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    ss = SS.run_SS(p, client=None)
+    assert np.abs(ss["resource_constraint_error"]).max() < 1e-6
+    X_m = aggregates.get_exports_by_industry(ss["X"], ss["p_m"], p, "SS")
+    assert np.isclose((ss["p_m"] * X_m).sum(), ss["X"], rtol=1e-10)
+    I_f = aggregates.get_I(None, ss["K_f"], ss["K_f"], p, "total_ss")
+    imports = aggregates.get_imports(
+        float(np.dot(ss["p_i"], ss["C_i"])),
+        ss["p_g"] * ss["G"],
+        ss["p_Ig"] * ss["I_g"],
+        ss["I_d"] + I_f,
+        p,
+    )
+    assert np.isclose(ss["imports"], imports, rtol=1e-8)
+
+
+def test_SS_budget_balance_uses_solved_GDP():
+    """
+    With a balanced budget GDP is a root-finder unknown. The final pass
+    of the steady-state solver must use the solved GDP, not transfers
+    over alpha_T (which applies only when transfers are a share of GDP):
+    with public capital, the wrong GDP changed infrastructure and output
+    and left the goods market uncleared.
+    """
+    ss = _solve_small_SS(
+        {
+            "budget_balance": True,
+            "alpha_G": [0.0],
+            "alpha_I": [0.02],
+            "gamma_g": [0.05],
+            "initial_Kg_ratio": 0.01,
+            "initial_guess_r_SS": 0.06,
+        }
+    )
+    assert np.abs(ss["resource_constraint_error"]).max() < 1e-8
+    assert np.isclose(ss["I_g"], 0.02 * ss["Y"])

@@ -195,6 +195,8 @@ class Specifications(paramtools.Parameters):
         self.T = int(self.T)
         self.J = len(self.lambdas)
 
+        self._split_io_matrix()
+
         # The initial household wealth parameters are optional: a null
         # value in the JSON (or None in a revision) means the time path
         # starts from the steady-state distribution of savings, which is
@@ -351,6 +353,7 @@ class Specifications(paramtools.Parameters):
             "delta_tau_annual",
             "cit_rate",
             "inv_tax_credit",
+            "fixed_exports",
         ]
         for item in tp_param_list2:
             param_in = getattr(self, item)
@@ -358,6 +361,17 @@ class Specifications(paramtools.Parameters):
                 param_in, dims=(self.T + self.S, self.M), item=item
             )
             setattr(self, item, param_out)
+        # exports set outside the balance of payments turn on foreign trade
+        # by industry (set here, after their extension over time)
+        if np.any(self.fixed_exports != 0):
+            if self.M > 1:
+                self.trade_by_industry = True
+            else:
+                warnings.warn(
+                    "fixed_exports is used only with several industries; "
+                    "with one industry it is ignored.",
+                    stacklevel=3,
+                )
         # Deal with parameters that vary across consumption good and over time
         tp_param_list3 = ["tau_c"]
         for item in tp_param_list3:
@@ -601,6 +615,126 @@ class Specifications(paramtools.Parameters):
             ubi_nom_array[self.T + 1 :, :, :] = ubi_nom_array[self.T, :, :]
 
         return ubi_nom_array
+
+    def _split_io_matrix(self):
+        """
+        Check the input-output matrix and split it into the rows used
+        by the model.
+
+        ``io_matrix`` has M columns and I, I + 2 or I + 3 rows. The
+        first I rows are the consumption goods; row I + 1 gives the
+        industry shares of the government consumption composite, row
+        I + 2 those of the public infrastructure investment composite,
+        and row I + 3 those of the private capital good. Missing rows
+        put all of that spending on industry M, as the model did before
+        these rows existed.
+
+        The value is read from the ParamTools data rather than from
+        the attribute, so that the split is the same however many
+        times this runs. Sets ``io_matrix`` to the I consumption rows,
+        ``io_matrix_g`` and ``io_matrix_Ig`` to the two government rows
+        and ``io_matrix_K`` to the private capital row (each of length
+        M).
+
+        A matrix that does not have M columns and I, I + 2 or I + 3
+        rows gets a warning rather than an error, since a revision may
+        set M or I before the matching matrix; government spending and
+        private capital goods are then put on industry M. A matrix
+        whose rows do not sum to one also gets a warning, and is used
+        as given.
+
+        """
+        io_full = np.asarray(self.to_array("io_matrix"), dtype=float)
+        last_industry = np.zeros(self.M)
+        last_industry[-1] = 1.0
+        self.io_matrix = io_full
+        self.io_matrix_g = last_industry
+        self.io_matrix_Ig = last_industry.copy()
+        self.io_matrix_K = last_industry.copy()
+        if io_full.ndim != 2 or io_full.shape[1] != self.M:
+            warnings.warn(
+                f"io_matrix should have M={self.M} columns; got shape "
+                f"{io_full.shape}.",
+                stacklevel=3,
+            )
+        elif io_full.shape[0] not in (self.I, self.I + 2, self.I + 3):
+            warnings.warn(
+                "io_matrix should have I rows (consumption goods), I + 2 "
+                "rows (consumption goods, government consumption, "
+                "infrastructure investment) or I + 3 rows (and private "
+                f"capital goods), with I={self.I}; got "
+                f"{io_full.shape[0]} rows.",
+                stacklevel=3,
+            )
+        else:
+            if not np.allclose(io_full.sum(axis=1), 1.0, atol=1e-6):
+                warnings.warn(
+                    "Each row of io_matrix should sum to 1; row sums are "
+                    f"{io_full.sum(axis=1)}.",
+                    stacklevel=3,
+                )
+            self.io_matrix = io_full[: self.I, :]
+            if io_full.shape[0] >= self.I + 2:
+                self.io_matrix_g = io_full[self.I, :]
+                self.io_matrix_Ig = io_full[self.I + 1, :]
+            if io_full.shape[0] == self.I + 3:
+                self.io_matrix_K = io_full[self.I + 2, :]
+        # Government consumption is a guess in the steady-state solver
+        # (and its time path is carried between TPI iterations) only
+        # when industries other than M supply it; otherwise it does not
+        # feed back into industry output and the solvers are unchanged
+        self.G_from_industries = bool(np.any(self.io_matrix_g[:-1] != 0))
+        # When industries other than M supply private capital goods, the
+        # capital good (io_matrix_K) is the numeraire; otherwise good M is
+        # and the model is unchanged
+        self.K_from_industries = bool(np.any(self.io_matrix_K[:-1] != 0))
+        # Foreign trade by industry: final demand has import content
+        # (import_shares, by input-output row) and exports have a
+        # composition (export_shares); exports are net exports plus
+        # imports. Without it (and always with one industry) the whole
+        # foreign balance is net exports of industry M, as before.
+        # read from the ParamTools data, as io_matrix is, so the result is
+        # the same however many times this runs
+        self.import_shares = np.asarray(
+            self.to_array("import_shares"), dtype=float
+        )
+        if self.import_shares.shape != (4,):
+            raise ValueError(
+                "import_shares should have 4 entries (consumption goods, "
+                "government consumption, infrastructure investment, "
+                f"private capital goods); got {self.import_shares.shape}."
+            )
+        x = np.asarray(self.to_array("export_shares"), dtype=float)
+        if x.shape != (self.M,):
+            # the default (one entry) puts exports on industry M; any other
+            # length is a mistake worth flagging
+            if x.shape != (1,) and self.M > 1:
+                warnings.warn(
+                    f"export_shares should have M={self.M} entries; got "
+                    f"{x.shape}. Exports are put on industry M.",
+                    stacklevel=3,
+                )
+            x = last_industry.copy()
+        elif not x.sum() > 0:
+            raise ValueError(
+                "export_shares should sum to 1; they sum to "
+                f"{x.sum()}, so exports have no composition."
+            )
+        elif not np.isclose(x.sum(), 1.0, atol=1e-6):
+            warnings.warn(
+                f"export_shares should sum to 1; they sum to {x.sum()}.",
+                stacklevel=3,
+            )
+        self.export_shares = x
+        if self.M == 1 and np.any(self.import_shares > 0):
+            warnings.warn(
+                "import_shares is used only with several industries; "
+                "with one industry it is ignored.",
+                stacklevel=3,
+            )
+        self.trade_by_industry = self.M > 1 and (
+            bool(np.any(self.import_shares > 0)) or bool(np.any(x[:-1] != 0))
+        )
 
     def _validate_pension_regimes(self, regimes):
         """

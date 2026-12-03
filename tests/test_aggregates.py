@@ -2254,3 +2254,121 @@ def test_get_fdc_fund_reserves_time_path(r_p, spread, ratio, Z0):
     )
     assert np.isclose(revenue[-1], revenue_ss)
     assert np.isclose(transfer[-1], transfer_ss)
+
+
+def test_get_io_prices():
+    """
+    Composite prices are the input-output weighted industry prices; the
+    government goods are priced relative to industry M, so they are
+    exactly one when industry M supplies all of them, even at prices
+    where p_M is not one.
+    """
+    p = Specifications()
+    p.update_specifications(
+        {
+            "M": 2,
+            "I": 2,
+            "alpha_c": [0.5, 0.5],
+            "gamma": [0.3, 0.35],
+            "epsilon": [1.0, 1.0],
+            "Z": [[1.0, 1.0]],
+            "gamma_g": [0.0, 0.0],
+            "cit_rate": [[0.21, 0.21]],
+            "io_matrix": [[0.5, 0.5], [0.2, 0.8], [0.7, 0.3], [0.0, 1.0]],
+        }
+    )
+    p_m = np.array([1.5, 1.2])
+    p_i, p_g, p_Ig = aggr.get_io_prices(p_m, p, "SS")
+    assert np.allclose(p_i, [1.35, 1.26])
+    assert np.isclose(p_g, 0.7 * 1.25 + 0.3)
+    assert p_Ig == 1.0
+    p_m_path = np.array([[1.5, 1.2], [2.0, 1.0], [0.9, 0.9]])
+    p_i, p_g, p_Ig = aggr.get_io_prices(p_m_path, p, "TPI")
+    assert p_i.shape == (3, 2)
+    assert np.allclose(p_i[1], [1.5, 1.2])
+    assert np.allclose(p_g, [0.7 * 1.25 + 0.3, 0.7 * 2.0 + 0.3, 1.0])
+    assert np.array_equal(p_Ig, np.ones(3))
+    with pytest.raises(ValueError):
+        aggr.get_io_prices(p_m, p, "XX")
+
+
+def test_numeraire_price():
+    """
+    With several industries supplying capital, the capital good is the
+    numeraire: its price is the capital row's weighted industry price.
+    Otherwise industry M is the numeraire.
+    """
+    p = Specifications()
+    p.update_specifications(
+        {
+            "M": 2,
+            "I": 1,
+            "alpha_c": [1.0],
+            "gamma": [0.3, 0.35],
+            "epsilon": [1.0, 1.0],
+            "Z": [[1.0, 1.0]],
+            "gamma_g": [0.0, 0.0],
+            "cit_rate": [[0.21, 0.21]],
+            "io_matrix": [[0.5, 0.5], [0.0, 1.0], [0.0, 1.0], [0.3, 0.7]],
+        }
+    )
+    p_m = np.array([1.5, 1.2])
+    assert np.isclose(
+        aggr.numeraire_price(p_m, p, "SS"), 0.3 * 1.5 + 0.7 * 1.2
+    )
+    path = np.array([[1.5, 1.2], [2.0, 1.0]])
+    assert np.allclose(aggr.numeraire_price(path, p, "TPI"), [1.29, 1.3])
+    # with industry M supplying all capital, industry M is the numeraire,
+    # as without the capital row
+    p_M_only = copy.deepcopy(p)
+    p_M_only.update_specifications(
+        {"io_matrix": [[0.5, 0.5], [0.0, 1.0], [0.0, 1.0], [0.0, 1.0]]}
+    )
+    assert np.isclose(aggr.numeraire_price(p_m, p_M_only, "SS"), 1.2)
+    assert np.allclose(
+        aggr.numeraire_price(path, p_M_only, "TPI"), path[:, -1]
+    )
+
+
+def test_trade_by_industry_aggregates():
+    """
+    Imports are the import content of each final-demand category;
+    exports by industry are the fixed exports plus balancing exports in
+    the composition export_shares, and are worth total exports.
+    """
+    p = Specifications()
+    p.update_specifications(
+        {
+            "M": 2,
+            "I": 2,
+            "io_matrix": [[1.0, 0.0], [0.0, 1.0]],
+            "alpha_c": [0.5, 0.5],
+            "c_min": [0.0, 0.0],
+            "epsilon": [1.0, 1.0],
+            "gamma": [0.3, 0.3],
+            "gamma_g": [0.0, 0.0],
+            "cit_rate": [[0.2, 0.2]],
+            "import_shares": [0.1, 0.2, 0.3, 0.4],
+            "export_shares": [0.25, 0.75],
+            "fixed_exports": [[0.1, 0.0]],
+        }
+    )
+    assert np.isclose(
+        aggr.get_imports(1.0, 2.0, 3.0, 4.0, p),
+        0.1 + 0.4 + 0.9 + 1.6,
+    )
+    p_m = np.array([1.2, 0.9])
+    X = 2.0
+    X_m = aggr.get_exports_by_industry(X, p_m, p, "SS")
+    assert np.isclose((p_m * X_m).sum(), X)
+    X_bal = aggr.get_balancing_exports(X, p_m, p, "SS")
+    assert np.isclose(X_bal, X - 1.2 * 0.1)
+    assert np.allclose(
+        X_m - [0.1, 0.0],
+        X_bal / (0.25 * 1.2 + 0.75 * 0.9) * np.array([0.25, 0.75]),
+    )
+    # the time path: prices and values by period
+    p_m_t = np.tile(p_m, (p.T, 1))
+    X_m_t = aggr.get_exports_by_industry(np.ones(p.T) * X, p_m_t, p, "TPI")
+    assert X_m_t.shape == (p.T, 2)
+    assert np.allclose((p_m_t * X_m_t).sum(-1), X)

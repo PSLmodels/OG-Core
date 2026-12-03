@@ -1,7 +1,7 @@
 (Chap_MarkClr)=
 # Market Clearing
 
-  $M+3$ markets must clear in `OG-Core`---the labor market, the private capital market, the government bond market, and $M$ goods markets. By Walras' Law, we only need to use $M+2$ of those market clearing conditions because the remaining one is redundant. In the model, we choose to use the labor, private capital, government bond market, and the first $M-1$ goods market clearing conditions and to ignore the $M$th goods market clearing condition. But we present all $M+3$ market clearing conditions here. Further, the redundant $M$th goods market clearing condition---sometimes referred to as the resource constraint---makes for a nice check on the solution method to see if everything worked.
+  $M+3$ markets must clear in `OG-Core`---the labor market, the private capital market, the government bond market, and $M$ goods markets. By Walras' Law, we only need to use $M+2$ of those market clearing conditions because the remaining one is redundant. In the model, we choose to use the labor, private capital, government bond market, and the first $M-1$ goods market clearing conditions and to ignore the $M$th goods market clearing condition. (On the transition path with several industries, the solution method imposes the $M$th condition within each iteration instead, and the first $M-1$ hold at the solution; see {ref}`SecEqlbNSSsoln`.) But we present all $M+3$ market clearing conditions here. Further, the redundant $M$th goods market clearing condition---sometimes referred to as the resource constraint---makes for a nice check on the solution method to see if everything worked.
 
   We also characterize here the law of motion for total bequests $BQ_t$. Although it is not technically a market clearing condition, one could think of the bequests law of motion as the bequests market clearing condition.
 
@@ -82,6 +82,8 @@
     ED^{K,r^*}_t \equiv K^{r^*}_t - K^d_t \quad\forall t \quad\text{where}\quad K^{r^*}_t\equiv \sum_{m=1}^M K^{r^*}_{m,t}
   ```
 
+  Each industry's capital demand at the world interest rate, $K^{r^*}_{m,t}$, is computed from its labor demand, the world interest rate $r^*_t$, and the wage at which industry $M$'s first order conditions hold at $r^*_t$ with capital and labor alone. With the capital-goods row of the input-output matrix, that wage is evaluated at industry $M$'s price $p_{M,t}$, which is then not one.
+
   Then we assume that total foreign private capital supply $K^f_t$ is a fixed fraction of this excess capital demand at the world interest rate $r^*$.
 
   ```{math}
@@ -109,17 +111,29 @@
     C_{i,t} \equiv \sum_{s=E+1}^{E+S}\sum_{j=1}^{J}\omega_{s,t}\lambda_j c_{i,j,s,t} \quad\forall i,t
   ```
 
-  Because we make a simplifying assumption that only the $M$th industry output can be used as investment, government spending, or government debt, consumption demand equals total output of good $m$ in the first $M-1$ industries.
+  Government consumption and infrastructure investment are also fixed-coefficient composites. Let $\pi_{I+1,m}$ and $\pi_{I+2,m}$ be the shares of industry $m$ used in one unit of those goods. When private capital goods and net international financial flows are assigned to industry $M$ (the default), the first $M-1$ goods-market conditions are
   ```{math}
   :label: EqMarkClrGoods_Mm1
-    Y_{m,t} = C_{m,t} \quad\forall t \quad\text{and}\quad m=1,2,...M-1
+    Y_{m,t} = C_{m,t} + \pi_{I+1,m}G_t + \pi_{I+2,m}I_{g,t} \quad\forall t \quad\text{and}\quad m=1,2,...M-1
   ```
 
-  The output of the $M$th industry can be used for private investment, infrastructure investment, government spending, and government debt.[^M_ind] As such, the market clearing condition in the $M$th industry will look more like the traditional $Y=C+I+G+NX$ expression.[^RCrates_note]
+  If the input-output matrix has a row $\pi_{I+3,m}$ for private capital goods, the capital good is a fixed-coefficient composite as well, and it is the numeraire (see Chapter {ref}`Chap_Firms`). Industries other than $M$ then also produce investment goods, and the first $M-1$ goods-market conditions are
+  ```{math}
+  :label: EqMarkClrGoods_Mm1_K
+    Y_{m,t} = C_{m,t} + \pi_{I+1,m}G_t + \pi_{I+2,m}I_{g,t} + \pi_{I+3,m}I_{M,t} \quad\forall t \quad\text{and}\quad m=1,2,...M-1
+  ```
+  where $I_{M,t}$ is total private investment, defined in {eq}`EqMarkClrGoods_IMt` below. Industry $M$ supplies its own share $\pi_{I+3,M}$ of investment and still meets the foreign flows (unless there is foreign trade by industry, Section {ref}`SecMarkClrTrade`). These are values in units of the numeraire, so in units of industry $M$'s output they are divided by its price $p_{M,t}$:
+  ```{math}
+  :label: EqMarkClrGoods_M_K
+    Y_{M,t} = C_{M,t} + \pi_{I+1,M}G_t + \pi_{I+2,M}I_{g,t} + \pi_{I+3,M}I_{M,t} + \frac{r_{p,t} K^f_t + r_{p,t}D^f_t - (K^f_{t+1} - K^f_t) - \bigl(D^f_{t+1} - D^f_t\bigr) - RM_t - FA_t}{p_{M,t}} \quad\forall t
+  ```
+  Without that row, $\pi_{I+3,m}=0$ for $m<M$, $\pi_{I+3,M}=1$ and $p_{M,t}=1$, and these are the conditions {eq}`EqMarkClrGoods_Mm1` and {eq}`EqMarkClrGoods_M` below.
+
+  By default, industry $M$ additionally produces all private capital goods and absorbs the modeled net international financial flows.[^M_ind] As such, the market clearing condition in the $M$th industry will look more like the traditional $Y=C+I+G+NX$ expression.[^RCrates_note]
 
   ```{math}
   :label: EqMarkClrGoods_M
-    Y_{M,t} = C_{M,t} + I_{M,t} + I_{g,t} + G_t + r_{p,t} K^f_t + r_{p,t}D^f_t - (K^f_{t+1} - K^f_t) - \bigl(D^f_{t+1} - D^f_t\bigr) - RM_t \quad\forall t
+    Y_{M,t} = C_{M,t} + \pi_{I+1,M}G_t + \pi_{I+2,M}I_{g,t} + I_{M,t} + r_{p,t} K^f_t + r_{p,t}D^f_t - (K^f_{t+1} - K^f_t) - \bigl(D^f_{t+1} - D^f_t\bigr) - RM_t - FA_t \quad\forall t
   ```
   where
   ```{math}
@@ -136,6 +150,31 @@
   Similarly, we must subtract off the foreign purchases of new government debt $D^f_{t+1} - D^f_t$ and aggregate remittances $RM_t$ as shown in the second term in parentheses and the last term, respectively, on the right-hand-side of {eq}`EqMarkClrGoods_M`. The new foreign purchases of government debt are part of $I_{g,t}$ and $G_t$, as they are functions of GDP $Y_t$, as shown in {eq}`EqUnbalGBC_Gt`, {eq}`EqUnbalGBC_Igt`, and the government budget constraint {eq}`EqUnbalGBCbudgConstr`. Foreign lending relaxes the resource constraint. And aggregate remittances are part of aggregate consumption $C_t$ and also relax the resource constraint.
 
   Net exports (imports) of capital in the form of foreign private capital inflows $K^f_t$, foreign holdings of government debt $D^f_t$, and remittances $RM_t$ are clearly accounted for in {eq}`EqMarkClrGoods_M`. Foreign remittances received by domestic households are described in Section {ref}`SecHHremit` of Chapter {ref}`Chap_House`.
+
+  (SecMarkClrTrade)=
+  #### Foreign trade by industry
+
+  Above, every foreign flow is met by industry $M$: the foreign balance is industry $M$'s net exports. With foreign trade by industry, part of each final-demand category is imported and exports come from several industries. Let $s_C$, $s_G$, $s_{Ig}$ and $s_K$ be the import shares of consumption goods, government consumption, infrastructure investment and private investment (`import_shares`), and $x_m$ the composition of exports by industry (`export_shares`, summing to one). Imports and exports, in units of the numeraire, are
+  ```{math}
+  :label: EqMarkClrTrade_IM
+    IM_t = s_C\sum_{m=1}^M p_{m,t}C_{m,t} + s_G\, p_{g,t}G_t + s_{Ig}\, p_{I_g,t}I_{g,t} + s_K I_{M,t}, \qquad X_t = NX_t + IM_t
+  ```
+  where $p_{g,t}$ and $p_{I_g,t}$ are the prices of the government goods, $I_{M,t}$ is total private investment {eq}`EqMarkClrGoods_IMt`, and net exports are the foreign flows of {eq}`EqMarkClrGoods_M`:
+  ```{math}
+  :label: EqMarkClrTrade_NX
+    NX_t = r_{p,t} K^f_t + r_{p,t}D^f_t - (K^f_{t+1} - K^f_t) - \bigl(D^f_{t+1} - D^f_t\bigr) - RM_t - FA_t
+  ```
+  Exports of industry $m$ are fixed exports $X^{fix}_{m,t}$ (`fixed_exports`, for example sales under long-term contracts; zero by default) plus balancing exports in the composition $x_m$:
+  ```{math}
+  :label: EqMarkClrTrade_Xm
+    X_{m,t} = x_m\frac{X_t - \sum_{m'=1}^M p_{m',t}X^{fix}_{m',t}}{\sum_{m'=1}^M x_{m'}p_{m',t}} + X^{fix}_{m,t}
+  ```
+  so that $\sum_m p_{m,t}X_{m,t} = X_t$. Every industry's goods market, including industry $M$'s, then clears with the domestic shares of final demand and its exports:
+  ```{math}
+  :label: EqMarkClrTrade_Goods
+    Y_{m,t} = (1-s_C)C_{m,t} + (1-s_G)\pi_{I+1,m}G_t + (1-s_{Ig})\pi_{I+2,m}I_{g,t} + (1-s_K)\pi_{I+3,m}I_{M,t} + X_{m,t} \quad\forall t \quad\text{and}\quad m=1,2,...M
+  ```
+  where, without the capital-goods row, $\pi_{I+3,m}=0$ for $m<M$ and $\pi_{I+3,M}=1$. Summed over industries at their prices, these give the same economy-wide resource constraint as {eq}`EqMarkClrGoods_Mm1_K` and {eq}`EqMarkClrGoods_M_K`. The stationarized conditions have the same form: $X_t$, $IM_t$ and $X^{fix}_{m,t}$ are stationarized like the other aggregates, and the flows in $NX_t$ as in {eq}`EqStnrzMarkClrGoods_M`. Imports are valued at domestic industry prices, as perfect substitutes for domestic output, and $x_m$ are quantity shares. The value of exports $X_t$ is an extra unknown of the steady state and an outer-loop path of the transition. With the defaults (no imports, all exports from industry $M$, no fixed exports) these are the conditions above.
 
 
 (SecMarkClrBQ)=
@@ -158,6 +197,6 @@
 
   [^indif_KD_note]: By assuming that households are indifferent between the savings allocation to private capital $K^d_t$ and government bonds $D^d_t$, we avoid the need for another state variable in the solution method. In our approach the allocation between the two types of capital is simply a residual of the exogenous proportion $\zeta_K$ of total private captial $K_t$ allocated to foreigners implied by equations {eq}`EqMarkClr_zetaK` and {eq}`EqMarkClr_KtKdKf` and a residual of the exogenous proportion $\zeta_D$ of total government bonds $D_t$ allocated to foreigners implied by equations {eq}`EqMarkClr_zetaD` and {eq}`EqMarkClr_DtDdDf`.
 
-  [^M_ind]: Our assumption that only the $M$th industry output can be used as investment, government spending, and government debt is a strong one. However, it greatly simplifies our equilibrium solution method in the transition path. Intuitively, think of an economy that has two industries---delivery services and trucks. The delivery services industry uses trucks and labor to produce its output. The trucks industry uses trucks and labor to produce its output. Both industries face depreciation of their capital (trucks). But only in the trucks industry can the output be used for both consumption and investment.
+  [^M_ind]: Our assumption that only the $M$th industry output can be used as investment, government spending, and government debt is a strong one. However, it greatly simplifies our equilibrium solution method in the transition path. Intuitively, think of an economy that has two industries---delivery services and trucks. The delivery services industry uses trucks and labor to produce its output. The trucks industry uses trucks and labor to produce its output. Both industries face depreciation of their capital (trucks). But only in the trucks industry can the output be used for both consumption and investment. The optional last rows of the input-output matrix relax this assumption for government consumption, infrastructure investment and private capital goods ({eq}`EqMarkClrGoods_Mm1_K`).
 
   [^RCrates_note]: Because we treat household return $r_{p,t}$ as an average between the return on private capital $r_{K,t}$ and the return on government bonds $r_{gov,t}$ in {eq}`eq_portfolio_return`, and because this return is actually given to households in the budget constraint {eq}`EqHHBC`, it is required for market clearing that the return paid to foreign suppliers of private capital $K^f_t$ and foreign holders of government bonds $D^f_t$ be paid that same average return $r_{p,t}$.

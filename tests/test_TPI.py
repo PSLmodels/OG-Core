@@ -12,6 +12,7 @@ module contains the following tests:
     - test_run_TPI_serial_no_client(), 1 parameterization
 """
 
+import copy
 import multiprocessing
 from distributed import Client, LocalCluster
 import pytest
@@ -22,6 +23,7 @@ import sys
 import json
 from types import SimpleNamespace
 from ogcore import SS, TPI, utils, solvers
+from ogcore import aggregates as aggr
 from ogcore.parameters import Specifications
 
 NUM_WORKERS = min(multiprocessing.cpu_count(), 4)
@@ -1469,6 +1471,112 @@ def test_run_TPI_anderson_initial_wealth(tmpdir, dask_client):
     assert rc.max() < p.RC_TPI
 
 
+M3_GOV_TPI = {
+    "frisch": 0.41,
+    "cit_rate": [[0.21, 0.25, 0.35]],
+    "M": 3,
+    "I": 3,
+    "epsilon": [1.0, 1.0, 1.0],
+    "gamma": [0.3, 0.35, 0.4],
+    "gamma_g": [0.1, 0.05, 0.15],
+    "alpha_c": [0.2, 0.4, 0.4],
+    "c_min": [0.0, 0.0, 0.0],
+    "initial_guess_r_SS": 0.11,
+    "initial_guess_TR_SS": 0.07,
+    "alpha_I": [0.01],
+    "initial_Kg_ratio": 0.01,
+    "debt_ratio_ss": 1.5,
+    "io_matrix": np.vstack(
+        [np.eye(3), [[0.2, 0.5, 0.3], [0.6, 0.0, 0.4]]]
+    ).tolist(),
+    "TPI_outer_method": "anderson",
+    "nu": 0.2,
+}
+
+
+@pytest.mark.local
+def test_run_TPI_government_from_industries(tmpdir):
+    """
+    With government consumption and infrastructure bought from several
+    industries, the transition path converges with the Anderson outer
+    loop; the goods market of every industry clears in every period, the
+    government goods are priced from industry prices, and government
+    consumption feeding industry output agrees with the budget's.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(M3_GOV_TPI)
+    p.update_specifications(test_params)
+    assert p.G_from_industries
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    TPI.ENFORCE_SOLUTION_CHECKS = True
+    ss_outputs = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss_outputs, f)
+    tpi = TPI.run_TPI(p, client=None)
+    rc = np.abs(np.asarray(tpi["resource_constraint_error"])[: p.T - 1])
+    assert rc.max() < p.RC_TPI
+    # p_g is reported at the prices the last iteration started from
+    # (those of the budget, as p_i is) and p_m after its final update, so
+    # they agree to the outer loop's tolerance
+    p_m = np.asarray(tpi["p_m"])
+    assert np.allclose(
+        tpi["p_g"],
+        (p_m / p_m[:, -1:]) @ np.array([0.2, 0.5, 0.3]),
+        rtol=1e-4,
+    )
+    assert np.allclose(
+        tpi["p_Ig"] * tpi["I_g"], p.alpha_I[: p.T] * tpi["Y"], rtol=1e-8
+    )
+
+
+@pytest.mark.local
+@pytest.mark.parametrize("zeta_K", [0.0, 0.1], ids=["closed", "partly open"])
+def test_run_TPI_capital_from_industries(tmpdir, zeta_K):
+    """
+    With private capital goods made by several industries, the transition
+    path converges with the Anderson outer loop; every industry's goods
+    market clears in every period (including industry M's: the Walras
+    check), and the capital good is the numeraire in every period.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(M3_GOV_TPI)
+    test_params["zeta_K"] = [zeta_K]
+    test_params["io_matrix"] = test_params["io_matrix"] + [[0.1, 0.3, 0.6]]
+    # solve tightly, beyond the 35 iterations of the small test
+    # configuration, so the check on the goods markets is meaningful
+    test_params["maxiter"] = 250
+    test_params["mindist_TPI"] = 1e-5
+    p.update_specifications(test_params)
+    assert p.K_from_industries
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    TPI.ENFORCE_SOLUTION_CHECKS = True
+    ss_outputs = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss_outputs, f)
+    tpi = TPI.run_TPI(p, client=None)
+    rc = np.abs(np.asarray(tpi["resource_constraint_error"])[: p.T - 1])
+    assert rc.max() < p.RC_TPI
+    # the capital good is the numeraire in every period
+    p_m = np.asarray(tpi["p_m"])[: p.T]
+    assert np.allclose(p_m @ np.array([0.1, 0.3, 0.6]), 1.0)
+
+
 class _ReachedTPILoop(Exception):
     """Sentinel raised in place of the household inner loop."""
 
@@ -1771,3 +1879,234 @@ def test_run_TPI_fdc_return_wedge(tmpdir):
     assert tp_r["fdc_fund_reserves"][0] == 0.0
     assert ss_r["fdc_fund_revenue"] > 0.0
     _check_fdc_fund_reserve_path(tp_r, ss_r, growth, tG1)
+
+
+def test_run_TPI_steady_state_is_fixed_point(tmpdir, monkeypatch):
+    """
+    With several industries, nothing varying over time, and the economy
+    starting at the steady state, the transition path stays at the steady
+    state: its equations and starting guesses agree with the steady
+    state's. A starting guess for the wage and interest rate built from
+    the aggregates with the last industry's factor shares fails this.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(
+        {
+            "frisch": 0.41,
+            "cit_rate": [[0.21, 0.25, 0.35]],
+            "M": 3,
+            "I": 3,
+            "epsilon": [1.0, 1.0, 1.0],
+            "gamma": [0.3, 0.35, 0.4],
+            "gamma_g": [0.1, 0.05, 0.15],
+            "alpha_c": [0.2, 0.4, 0.4],
+            "c_min": [0.0, 0.0, 0.0],
+            "initial_guess_r_SS": 0.11,
+            "initial_guess_TR_SS": 0.07,
+            "alpha_I": [0.01],
+            "initial_Kg_ratio": 0.01,
+            "debt_ratio_ss": 1.5,
+            "io_matrix": np.eye(3).tolist(),
+            "constant_demographics": True,
+            "maxiter": 2,
+        }
+    )
+    p.update_specifications(test_params)
+    # tax functions that do not vary over time
+    for name in ("etr_params", "mtrx_params", "mtry_params"):
+        x = getattr(p, name)
+        for t in range(len(x)):
+            x[t] = x[-1]
+    monkeypatch.setattr(SS, "ENFORCE_SOLUTION_CHECKS", False)
+    monkeypatch.setattr(TPI, "ENFORCE_SOLUTION_CHECKS", False)
+    ss = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss, f)
+    # start at the steady state: debt, public capital and government
+    # consumption at their steady-state values
+    p.update_specifications(
+        {
+            "initial_debt_ratio": float(ss["D"] / ss["Y"]),
+            "initial_Kg_ratio": float(ss["K_g"] / ss["Y"]),
+            "initial_foreign_debt_ratio": float(ss["D_f"] / ss["D"]),
+            "alpha_G": [float(ss["G"] / ss["Y"])],
+        }
+    )
+    tpi = TPI.run_TPI(p, client=None)
+    for k in ["r", "w", "r_p", "B", "L", "K", "D", "Y", "BQ", "TR"]:
+        assert np.allclose(
+            np.asarray(tpi[k])[: p.T], ss[k], rtol=1e-6, atol=1e-9
+        ), k
+    assert np.allclose(np.asarray(tpi["p_m"])[: p.T], ss["p_m"], rtol=1e-6)
+
+
+TRADE_ROWS_K = [[0.2, 0.5, 0.3], [0.6, 0.0, 0.4], [0.1, 0.3, 0.6]]
+TRADE_SHARES = dict(
+    import_shares=[0.1, 0.05, 0.15, 0.2], export_shares=[0.5, 0.3, 0.2]
+)
+
+
+def _trade_specs(out_dir, baseline=True, baseline_dir=None, **updates):
+    """A three-industry model with constant demographics and tax
+    functions, for the trade tests."""
+    p = Specifications(
+        baseline=baseline,
+        baseline_dir=out_dir if baseline_dir is None else baseline_dir,
+        output_base=out_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(M3_GOV_TPI)
+    test_params["io_matrix"] = np.eye(3).tolist() + TRADE_ROWS_K
+    test_params["zeta_K"] = [0.1]
+    test_params["constant_demographics"] = True
+    test_params.update(updates)
+    p.update_specifications(test_params)
+    for name in ("etr_params", "mtrx_params", "mtry_params"):
+        x = getattr(p, name)
+        for t in range(len(x)):
+            x[t] = x[-1]
+    return p
+
+
+def _save_ss(p, ss):
+    utils.mkdirs(os.path.join(p.output_base, "SS"))
+    with open(os.path.join(p.output_base, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss, f)
+
+
+def _start_at_ss(p, ss, debt_scale=1.0, **updates):
+    """Initial conditions at the steady state (debt scaled)."""
+    p.update_specifications(
+        {
+            "initial_debt_ratio": debt_scale * float(ss["D"] / ss["Y"]),
+            "initial_Kg_ratio": float(ss["K_g"] / ss["Y"]),
+            "initial_foreign_debt_ratio": float(ss["D_f"] / ss["D"]),
+            "alpha_G": [float(ss.get("p_g", 1.0) * ss["G"] / ss["Y"])],
+            **updates,
+        }
+    )
+
+
+@pytest.mark.local
+@pytest.mark.parametrize(
+    "updates,force_trade",
+    [
+        (dict(TRADE_SHARES), False),
+        (dict(import_shares=[0.0] * 4, export_shares=[0.0, 0.0, 1.0]), True),
+        (dict(TRADE_SHARES, zeta_K=[0.0]), False),
+        (dict(TRADE_SHARES, fixed_exports=[[0.0, 0.02, 0.0]]), False),
+    ],
+    ids=[
+        "imports and exports",
+        "trade code path, no imports",
+        "closed economy",
+        "fixed exports",
+    ],
+)
+def test_run_TPI_steady_state_is_fixed_point_trade(
+    tmpdir, monkeypatch, updates, force_trade
+):
+    """
+    With foreign trade by industry, the steady state clears every
+    industry's market, exports by industry are worth total exports, and
+    one iteration of the transition path from the steady state returns
+    it. With no imports and all exports from industry M, the trade code
+    path gives the same steady state as the model without it.
+    """
+    monkeypatch.setattr(SS, "ENFORCE_SOLUTION_CHECKS", False)
+    monkeypatch.setattr(TPI, "ENFORCE_SOLUTION_CHECKS", False)
+    p = _trade_specs(os.path.join(tmpdir, "baseline"), maxiter=2, **updates)
+    if force_trade:
+        # the trade code path, also when the parameters do not need it
+        p.trade_by_industry = True
+    assert p.trade_by_industry
+    ss = SS.run_SS(p, client=None)
+    assert np.abs(ss["resource_constraint_error"]).max() < 1e-6
+    # exports by industry are worth total exports
+    X_m = aggr.get_exports_by_industry(ss["X"], ss["p_m"], p, "SS")
+    assert np.isclose((ss["p_m"] * X_m).sum(), ss["X"], rtol=1e-10)
+    if force_trade:
+        p0 = copy.deepcopy(p)
+        p0.trade_by_industry = False
+        ss0 = SS.run_SS(p0, client=None)
+        for k in ["r", "w", "Y", "K", "K_f", "C", "G"]:
+            assert np.allclose(ss[k], ss0[k], rtol=1e-6, atol=1e-9), k
+        assert np.allclose(ss["Y_m"], ss0["Y_m"], rtol=1e-6)
+    _save_ss(p, ss)
+    _start_at_ss(p, ss)
+    if force_trade:
+        p.trade_by_industry = True
+    tpi = TPI.run_TPI(p, client=None)
+    for k in ["r", "w", "r_p", "B", "L", "K", "D", "Y", "BQ", "TR"]:
+        assert np.allclose(
+            np.asarray(tpi[k])[: p.T], ss[k], rtol=1e-6, atol=1e-9
+        ), k
+    assert np.allclose(np.asarray(tpi["p_m"])[: p.T], ss["p_m"], rtol=1e-6)
+    assert np.abs(tpi["resource_constraint_error"]).max() < 1e-5
+    assert np.allclose(tpi["X"], ss["X"], rtol=1e-6, atol=1e-6 * ss["Y"])
+
+
+@pytest.mark.local
+def test_run_TPI_trade_off_steady_state(tmpdir, monkeypatch):
+    """
+    With foreign trade by industry and the economy starting away from the
+    steady state (more government debt), the transition path converges
+    with Anderson as the outer update, every industry's market clears,
+    and exports move along the path.
+    """
+    monkeypatch.setattr(SS, "ENFORCE_SOLUTION_CHECKS", False)
+    monkeypatch.setattr(TPI, "ENFORCE_SOLUTION_CHECKS", True)
+    p = _trade_specs(os.path.join(tmpdir, "baseline"), **TRADE_SHARES)
+    ss = SS.run_SS(p, client=None)
+    _save_ss(p, ss)
+    _start_at_ss(
+        p, ss, debt_scale=1.2, TPI_outer_method="anderson", nu=0.2, maxiter=250
+    )
+    assert p.trade_by_industry
+    tpi = TPI.run_TPI(p, client=None)
+    assert np.abs(tpi["resource_constraint_error"]).max() < 1e-4
+    assert np.ptp(tpi["X"][:20]) > 1e-4
+    assert np.allclose(tpi["X"][-1], ss["X"], rtol=1e-3)
+
+
+@pytest.mark.local
+def test_run_TPI_reform_turns_trade_on(tmpdir, monkeypatch):
+    """
+    A reform that turns on foreign trade by industry from a baseline
+    without it: the reform's steady state starts exports as a baseline
+    does (the baseline has no exports unknown) and solves, and its
+    transition from the baseline's start converges with Anderson with
+    every industry's market clearing.
+    """
+    monkeypatch.setattr(SS, "ENFORCE_SOLUTION_CHECKS", False)
+    monkeypatch.setattr(TPI, "ENFORCE_SOLUTION_CHECKS", False)
+    base_dir = os.path.join(tmpdir, "baseline")
+    p = _trade_specs(base_dir, maxiter=2)
+    assert not p.trade_by_industry
+    ss = SS.run_SS(p, client=None)
+    _save_ss(p, ss)
+    _start_at_ss(p, ss)
+    TPI.run_TPI(p, client=None)
+    assert "X" not in ss
+    reform_dir = os.path.join(tmpdir, "reform")
+    p_r = _trade_specs(
+        reform_dir, baseline=False, baseline_dir=base_dir, **TRADE_SHARES
+    )
+    _start_at_ss(p_r, ss, TPI_outer_method="anderson", nu=0.2, maxiter=250)
+    assert p_r.trade_by_industry
+    ss_r = SS.run_SS(p_r, client=None)
+    assert np.abs(ss_r["resource_constraint_error"]).max() < 1e-6
+    assert "X" in ss_r
+    _save_ss(p_r, ss_r)
+    monkeypatch.setattr(TPI, "ENFORCE_SOLUTION_CHECKS", True)
+    tpi_r = TPI.run_TPI(p_r, client=None)
+    assert np.abs(tpi_r["resource_constraint_error"]).max() < 1e-4

@@ -15,6 +15,94 @@ from ogcore import tax, pensions
 """
 
 
+def get_io_prices(p_m, p, method):
+    r"""
+    Prices of the composite goods made from industry outputs with the
+    fixed coefficients of the input-output matrix: the consumption
+    goods, the government consumption good, and the public
+    infrastructure investment good.
+
+    .. math::
+        p_{i,t} = \sum_{m=1}^{M}\pi_{i,m}p_{m,t}, \quad
+        p_{g,t} = \sum_{m=1}^{M}\pi_{I+1,m}p_{m,t}, \quad
+        p_{I_g,t} = \sum_{m=1}^{M}\pi_{I+2,m}p_{m,t}
+
+    The government goods are priced with industry prices relative to
+    the numeraire (``numeraire_price``). At a solution the numeraire's
+    price is one, so this changes nothing there, but when the numeraire
+    good supplies all of a government good it makes that good's price
+    exactly one, whatever the current solver guess of the prices.
+
+    Args:
+        p_m (array_like): industry prices, length M for the steady
+            state or T x M (or (T + S) x M) for the time path
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' for the steady state or 'TPI' for the time
+            path
+
+    Returns:
+        (tuple): composite prices:
+
+            * p_i (array_like): consumption good prices, length I or
+              T x I
+            * p_g (scalar or array_like): price of the government
+              consumption good
+            * p_Ig (scalar or array_like): price of the public
+              infrastructure investment good
+
+    """
+    p_m = np.asarray(p_m)
+    if method == "SS":
+        # government goods are priced relative to the numeraire, so that
+        # their price is exactly one when the numeraire good supplies all
+        # of them, even at a solver guess where its price is not one
+        p_rel = p_m / numeraire_price(p_m, p, "SS")
+        return (
+            np.dot(p.io_matrix, p_m),
+            np.dot(p.io_matrix_g, p_rel),
+            np.dot(p.io_matrix_Ig, p_rel),
+        )
+    if method == "TPI":
+        p_rel = p_m / numeraire_price(p_m, p, "TPI")[:, None]
+        return (
+            (p.io_matrix[np.newaxis, :, :] * p_m[:, np.newaxis, :]).sum(
+                axis=2
+            ),
+            (p.io_matrix_g[np.newaxis, :] * p_rel).sum(axis=1),
+            (p.io_matrix_Ig[np.newaxis, :] * p_rel).sum(axis=1),
+        )
+    raise ValueError("method must be 'SS' or 'TPI'")
+
+
+def numeraire_price(p_m, p, method):
+    r"""
+    Price of the numeraire at industry prices ``p_m``: industry M's
+    output, or, when several industries make the private capital good
+    (row I + 3 of the input-output matrix), the capital good, a fixed
+    bundle of industries' output whose price is
+
+    .. math::
+        \sum_{m=1}^{M}\pi_{I+3,m}p_{m,t}
+
+    Args:
+        p_m (array_like): industry prices, length M for the steady
+            state or T x M (or (T + S) x M) for the time path
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' for the steady state or 'TPI' for the time
+            path
+
+    Returns:
+        price (scalar or array_like): price of the numeraire, a scalar
+            for the steady state or one value per period
+    """
+    p_m = np.asarray(p_m)
+    if p.K_from_industries:
+        if method == "SS":
+            return np.dot(p.io_matrix_K, p_m)
+        return (p_m * p.io_matrix_K[np.newaxis, :]).sum(axis=1)
+    return p_m[-1] if method == "SS" else p_m[:, -1]
+
+
 def get_L(n, p, method):
     r"""
     Calculate aggregate labor supply.
@@ -636,7 +724,7 @@ def revenue(
     bq_tax_liab = tax.bequest_tax_liab(r, b, bq, 0, None, method, p)
     w_tax_liab = tax.wealth_tax_liab(r, b, 0, None, method, p)
     if method == "SS":
-        p_i = np.dot(p.io_matrix, p_m)
+        p_i, _, _ = get_io_prices(p_m, p, "SS")
         pop_weights = p.omega_SS
         iit_payroll_tax_revenue = (inc_pay_tax_liab * pop_weights).sum()
         agg_pension_outlays = (pension_benefits * pop_weights).sum()
@@ -647,10 +735,7 @@ def revenue(
             tax.cons_tax_liab(c, p_i, p, method) * pop_weights
         ).sum()
     elif method == "TPI":
-        p_i = (
-            np.tile(p.io_matrix.reshape(1, p.I, p.M), (p.T, 1, 1))
-            * np.tile(p_m[: p.T, :].reshape(p.T, 1, p.M), (1, p.I, 1))
-        ).sum(axis=2)
+        p_i, _, _ = get_io_prices(p_m[: p.T, :], p, "TPI")
         pop_weights = p.omega[: p.T, :, :]
         iit_payroll_tax_revenue = (
             (inc_pay_tax_liab * pop_weights).sum(1).sum(1)
@@ -821,6 +906,97 @@ def get_r_p(r, r_gov, p_m, K_vec, K_g, D, MPKg_vec, p, method):
     return np.squeeze(r_p)
 
 
+def get_imports(C_value, G_value, Ig_value, K_value, p):
+    r"""
+    Imports: the import content of each final-demand category, in value.
+
+    .. math::
+        IM_t = s_C\, C_t + s_G\, p_{g,t} G_t + s_{Ig}\, p_{Ig,t} I_{g,t}
+        + s_K\, I_t
+
+    Args:
+        C_value (array_like): value of consumption at producer prices
+        G_value (array_like): value of government consumption
+        Ig_value (array_like): value of public infrastructure investment
+        K_value (array_like): value of private investment (domestic and
+            foreign-owned)
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        imports (array_like): value of imports
+
+    """
+    s = p.import_shares
+    return s[0] * C_value + s[1] * G_value + s[2] * Ig_value + s[3] * K_value
+
+
+def get_fixed_exports(p, method):
+    """
+    Exports of each industry's output set outside the balance of
+    payments (``fixed_exports``, quantities in model units, for example
+    sales under long-term contracts).
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' (the last period's values) or 'TPI' (the
+            first T periods)
+
+    Returns:
+        Xfix (Numpy array): fixed exports by industry, shape (M,) or
+            (T, M)
+
+    """
+    if method == "SS":
+        return np.asarray(p.fixed_exports)[-1, :]
+    return np.asarray(p.fixed_exports)[: p.T, :]
+
+
+def get_exports_by_industry(X, p_m, p, method):
+    r"""
+    Exports of each industry's output. Exports of total value
+    :math:`X_t` are the fixed exports plus balancing exports in the
+    composition ``export_shares``.
+
+    .. math::
+        X_{m,t} = x_m \frac{X_t - \sum_{m'} p_{m',t} X^{fix}_{m',t}}
+        {\sum_{m'} x_{m'} p_{m',t}} + X^{fix}_{m,t}
+
+    Args:
+        X (array_like): value of exports, net exports plus imports
+        p_m (array_like): industry prices (last axis industries)
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' or 'TPI', for the fixed exports
+
+    Returns:
+        X_m (array_like): quantity of each industry's output exported
+
+    """
+    p_m = np.asarray(p_m)
+    Xfix = get_fixed_exports(p, method)
+    p_X = (p_m * p.export_shares).sum(axis=-1)
+    X_bal = np.asarray(X) - (p_m * Xfix).sum(axis=-1)
+    return (X_bal / p_X)[..., np.newaxis] * p.export_shares + Xfix
+
+
+def get_balancing_exports(X, p_m, p, method):
+    """
+    Value of the exports that balance the foreign account: total exports
+    less the fixed exports, valued at industry prices.
+
+    Args:
+        X (array_like): value of exports, net exports plus imports
+        p_m (array_like): industry prices (last axis industries)
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' or 'TPI'
+
+    Returns:
+        X_bal (array_like): value of the balancing exports
+
+    """
+    Xfix = get_fixed_exports(p, method)
+    return np.asarray(X) - (np.asarray(p_m) * Xfix).sum(axis=-1)
+
+
 def resource_constraint(Y, C, G, I_d, I_g, net_capital_flows, RM, foreign_aid):
     r"""
     Compute the error in the resource constraint.
@@ -838,9 +1014,13 @@ def resource_constraint(Y, C, G, I_d, I_g, net_capital_flows, RM, foreign_aid):
         Y (array_like): aggregate output by industry
         C (array_like): aggregate consumption by industry
         G (array_like): aggregate government spending by industry
-        I_d (array_like): aggregate private investment from domestic households
+        I_d (array_like): private investment demand for each industry
+            (domestic, and foreign-owned too when several industries
+            make the capital good)
         I_g (array_like): investment in government capital
-        net_capital_flows (array_like): net capital outflows
+        net_capital_flows (array_like): net capital outflows met by each
+            industry, in its units (net of foreign investment when it is
+            counted in I_d)
         RM (array_like): aggregate remittances
         foreign_aid (array_like): foreign aid payments
 
