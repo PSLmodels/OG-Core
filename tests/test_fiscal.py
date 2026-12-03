@@ -489,7 +489,8 @@ def test_D_G_path_composite_prices(budget_balance):
     paths are those of the default call. Since alpha_G is a share of GDP
     in value, and the closure rule targets the debt ratio, a price of G
     other than one changes the quantity of G but not its value p_g * G
-    or the debt path.
+    or the debt path, given infrastructure spending of the same value
+    at its own price.
     """
     p = Specifications()
     p.update_specifications(
@@ -507,13 +508,14 @@ def test_D_G_path_composite_prices(budget_balance):
     r = np.ones(p.T + p.S) * 0.05
     p.g_n = np.ones(p.T + p.S) * 0.02
     zeros = np.zeros_like(TR)
+    I_g = 0.01 * Y[: len(TR)]
     dg_fixed_values = (
         Y,
         Revenue,
         zeros,
         zeros,
         TR,
-        zeros,
+        I_g,
         zeros[: p.T],
         Gbaseline,
         0.59,
@@ -525,9 +527,11 @@ def test_D_G_path_composite_prices(budget_balance):
     for a, b in zip(default, unit):
         assert np.array_equal(a, b)
     price = 1.25
+    # the same infrastructure spending in value at a price of 0.8
+    dg_priced = dg_fixed_values[:5] + (I_g / 0.8,) + dg_fixed_values[6:]
     priced = fiscal.D_G_path(
         r,
-        dg_fixed_values,
+        dg_priced,
         p,
         p_g=np.ones(p.T + p.S) * price,
         p_Ig=np.ones(p.T + p.S) * 0.8,

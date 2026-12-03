@@ -34,12 +34,12 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0, p_g=None, p_Ig=None):
             1 \quad\text{if}\quad t < T_{G1} \\
             \frac{e^{g_y}(1+\tilde{g}_{n,t+1})[\rho_{d}\alpha_{D}
             \hat{Y}_{t}+(1-\rho_{d})\hat{D}_{t}]-(1+r_{gov,t})
-            \hat{D}_{t}-\hat{TR}_{t}-\hat{UBI}_t+\hat{Rev}_{t}}
-            {\alpha_g \hat{Y}_t}
+            \hat{D}_{t}-p_{I_g,t}\hat{I}_{g,t}-\hat{TR}_{t}-\hat{UBI}_t
+            +\hat{Rev}_{t}}{\alpha_g \hat{Y}_t}
             \quad\text{if}\quad T_{G1}\leq t<T_{G2} \\
             \frac{e^{g_y}(1+\tilde{g}_{n,t+1})\alpha_{D}\hat{Y}_{t}
-            -(1+r_{gov,t})\hat{D}_{t}-\hat{TR}_{t}-\hat{UBI}_t
-            +\hat{Rev}_{t}}{\alpha_g \hat{Y}_t}
+            -(1+r_{gov,t})\hat{D}_{t}-p_{I_g,t}\hat{I}_{g,t}-\hat{TR}_{t}
+            -\hat{UBI}_t+\hat{Rev}_{t}}{\alpha_g \hat{Y}_t}
             \quad\text{if}\quad t \geq T_{G2}
             \end{cases} \\
             &\text{and}\quad g_{tr,t} = 1 \quad\forall t \\

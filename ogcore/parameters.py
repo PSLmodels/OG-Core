@@ -610,9 +610,9 @@ class Specifications(paramtools.Parameters):
         by the model.
 
         ``io_matrix`` has M columns and either I rows (one per
-        consumption good) or I + 2 rows, where row I gives the
+        consumption good) or I + 2 rows, where row I + 1 gives the
         industry shares of the government consumption composite and
-        row I + 1 those of the public infrastructure investment
+        row I + 2 those of the public infrastructure investment
         composite. Missing government rows put all of that spending on
         industry M, as the model did before these rows existed.
 
@@ -622,11 +622,11 @@ class Specifications(paramtools.Parameters):
         and ``io_matrix_g`` and ``io_matrix_Ig`` to the two government
         rows (each of length M).
 
-        A matrix that does not have M columns and I or I + 2 rows, or
-        whose rows do not sum to one, gets a warning rather than an
-        error, as before these rows existed, since a revision may set M
-        or I before the matching matrix. Such a matrix is kept as given
-        and government spending is put on industry M.
+        A matrix that does not have M columns and I or I + 2 rows gets
+        a warning rather than an error, since a revision may set M or I
+        before the matching matrix; government spending is then put on
+        industry M. A matrix whose rows do not sum to one also gets a
+        warning, and is used as given.
 
         """
         io_full = np.asarray(self.to_array("io_matrix"), dtype=float)

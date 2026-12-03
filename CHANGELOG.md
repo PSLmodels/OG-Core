@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With a balanced budget (`budget_balance=True`), the steady state's final pass used transfers over `alpha_T` as GDP instead of the GDP the root finder solved for. With public infrastructure (`alpha_I`, `gamma_g`) or remittances this left the goods market uncleared and moved the reported steady state (in a small test case GDP was 2.4 percent too high and the resource constraint error 3.5e-4). It now uses the solved GDP; results without these terms are unchanged.
 
 ### Changed
-- None for existing calibrations: an `io_matrix` with only the I consumption rows (including the default 1 x 1 matrix) puts government consumption and infrastructure on industry M, as before, and gives the same results as version 0.25.2 to the last digit. A matrix of the wrong shape, or with rows that do not sum to one, is accepted with a warning, as before (a revision may set M or I before the matching matrix).
+- None for existing calibrations: an `io_matrix` with only the I consumption rows (including the default 1 x 1 matrix) puts government consumption and infrastructure on industry M, as before, and gives the same results as version 0.25.2 to the last digit, apart from the balanced-budget fix above. A matrix of the wrong shape, or with rows that do not sum to one, is accepted with a new warning (a revision may set M or I before the matching matrix).
 
 ## [0.25.2] - 2026-11-23
 

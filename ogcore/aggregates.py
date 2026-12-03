@@ -24,8 +24,8 @@ def get_io_prices(p_m, p, method):
 
     .. math::
         p_{i,t} = \sum_{m=1}^{M}\pi_{i,m}p_{m,t}, \quad
-        p_{g,t} = \sum_{m=1}^{M}\pi_{g,m}p_{m,t}, \quad
-        p_{I_g,t} = \sum_{m=1}^{M}\pi_{I_g,m}p_{m,t}
+        p_{g,t} = \sum_{m=1}^{M}\pi_{I+1,m}p_{m,t}, \quad
+        p_{I_g,t} = \sum_{m=1}^{M}\pi_{I+2,m}p_{m,t}
 
     The government goods are priced with industry prices relative to
     industry M, the numeraire. At a solution $p_{M,t}=1$, so this
