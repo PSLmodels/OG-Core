@@ -1771,3 +1771,70 @@ def test_run_TPI_fdc_return_wedge(tmpdir):
     assert tp_r["fdc_fund_reserves"][0] == 0.0
     assert ss_r["fdc_fund_revenue"] > 0.0
     _check_fdc_fund_reserve_path(tp_r, ss_r, growth, tG1)
+
+
+def test_run_TPI_steady_state_is_fixed_point(tmpdir, monkeypatch):
+    """
+    With several industries, nothing varying over time, and the economy
+    starting at the steady state, the transition path stays at the steady
+    state: its equations and starting guesses agree with the steady
+    state's. A starting guess for the wage and interest rate built from
+    the aggregates with the last industry's factor shares fails this.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(
+        {
+            "frisch": 0.41,
+            "cit_rate": [[0.21, 0.25, 0.35]],
+            "M": 3,
+            "I": 3,
+            "epsilon": [1.0, 1.0, 1.0],
+            "gamma": [0.3, 0.35, 0.4],
+            "gamma_g": [0.1, 0.05, 0.15],
+            "alpha_c": [0.2, 0.4, 0.4],
+            "c_min": [0.0, 0.0, 0.0],
+            "initial_guess_r_SS": 0.11,
+            "initial_guess_TR_SS": 0.07,
+            "alpha_I": [0.01],
+            "initial_Kg_ratio": 0.01,
+            "debt_ratio_ss": 1.5,
+            "io_matrix": np.eye(3).tolist(),
+            "constant_demographics": True,
+            "maxiter": 2,
+        }
+    )
+    p.update_specifications(test_params)
+    # tax functions that do not vary over time
+    for name in ("etr_params", "mtrx_params", "mtry_params"):
+        x = getattr(p, name)
+        for t in range(len(x)):
+            x[t] = x[-1]
+    monkeypatch.setattr(SS, "ENFORCE_SOLUTION_CHECKS", False)
+    monkeypatch.setattr(TPI, "ENFORCE_SOLUTION_CHECKS", False)
+    ss = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss, f)
+    # start at the steady state: debt, public capital and government
+    # consumption at their steady-state values
+    p.update_specifications(
+        {
+            "initial_debt_ratio": float(ss["D"] / ss["Y"]),
+            "initial_Kg_ratio": float(ss["K_g"] / ss["Y"]),
+            "initial_foreign_debt_ratio": float(ss["D_f"] / ss["D"]),
+            "alpha_G": [float(ss["G"] / ss["Y"])],
+        }
+    )
+    tpi = TPI.run_TPI(p, client=None)
+    for k in ["r", "w", "r_p", "B", "L", "K", "D", "Y", "BQ", "TR"]:
+        assert np.allclose(
+            np.asarray(tpi[k])[: p.T], ss[k], rtol=1e-6, atol=1e-9
+        ), k
+    assert np.allclose(np.asarray(tpi["p_m"])[: p.T], ss["p_m"], rtol=1e-6)

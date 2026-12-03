@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- `run_TPI` could fail to solve the transition with several industries: its starting guess for the wage and interest rate used total output, capital and labor with the last industry's factor shares, so when that industry's capital share was far from the economy's the solver diverged. The guess now uses the last industry's own output, capital and labor. Single-industry results are unchanged.
+
 ## [0.25.2] - 2026-11-23
 
 ### Added
