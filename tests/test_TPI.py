@@ -1788,6 +1788,8 @@ def test_run_TPI_nan_distance_not_converged(tmpdir, monkeypatch):
     utils.mkdirs(os.path.join(tmpdir, "SS"))
     with open(os.path.join(tmpdir, "SS", "SS_vars.pkl"), "wb") as f:
         pickle.dump(ss, f)
+    # earlier tests in this module turn the solution checks off
+    monkeypatch.setattr(TPI, "ENFORCE_SOLUTION_CHECKS", True)
     monkeypatch.setattr(
         TPI.utils,
         "pct_diff_func",

@@ -1709,6 +1709,8 @@ def test_SS_nan_resource_constraint_fails(tmpdir, monkeypatch):
     p = Specifications(baseline=True, num_workers=1, output_base=tmpdir)
     with open(os.path.join(CUR_PATH, "testing_params.json")) as f:
         p.update_specifications(json.load(f))
+    # other tests may leave the solution checks off
+    monkeypatch.setattr(SS, "ENFORCE_SOLUTION_CHECKS", True)
     monkeypatch.setattr(
         SS.aggr,
         "resource_constraint",
