@@ -1566,3 +1566,38 @@ def test_fdc_labor_wedge_linkage(linkage):
         assert np.all(wedge[:R] > cost[:R])
     else:
         assert np.allclose(wedge, cost)
+
+
+@pytest.mark.parametrize("linkage", [False, True])
+def test_fdc_from_payroll_household(linkage):
+    """
+    With fdc_from_payroll, the government pays the contribution: the
+    household's net flow is only the benefit it receives, and the
+    labor FOC has no contribution cost, only the accrual term when
+    pension_FOC_linkage is true.
+    """
+    p = _fdc_on_specs(0.1)
+    p.update_specifications({"pension_FOC_linkage": linkage})
+    j = 0
+    n = np.full(p.S, 0.4)
+    e = np.squeeze(p.e[-1, :, j])
+    cons = np.linspace(0.5, 1.0, p.S)
+    rho = np.squeeze(p.rho[-1, :, j])
+    fdc = household.get_fdc(0.04, 1.0, n, e, j, p, "SS")
+    paid = household.fdc_labor_wedge(cons, 1.0, fdc, rho, p.beta[j], p)
+    cost = -household.marg_ut_cons(cons, p.sigma) * fdc.dcontrib_dn
+    assert np.any(cost < 0)
+    p.fdc_from_payroll = True
+    assert household.fdc_from_payroll(p)
+    # the accounts themselves do not change
+    fdc2 = household.get_fdc(0.04, 1.0, n, e, j, p, "SS")
+    assert np.allclose(fdc2.contrib, fdc.contrib)
+    assert np.allclose(fdc2.benefit, fdc.benefit)
+    assert np.allclose(household.fdc_net_flow(fdc2, p), -fdc.benefit)
+    assert np.allclose(household.fdc_net_flow(fdc2), fdc.contrib - fdc.benefit)
+    wedge = household.fdc_labor_wedge(cons, 1.0, fdc2, rho, p.beta[j], p)
+    assert np.allclose(wedge, paid - cost)
+    if linkage:
+        assert np.all(wedge[: fdc.R] > 0)
+    else:
+        assert np.all(wedge == 0)

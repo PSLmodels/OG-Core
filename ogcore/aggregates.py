@@ -267,6 +267,43 @@ def _fdc_owed_terms(fdc, p, method):
     return terms / (1.0 + p.g_n_ss)
 
 
+def get_fdc_payroll_transfer(fdc, p, method):
+    r"""
+    Contributions to funded defined contribution (FDC) accounts that
+    the government pays to the FDC fund, when ``p.fdc_from_payroll`` is
+    true. Households then pay only the payroll tax and the government
+    credits their accounts out of its revenue:
+
+    .. math::
+        \hat{X}^{fdc}_{t} = \sum_{s=E+1}^{E+S}\sum_{j=1}^{J}
+        \hat{\omega}_{j,s,t}\hat{C}_{j,s,t}
+
+    where $\hat{C}_{j,s,t}$ is the contribution credited to the
+    account of the household of group j and age s in period t.
+
+    Args:
+        fdc (pensions.FDCLifetime, pensions.FDCPath, or None): the
+            accounts, None when the pillar is off
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' (with ``fdc`` a ``pensions.FDCLifetime``
+            by age and group) or 'TPI' (with ``fdc`` a
+            ``pensions.FDCPath``)
+
+    Returns:
+        X (scalar or Numpy array): the government's payment to the
+            fund, a scalar in the steady state and length T on the
+            time path; 0.0 when the pillar is off or households pay
+            the contributions
+    """
+    if fdc is None or not getattr(p, "fdc_from_payroll", False):
+        return 0.0
+    if method == "TPI":
+        return (fdc.contrib * p.omega[: p.T, :, :]).sum(axis=(1, 2))
+    if method != "SS":
+        raise ValueError(f"method must be 'SS' or 'TPI', got {method!r}")
+    return (fdc.contrib * p.omega_SS).sum()
+
+
 def get_fdc_spread(fdc, p, method):
     r"""
     Spread the funded defined contribution (FDC) fund earns on the

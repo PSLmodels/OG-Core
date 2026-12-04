@@ -3695,3 +3695,84 @@ def test_fdc_bequeathable_tpi():
     assert np.allclose(out[:, -1, :], 1.0)
     p0 = Specifications()
     assert np.allclose(pensions.fdc_bequeathable_tpi(bq, r_p, p0), bq)
+
+
+def test_fdc_tau_by_income_group():
+    """
+    A regime may give fdc_tau as a list with one rate per lifetime
+    income group: fdc_tau is then by period, age, and group, a group
+    with a rate of zero pays no contributions and holds no account, and
+    the other groups contribute at their own rates.
+    """
+    p = Specifications()
+    rates = [0.1] * (p.J - 1) + [0.0]
+    rates[0] = 0.05
+    p.update_specifications(
+        {"pension_regimes": [{"year": p.start_year, "fdc_tau": rates}]}
+    )
+    assert p.fdc_tau.shape == (p.T + p.S, p.S, p.J)
+    assert np.allclose(p.fdc_tau, np.array(rates))
+    e, n = np.ones((p.S, p.J)), np.full((p.S, p.J), 0.5)
+    fdc = pensions.fdc_ss(0.04, 1.0, e, n, p)
+    assert np.all(fdc.contrib[:, -1] == 0)
+    assert np.all(fdc.holdings[:, -1] == 0)
+    assert np.all(fdc.benefit[:, -1] == 0)
+    assert np.all(fdc.contrib[: fdc.R, 0] > 0)
+    # same labor income, so contributions are in proportion to the rates
+    assert np.allclose(fdc.contrib[:, 1], 2 * fdc.contrib[:, 0])
+    # on the time path, each group's cohorts read their own rate
+    acct = pensions.fdc_lifetime(1.0, e[:, 0], n[:, 0], 0.04, 3, 1, p)
+    assert np.allclose(acct.contrib, fdc.contrib[:, 1])
+    # with no group given, the rate is the lambda-weighted average
+    avg = pensions.fdc_lifetime(1.0, e[:, 0], n[:, 0], 0.04, None, None, p)
+    rate = np.dot(rates, p.lambdas.ravel())
+    assert np.allclose(avg.contrib[: avg.R], rate * 0.5)
+
+
+def test_fdc_tau_single_value_applies_to_every_group():
+    """
+    A single fdc_tau (the base value, or a single number in a regime)
+    applies to every lifetime income group.
+    """
+    p = Specifications()
+    p.update_specifications({"fdc_tau": 0.08})
+    assert p.fdc_tau.shape == (p.T + p.S, p.S, p.J)
+    assert np.all(p.fdc_tau == 0.08)
+    p.update_specifications(
+        {"pension_regimes": [{"year": p.start_year, "fdc_tau": 0.1}]}
+    )
+    assert np.all(p.fdc_tau == 0.1)
+
+
+def test_fdc_tau_by_income_group_wrong_length_raises():
+    p = Specifications()
+    with pytest.raises(ValueError, match="a single number or a list of J"):
+        p.update_specifications(
+            {
+                "pension_regimes": [
+                    {"year": p.start_year, "fdc_tau": [0.1, 0.0]}
+                ]
+            }
+        )
+
+
+def test_fdc_tau_array_forms():
+    """
+    fdc_tau_array accepts a single number, an array by period and age
+    (as in objects saved before the rate varied by income group), and
+    an array by period and group.
+    """
+    p = Specifications()
+    shape = (p.T + p.S, p.S, p.J)
+    p.fdc_tau = 0.1
+    assert pensions.fdc_tau_array(p).shape == shape
+    by_age = np.tile(np.linspace(0.0, 0.1, p.S), (p.T + p.S, 1))
+    p.fdc_tau = by_age
+    out = pensions.fdc_tau_array(p)
+    assert out.shape == shape
+    assert np.all(out == by_age[:, :, np.newaxis])
+    by_group = np.tile(np.linspace(0.0, 0.1, p.J), (p.T + p.S, 1))
+    p.fdc_tau = by_group
+    out = pensions.fdc_tau_array(p)
+    assert out.shape == shape
+    assert np.all(out == by_group[:, np.newaxis, :])

@@ -4130,10 +4130,26 @@
     },
     "pension_FOC_linkage": {
         "title": "Households value the pension benefit their labor earns",
-        "description": "Whether the household's first order condition for labor supply includes the value of the additional pension benefit that an extra unit of labor earns. When false, households choose labor as if their pension benefits did not depend on their earnings, although benefits are still computed from actual earnings. Pension contributions that come out of household income (the funded defined contribution pillar, fdc_tau) enter the labor first order condition regardless of this setting.",
+        "description": "Whether the household's first order condition for labor supply includes the value of the additional pension benefit that an extra unit of labor earns. When false, households choose labor as if their pension benefits did not depend on their earnings, although benefits are still computed from actual earnings. Pension contributions that come out of household income (the funded defined contribution pillar, fdc_tau, unless fdc_from_payroll is true) enter the labor first order condition regardless of this setting.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
         "notes": "Currently affects only the funded defined contribution (FDC) pillar, whose accrual term (the value of the annuity bought by a marginal contribution) is included in the labor first order condition only when this is true. The pay-as-you-go systems (US Social Security, Defined Benefits, Notional Defined Contribution, Points System, and the hybrid systems) do not yet include an accrual term in the labor first order condition, so this setting does not affect them.",
+        "type": "bool",
+        "value": [
+            {
+                "value": false
+            }
+        ],
+        "validators": {
+           "choice": {"choices": [true, false]}
+            }
+    },
+    "fdc_from_payroll": {
+        "title": "Funded defined contribution accounts are financed from payroll tax revenue",
+        "description": "Whether contributions to funded defined contribution (FDC) accounts are paid by the government out of its revenue rather than by households out of their income. When false (the default), households pay fdc_tau of the labor income in the FDC earnings band on top of any payroll tax. When true, households pay only the payroll tax (tau_payroll); the government credits each account with fdc_tau of the household's labor income in the FDC earnings band and pays that amount to the FDC fund, so the contributions are a government outlay.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Only used when fdc_tau is positive. When true, the contribution does not come out of the household budget and adds no cost to the labor first order condition; with pension_FOC_linkage true, the household still values the annuity that the contribution credited for an extra unit of labor buys. The accounts, their return, and their annuities are the same as when households pay the contributions. The model does not check that the payroll tax a household pays covers the contribution credited to its account.",
         "type": "bool",
         "value": [
             {
@@ -4168,7 +4184,7 @@
         "description": "Share of labor income in the funded defined contribution (FDC) earnings band that households pay into individual FDC accounts before the retirement age. Accounts earn the FDC return r_fdc = r_p - r_fdc_wedge (the household portfolio return r_p less the wedge r_fdc_wedge) and, at the retirement age, buy an actuarially fair life annuity. The FDC pillar runs alongside whichever pension_system is selected; a rate of zero (the default) turns it off. Under the 'Hybrid DB-FDC' pension_system, the FDC earnings band is the labor income between db_earn_cap_factor and dc_earn_cap_factor times avg_labor_inc_t1_model_units, and fdc_tau should be positive.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are not government revenue and benefits are not government outlays: the accounts are held by a fund outside the government budget.",
+        "notes": "A single base value, the same for every lifetime income group; changes by birth cohort or calendar year are entered through pension_regimes, where the rate may be a single number or a list with one value per lifetime income group (a rate of zero keeps a group out of the pillar). Internally expanded to an array by model period, age, and lifetime income group. Contributions are not government revenue and benefits are not government outlays: the accounts are held by a fund outside the government budget. With fdc_from_payroll true, the government pays the contributions to the fund instead of households.",
         "type": "float",
         "value": [
             {
