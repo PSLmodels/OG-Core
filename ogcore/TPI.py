@@ -1275,6 +1275,7 @@ def run_TPI(p, client=None):
         * np.tile(p_m.reshape(p.T + p.S, 1, p.M), (1, p.I, 1))
     ).sum(axis=2)
     p_tilde = aggr.get_ptilde(p_i[:, :], p.tau_c[:, :], p.alpha_c, "TPI")
+    _, p_g, p_Ig = aggr.get_io_prices(p_m, p, "TPI")
     # path for interest rates
     r = np.zeros_like(Y)
     r[: p.T] = np.squeeze(
@@ -1327,6 +1328,10 @@ def run_TPI(p, client=None):
     # Foreign aid is alpha_FA * Y, or the baseline path scaled by
     # alpha_bs_FA if baseline_spending=True
     foreign_aid = fiscal.get_foreign_aid(Y[: p.T], FAbaseline, p, "TPI")
+    # guess of government consumption used for the output of the
+    # industries that supply it, when these include industries other
+    # than M (see the TPI loop)
+    G_guess = G.copy()
     if p.baseline:
         K_g0 = p.initial_Kg_ratio * Y[0]
     else:
@@ -1453,6 +1458,8 @@ def run_TPI(p, client=None):
             * np.tile(p_m.reshape(p.T + p.S, 1, p.M), (1, p.I, 1))
         ).sum(axis=2)
         p_tilde = aggr.get_ptilde(p_i[:, :], p.tau_c[:, :], p.alpha_c, "TPI")
+        # prices of the government consumption and infrastructure goods
+        _, p_g, p_Ig = aggr.get_io_prices(p_m, p, "TPI")
 
         # Initialize Euler errors
         euler_errors = np.zeros((p.T + p.S, 2 * p.S, p.J))
@@ -1680,7 +1687,13 @@ def run_TPI(p, client=None):
             fdc_fund_revenue = fdc_fund_payment - fdc_fund_transfer
         w_open = firm.get_w_from_r(p.world_int_rate[: p.T], p, "TPI")
 
-        # Find output, labor demand, capital demand for M-1 industries
+        # Find output, labor demand, capital demand for M-1 industries.
+        # Their output meets the demands for the consumption goods and,
+        # at the previous iteration's paths, for the government
+        # consumption and infrastructure investment goods given by the
+        # input-output matrix. Industry M uses the labor and capital
+        # left over, and its output is the residual that clears the
+        # market for goods.
         L_vec = np.zeros((p.T, p.M))
         K_vec = np.zeros((p.T, p.M))
         C_vec = np.zeros((p.T, p.I))
@@ -1690,7 +1703,9 @@ def run_TPI(p, client=None):
         Y_vec = (
             np.tile(p.io_matrix.reshape(1, p.I, p.M), (p.T, 1, 1))
             * np.tile(C_vec[: p.T, :].reshape(p.T, p.I, 1), (1, 1, p.M))
-        ).sum(axis=1)
+        ).sum(axis=1) + I_g[: p.T, np.newaxis] * p.io_matrix_Ig
+        if p.G_from_industries:
+            Y_vec = Y_vec + G_guess[: p.T, np.newaxis] * p.io_matrix_g
         for m_ind in range(p.M - 1):
             KYrat_m = firm.get_KY_ratio(
                 r[: p.T], p_m[: p.T, :], p, "TPI", m_ind
@@ -1766,7 +1781,7 @@ def run_TPI(p, client=None):
             ndc_rates,
         )
         total_tax_revenue[: p.T] = total_tax_rev
-        I_g = fiscal.get_I_g(Y[: p.T], Ig_baseline, p, "TPI")
+        I_g = fiscal.get_I_g(Y[: p.T], Ig_baseline, p, "TPI", p_Ig)
         foreign_aid = fiscal.get_foreign_aid(Y[: p.T], FAbaseline, p, "TPI")
         if p.baseline:
             K_g0 = p.initial_Kg_ratio * Y[0]
@@ -1792,8 +1807,25 @@ def run_TPI(p, client=None):
             debt_service,
             new_borrowing_f,
         ) = fiscal.D_G_path(
-            r, dg_fixed_values, p, fdc_fund_revenue=fdc_fund_revenue
+            r,
+            dg_fixed_values,
+            p,
+            fdc_fund_revenue=fdc_fund_revenue,
+            p_g=p_g,
+            p_Ig=p_Ig,
         )
+        # When industries other than M supply government consumption,
+        # the guess of G feeds their output, so G is an outer-loop
+        # variable: its distance from the budget's G counts toward
+        # convergence (absolute when small, since G can cross zero)
+        G_dist = []
+        if p.G_from_industries:
+            G_dist = list(
+                np.abs(G[: p.T] - G_guess[: p.T])
+                / np.maximum(
+                    np.maximum(np.abs(G[: p.T]), np.abs(G_guess[: p.T])), 1.0
+                )
+            )
 
         rnew = r.copy()
         rnew[: p.T] = np.squeeze(
@@ -1910,6 +1942,8 @@ def run_TPI(p, client=None):
             p,
             "TPI",
             fdc_fund_revenue,
+            p_g=p_g[: p.T],
+            p_Ig=p_Ig[: p.T],
         )
         RM = aggr.get_RM(Y[: p.T], p, "TPI")
         RM = np.concatenate([RM, np.ones(p.S) * RM[-1]])
@@ -1928,6 +1962,10 @@ def run_TPI(p, client=None):
             BQ[: p.T] = utils.convex_combo(BQnew[: p.T], BQ[: p.T], p.nu)
             if not p.baseline_spending:
                 TR[: p.T] = utils.convex_combo(TR_new[: p.T], TR[: p.T], p.nu)
+            if p.G_from_industries:
+                G_guess[: p.T] = utils.convex_combo(
+                    G[: p.T], G_guess[: p.T], p.nu
+                )
         else:
             # Accelerated outer step on the packed macro/price vector
             # {r_p, r, w, p_m, BQ[, TR][, B0]}; the update rule (Anderson)
@@ -1957,6 +1995,12 @@ def run_TPI(p, client=None):
             # x_next ~= gx (e.g. Anderson's undamped first step), so it is
             # overridden with this to avoid declaring false convergence.
             accel_dist = float(np.max(utils.pct_diff_func(gx, x)))
+            if p.G_from_industries:
+                # G is accelerated with the prices, but its distance is
+                # measured on its own scale (G_dist)
+                accel_dist = max(accel_dist, float(np.max(G_dist)))
+                blocks.append((G_guess, G))
+                x, gx = solvers.pack_outer_vars(blocks, p.T)
             # Anchored/trust-region control: grow the radius after an improving
             # accelerated step and shrink it (resetting the memory) after a
             # worsening one, using the residual trend as the accept/reject
@@ -2063,6 +2107,7 @@ def run_TPI(p, client=None):
             )
             + list(utils.pct_diff_func(BQnew[: p.T], BQ[: p.T]).flatten())
             + list(utils.pct_diff_func(TR_new[: p.T], TR[: p.T]))
+            + G_dist
         ).max()
         if outer_updater is not None:
             # accelerated methods: use the true residual accel_dist, computed
@@ -2232,9 +2277,11 @@ def run_TPI(p, client=None):
         debt_service_f[: p.T],
         p,
     )
-    # Fill in arrays, noting that M-1 industries only produce consumption goods
-    G_vec = np.zeros((p.T, p.M))
-    G_vec[:, -1] = G[: p.T]
+    # Fill in arrays: the input-output matrix maps consumption goods,
+    # government consumption, and infrastructure investment into
+    # demands for industry output; private investment and the foreign
+    # sector flows are in units of industry M
+    G_vec = G[: p.T, np.newaxis] * p.io_matrix_g
     # Map consumption goods back to demands for production goods
     C_m_vec = (
         np.tile(p.io_matrix.reshape(1, p.I, p.M), (p.T, 1, 1))
@@ -2242,8 +2289,7 @@ def run_TPI(p, client=None):
     ).sum(axis=1)
     I_d_vec = np.zeros((p.T, p.M))
     I_d_vec[:, -1] = I_d[: p.T]
-    I_g_vec = np.zeros((p.T, p.M))
-    I_g_vec[:, -1] = I_g[: p.T]
+    I_g_vec = I_g[: p.T, np.newaxis] * p.io_matrix_Ig
     net_capital_outflows_vec = np.zeros((p.T, p.M))
     net_capital_outflows_vec[:, -1] = net_capital_outflows[: p.T]
     RM_vec = np.zeros((p.T, p.M))
@@ -2318,8 +2364,8 @@ def run_TPI(p, client=None):
         "total_government_outlays": (
             TR[: p.T, ...]
             + UBI[: p.T, ...]
-            + G[: p.T, ...]
-            + I_g[: p.T, ...]
+            + p_g[: p.T, ...] * G[: p.T, ...]
+            + p_Ig[: p.T, ...] * I_g[: p.T, ...]
             + debt_service[: p.T, ...]
             + agg_pension_outlays[: p.T, ...]
         ),
@@ -2327,8 +2373,8 @@ def run_TPI(p, client=None):
             agg_pension_outlays[: p.T, ...]
             + TR[: p.T, ...]
             + UBI[: p.T, ...]
-            + G[: p.T, ...]
-            + I_g[: p.T, ...]
+            + p_g[: p.T, ...] * G[: p.T, ...]
+            + p_Ig[: p.T, ...] * I_g[: p.T, ...]
         ),
         "total_tax_revenue": total_tax_revenue[: p.T, ...],
         "business_tax_revenue": business_tax_revenue[: p.T, ...],
@@ -2351,6 +2397,8 @@ def run_TPI(p, client=None):
         "w": w[: p.T, ...],
         "p_m": p_m[: p.T, ...],
         "p_i": p_i[: p.T, ...],
+        "p_g": p_g[: p.T, ...],
+        "p_Ig": p_Ig[: p.T, ...],
         "p_tilde": p_tilde[: p.T, ...],
         "b_sp1": bmat_splus1[: p.T, ...],
         "b_s": bmat_s[: p.T, ...],

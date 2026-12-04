@@ -15,6 +15,65 @@ from ogcore import tax, pensions
 """
 
 
+def get_io_prices(p_m, p, method):
+    r"""
+    Prices of the composite goods made from industry outputs with the
+    fixed coefficients of the input-output matrix: the consumption
+    goods, the government consumption good, and the public
+    infrastructure investment good.
+
+    .. math::
+        p_{i,t} = \sum_{m=1}^{M}\pi_{i,m}p_{m,t}, \quad
+        p_{g,t} = \sum_{m=1}^{M}\pi_{I+1,m}p_{m,t}, \quad
+        p_{I_g,t} = \sum_{m=1}^{M}\pi_{I+2,m}p_{m,t}
+
+    The government goods are priced with industry prices relative to
+    industry M, the numeraire. At a solution $p_{M,t}=1$, so this
+    changes nothing there, but it makes $p_{g,t}$ and $p_{I_g,t}$
+    exactly one when industry M supplies all of the good, whatever the
+    current solver guess of $p_{M,t}$.
+
+    Args:
+        p_m (array_like): industry prices, length M for the steady
+            state or T x M (or (T + S) x M) for the time path
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' for the steady state or 'TPI' for the time
+            path
+
+    Returns:
+        (tuple): composite prices:
+
+            * p_i (array_like): consumption good prices, length I or
+              T x I
+            * p_g (scalar or array_like): price of the government
+              consumption good
+            * p_Ig (scalar or array_like): price of the public
+              infrastructure investment good
+
+    """
+    p_m = np.asarray(p_m)
+    if method == "SS":
+        # government goods are priced relative to industry M, the
+        # numeraire, so that their price is exactly one when industry M
+        # supplies all of them, even at a solver guess with p_M != 1
+        p_rel = p_m / p_m[-1]
+        return (
+            np.dot(p.io_matrix, p_m),
+            np.dot(p.io_matrix_g, p_rel),
+            np.dot(p.io_matrix_Ig, p_rel),
+        )
+    if method == "TPI":
+        p_rel = p_m / p_m[:, -1:]
+        return (
+            (p.io_matrix[np.newaxis, :, :] * p_m[:, np.newaxis, :]).sum(
+                axis=2
+            ),
+            (p.io_matrix_g[np.newaxis, :] * p_rel).sum(axis=1),
+            (p.io_matrix_Ig[np.newaxis, :] * p_rel).sum(axis=1),
+        )
+    raise ValueError("method must be 'SS' or 'TPI'")
+
+
 def get_L(n, p, method):
     r"""
     Calculate aggregate labor supply.
@@ -636,7 +695,7 @@ def revenue(
     bq_tax_liab = tax.bequest_tax_liab(r, b, bq, 0, None, method, p)
     w_tax_liab = tax.wealth_tax_liab(r, b, 0, None, method, p)
     if method == "SS":
-        p_i = np.dot(p.io_matrix, p_m)
+        p_i, _, _ = get_io_prices(p_m, p, "SS")
         pop_weights = p.omega_SS
         iit_payroll_tax_revenue = (inc_pay_tax_liab * pop_weights).sum()
         agg_pension_outlays = (pension_benefits * pop_weights).sum()
@@ -647,10 +706,7 @@ def revenue(
             tax.cons_tax_liab(c, p_i, p, method) * pop_weights
         ).sum()
     elif method == "TPI":
-        p_i = (
-            np.tile(p.io_matrix.reshape(1, p.I, p.M), (p.T, 1, 1))
-            * np.tile(p_m[: p.T, :].reshape(p.T, 1, p.M), (1, p.I, 1))
-        ).sum(axis=2)
+        p_i, _, _ = get_io_prices(p_m[: p.T, :], p, "TPI")
         pop_weights = p.omega[: p.T, :, :]
         iit_payroll_tax_revenue = (
             (inc_pay_tax_liab * pop_weights).sum(1).sum(1)

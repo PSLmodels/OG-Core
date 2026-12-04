@@ -237,7 +237,7 @@ _Out-of-Range Action:_ error
 
 
 ####  `io_matrix`  
-_Description:_ Input-output matrix used to map production outputs into consumption goods using a fixed coefficient model.  This matrix has dimensions I x M, where I is the number of distinct consumption goods and M is the number of distinct production goods.  The sum each row of this matrix must be 1.  
+_Description:_ Input-output matrix used to map production outputs into consumption and government goods using a fixed coefficient model. This matrix has M columns and either I rows or I + 2 rows. The first I rows give the industry shares of each consumption good. If present, row I + 1 gives the industry shares of government consumption and row I + 2 those of public infrastructure investment; without these two rows, government consumption and infrastructure investment are all bought from industry M. Entries are nonnegative and each row must sum to 1.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 1.0  
 _Out-of-Range Action:_ error  

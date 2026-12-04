@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0] - Unreleased
+
+### Added
+- `io_matrix` can have two more rows after the I consumption-good rows: the industry shares of government consumption (row I + 1) and of public infrastructure investment (row I + 2). Industries other than M then produce for government consumption and infrastructure as well as for households. Government consumption and infrastructure investment are quantities of these composite goods, with prices `p_g` and `p_Ig` (new outputs of the steady state and the time path) made from the industry prices; the government budget, `total_government_outlays` and `total_primary_government_outlays` value them at these prices, and `alpha_G` and `alpha_I` remain shares of GDP in value, as are the government ratios in the model-fit table and in `output_plots.plot_gdp_ratio`. When industries other than M supply government consumption, it is an extra unknown of the steady-state solver and an outer-loop path on the time path (accelerated with the prices under Anderson).
+- `Specifications` keeps the consumption rows in `io_matrix` and the government rows in the new attributes `io_matrix_g` and `io_matrix_Ig`, and sets `G_from_industries`. `aggregates.get_io_prices` gives the composite prices. `fiscal.get_G_ss`, `fiscal.get_TR`, `fiscal.get_I_g` and `fiscal.D_G_path` take the composite prices as optional keyword arguments.
+
+### Fixed
+- With a balanced budget (`budget_balance=True`), the steady state's final pass used transfers over `alpha_T` as GDP instead of the GDP the root finder solved for. With public infrastructure (`alpha_I`, `gamma_g`) or remittances this left the goods market uncleared and moved the reported steady state (in a small test case GDP was 2.4 percent too high and the resource constraint error 3.5e-4). It now uses the solved GDP; results without these terms are unchanged.
+
+### Changed
+- None for existing calibrations: an `io_matrix` with only the I consumption rows (including the default 1 x 1 matrix) puts government consumption and infrastructure on industry M, as before, and gives the same results as version 0.25.2 to the last digit, apart from the balanced-budget fix above. A matrix of the wrong shape, or with rows that do not sum to one, is accepted with a new warning (a revision may set M or I before the matching matrix).
+
 ## [0.25.2] - 2026-11-23
 
 ### Added
