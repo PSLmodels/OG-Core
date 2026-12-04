@@ -135,10 +135,10 @@ def cohort_array(name, p, by_j=False):
 
     After ``Specifications.compute_default_params`` the cohort pension
     parameters (``retire``, ``avg_earn_num_years``, ``yr_contrib``,
-    ``tau_p``, ``k_ret``, ``indR``, ``fdc_tau``, ``r_fdc_wedge``) are
+    ``tau_p``, ``k_ret``, ``indR``, ``r_fdc_wedge``) are
     (T + S) x S arrays holding, for the household of age s in period t,
-    the value that applies to its birth cohort, and ``alpha_db`` is
-    (T + S) x S x J.
+    the value that applies to its birth cohort, and ``alpha_db`` and
+    ``fdc_tau`` are (T + S) x S x J.
     This helper also accepts the forms a caller may set by hand: a
     single number is broadcast to the full shape, and an array without
     the age dimension (a path by period, or by period and lifetime
@@ -172,6 +172,31 @@ def cohort_array(name, p, by_j=False):
         f"{name} must be a number or an array of shape {shape} (or the "
         f"same without the age dimension), got shape {arr.shape}"
     )
+
+
+def fdc_tau_array(p):
+    """
+    The funded defined contribution rate ``fdc_tau`` by period, age,
+    and lifetime income group.
+
+    ``Specifications`` builds ``fdc_tau`` as a (T + S) x S x J array.
+    This helper also accepts the forms a caller may set by hand or that
+    an object pickled before the rate varied by income group holds: a
+    single number, a (T + S) x S array by period and age (the same rate
+    for every group), and a (T + S) x J array by period and group (the
+    same rate at every age). When S equals J, a two-dimensional array
+    is read as by period and age.
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        arr (Numpy array): (T + S) x S x J contribution rates
+    """
+    arr = np.asarray(p.fdc_tau, dtype=float)
+    if arr.shape == (p.T + p.S, p.S):
+        return np.broadcast_to(arr[:, :, np.newaxis], arr.shape + (p.J,))
+    return cohort_array("fdc_tau", p, by_j=True)
 
 
 def cohort_path(arr, t, per_rmn, p):
@@ -2998,7 +3023,8 @@ def fdc_lifetime(w, e, n, r_p, t_birth, j, p, a0=0, A0=0.0, by_age=False):
     element, which gives the steady state.
 
     The contribution rate ``fdc_tau`` and the retirement age are the
-    household's own cohort values (from ``pension_regimes``), the
+    household's own cohort values (from ``pension_regimes``; the rate
+    may also differ by lifetime income group), the
     earnings band cutoffs are those the cohort faces in the period the
     income is earned, and the annuity is priced on the mortality of income
     group j along the cohort's life and on the path of the FDC return
@@ -3020,8 +3046,8 @@ def fdc_lifetime(w, e, n, r_p, t_birth, j, p, a0=0, A0=0.0, by_age=False):
         t_birth (int or None): model period in which the household is
             age 0, None for the steady state
         j (int or None): lifetime income group, which sets the
-            mortality rates that price the annuity (None for the
-            lambda-weighted average)
+            contribution rate and the mortality rates that price the
+            annuity (None for the lambda-weighted averages)
         p (OG-Core Specifications object): model parameters
         a0 (int): first age computed, for a household already alive
             when the time path begins
@@ -3055,9 +3081,15 @@ def fdc_lifetime(w, e, n, r_p, t_birth, j, p, a0=0, A0=0.0, by_age=False):
     lo, hi = fdc_earn_bands(p)
     lo_age = _cohort_diag(lo, t_birth, S)
     hi_age = _cohort_diag(hi, t_birth, S)
-    tau_arr = cohort_array("fdc_tau", p)
+    tau_arr = fdc_tau_array(p)
     rows = _cohort_rows(t_birth, tau_arr.shape[0], S)
-    tau_age = np.ascontiguousarray(tau_arr[rows, ages])
+    if j is None:
+        tau_age = (
+            tau_arr[rows, ages, :] @ np.asarray(p.lambdas, dtype=float).ravel()
+        )
+    else:
+        tau_age = tau_arr[rows, ages, j]
+    tau_age = np.ascontiguousarray(tau_age, dtype=float)
     retire_arr = cohort_array("retire", p)
     retire_age = retire_arr[
         _cohort_rows(t_birth, retire_arr.shape[0], S), ages
