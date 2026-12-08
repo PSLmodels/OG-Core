@@ -880,6 +880,7 @@ def inner_loop(
             return None
         b_ss, n_ss = (np.asarray(x, dtype=float) for x in ss_guesses)
         return list(b_ss[ages]) + list(n_ss[ages])
+
     r_p, r, w, p_m, BQ, RM, TR, theta = outer_loop_vars[:8]
     ndc_rates = outer_loop_vars[8] if len(outer_loop_vars) > 8 else None
 

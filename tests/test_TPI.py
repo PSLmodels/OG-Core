@@ -1804,6 +1804,9 @@ def test_retry_root_if_failed_converged_untouched():
     """A converged result is returned as is, without any retry."""
     p = SimpleNamespace(FOC_root_method="hybr", mindist_TPI=1e-10)
     sol = TPI.opt.root(_stuck_residual, [-2.0], method="hybr")
-    assert TPI._retry_root_if_failed(
-        sol, _stuck_residual, [-2.0], (), p, fresh_x0=[0.0]
-    ) is sol
+    assert (
+        TPI._retry_root_if_failed(
+            sol, _stuck_residual, [-2.0], (), p, fresh_x0=[0.0]
+        )
+        is sol
+    )
