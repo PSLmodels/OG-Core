@@ -1057,3 +1057,70 @@ def test_D3_to_df_errors():
         utils.D3_to_df({"c_path": np.zeros((2, 3, 2))}, var="missing")
     with pytest.raises(ValueError):
         utils.D3_to_df({"c_path": np.zeros((2, 3))}, var="c_path")
+
+
+class _FakeAMM:
+    def __init__(self, running):
+        self._running = running
+        self.calls = []
+
+    def running(self):
+        return self._running
+
+    def stop(self):
+        self.calls.append("stop")
+        self._running = False
+
+    def start(self):
+        self.calls.append("start")
+        self._running = True
+
+
+class _FakeClient:
+    def __init__(self, running):
+        self.amm = _FakeAMM(running)
+
+
+@pytest.mark.parametrize("running", [True, False], ids=["on", "off"])
+def test_pause_resume_memory_manager(running):
+    """
+    The Active Memory Manager is stopped only if it was running, and
+    started again only in that case.
+    """
+    client = _FakeClient(running)
+    was_running = utils.pause_memory_manager(client)
+    assert was_running is running
+    assert not client.amm.running()
+    utils.resume_memory_manager(client, was_running)
+    assert client.amm.running() is running
+    assert client.amm.calls == (["stop", "start"] if running else [])
+
+
+def test_pause_memory_manager_no_client():
+    """
+    Without a client (serial runs) nothing is done.
+    """
+    assert utils.pause_memory_manager(None) is False
+    utils.resume_memory_manager(None, False)
+
+
+@pytest.mark.parametrize("module", ["SS", "TPI"])
+def test_memory_manager_resumed_after_failed_solve(module, monkeypatch):
+    """
+    run_SS and run_TPI start the Active Memory Manager again even when
+    the solve fails.
+    """
+    import importlib
+
+    mod = importlib.import_module("ogcore." + module)
+
+    def fail(p, client=None):
+        assert not client.amm.running()
+        raise RuntimeError("solve failed")
+
+    monkeypatch.setattr(mod, "_run_" + module, fail)
+    client = _FakeClient(True)
+    with pytest.raises(RuntimeError, match="solve failed"):
+        getattr(mod, "run_" + module)(None, client=client)
+    assert client.amm.running()
+    assert client.amm.calls == ["stop", "start"]

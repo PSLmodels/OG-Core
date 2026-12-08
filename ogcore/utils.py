@@ -1522,3 +1522,54 @@ def D3_to_df(tpi_vars, var="c_path", start_year=2025):
     reshaped_data = data.reshape(T * S, J)
     df = pd.DataFrame(reshaped_data, index=multi_idx, columns=idx_j)
     return df
+
+
+def pause_memory_manager(client):
+    """
+    Stop Dask's Active Memory Manager, if it is running, and say whether
+    it was.
+
+    OG-Core sends the model parameters to every Dask worker once per
+    solve (``client.scatter(p, broadcast=True)``) and reuses those
+    copies. The Active Memory Manager, which Dask starts by default,
+    deletes every two seconds the copies that no queued task needs.
+    Dask documents this as incompatible with ``broadcast=True``: the
+    broadcast can wait forever for copies that keep being deleted, and
+    between iterations the workers have to fetch the parameters again
+    (PSLmodels/OG-Core#1314).
+
+    Args:
+        client (Dask client object or None): client
+
+    Returns:
+        was_running (bool): whether the Active Memory Manager was
+            running and has been stopped
+
+    """
+    if not client:
+        return False
+    try:
+        was_running = bool(client.amm.running())
+    except Exception:
+        # a client or scheduler without the Active Memory Manager
+        return False
+    if was_running:
+        client.amm.stop()
+    return was_running
+
+
+def resume_memory_manager(client, was_running):
+    """
+    Start Dask's Active Memory Manager again if
+    ``pause_memory_manager`` stopped it.
+
+    Args:
+        client (Dask client object or None): client
+        was_running (bool): value returned by ``pause_memory_manager``
+
+    Returns:
+        None
+
+    """
+    if client and was_running:
+        client.amm.start()
