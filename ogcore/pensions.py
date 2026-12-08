@@ -129,6 +129,279 @@ def pension_earn_caps(p):
     )
 
 
+def cap_smooth_width(p):
+    """
+    Width of the smoothed corners of the capped contribution bases, as
+    a share of each cutoff (``pension_cap_smooth_width``); zero gives
+    the exact kinks.
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        width (float): the width
+    """
+    # Specifications objects pickled before pension_cap_smooth_width
+    # existed have none; they were solved with the exact kinks
+    return float(getattr(p, "pension_cap_smooth_width", 0.0))
+
+
+def earn_band(y, lo, hi, width=0.0):
+    r"""
+    The part of labor income y in the band from lo to hi on which a
+    contribution is paid, and its derivative with respect to y.
+
+    With ``width`` zero the base is exact,
+    $x = \min(\max(y, lo), hi) - lo$, and its derivative jumps from 0
+    to 1 at lo and from 1 to 0 at hi. With ``width`` positive, each
+    corner is replaced by a softplus with scale $h = width \times$ the
+    cutoff,
+
+    .. math::
+        \max(y, lo) \approx lo + h_{lo}\log\bigl(1 + e^{(y - lo)/h_{lo}}
+        \bigr), \quad \min(z, hi) \approx hi - h_{hi}\log\bigl(1 +
+        e^{(hi - z)/h_{hi}}\bigr)
+
+    so the base and its derivative are continuous. The base differs
+    from the exact one by at most $h \log 2$, at the cutoff, and the
+    two converge as ``width`` goes to zero. The exact derivative is the
+    right-hand one at each corner (1 at lo, 0 at hi). A cutoff of zero (lo) or
+    infinity (hi) leaves that side exact, as it has no corner in the
+    range of labor income.
+
+    Args:
+        y (array_like): labor income w * e * n
+        lo (array_like): lower cutoff, broadcastable to y
+        hi (array_like): upper cutoff, broadcastable to y (np.inf for
+            none)
+        width (scalar): width of the smoothed corners as a share of
+            each cutoff
+
+    Returns:
+        x, dx (Numpy arrays): the contribution base and its derivative
+            with respect to y
+    """
+    y, lo, hi = np.broadcast_arrays(
+        np.asarray(y, dtype=float),
+        np.asarray(lo, dtype=float),
+        np.asarray(hi, dtype=float),
+    )
+    if width <= 0.0:
+        x = np.minimum(np.maximum(y, lo), hi) - lo
+        dx = ((y >= lo) & (y < hi)).astype(float)
+        return x, dx
+    h_lo = width * lo
+    h_hi = width * np.where(np.isfinite(hi), hi, 0.0)
+    smooth_lo = h_lo > 0
+    smooth_hi = h_hi > 0
+    safe_lo = np.where(smooth_lo, h_lo, 1.0)
+    safe_hi = np.where(smooth_hi, h_hi, 1.0)
+    # lower corner: z = max(y, lo)
+    u = (y - lo) / safe_lo
+    z = np.where(smooth_lo, lo + safe_lo * np.logaddexp(0.0, u), y)
+    dz = np.where(smooth_lo, 0.5 * (1.0 + np.tanh(0.5 * u)), 1.0)
+    # upper corner: min(z, hi)
+    v = np.where(smooth_hi, (hi - z) / safe_hi, 0.0)
+    top = np.where(smooth_hi, hi - safe_hi * np.logaddexp(0.0, v), z)
+    dtop = np.where(smooth_hi, 0.5 * (1.0 + np.tanh(0.5 * v)), 1.0)
+    if np.any(~smooth_hi):
+        # an exact upper corner, where the cutoff is zero or infinite
+        top = np.where(smooth_hi, top, np.minimum(z, hi))
+        dtop = np.where(smooth_hi, dtop, (z < hi).astype(float))
+    return top - lo, dtop * dz
+
+
+@numba.jit(nopython=True)
+def earn_band_scalar(y, lo, hi, width):
+    """
+    The contribution base and its derivative of ``earn_band`` for one
+    labor income, for use inside numba loops.
+
+    Args:
+        y (scalar): labor income w * e * n
+        lo (scalar): lower cutoff
+        hi (scalar): upper cutoff (np.inf for none)
+        width (scalar): width of the smoothed corners as a share of
+            each cutoff
+
+    Returns:
+        x, dx (scalars): the contribution base and its derivative with
+            respect to y
+    """
+    if width <= 0.0:
+        x = min(max(y, lo), hi) - lo
+        dx = 1.0 if (y >= lo and y < hi) else 0.0
+        return x, dx
+    h_lo = width * lo
+    if h_lo > 0.0:
+        u = (y - lo) / h_lo
+        z = lo + h_lo * (max(u, 0.0) + np.log1p(np.exp(-abs(u))))
+        dz = 0.5 * (1.0 + np.tanh(0.5 * u))
+    else:
+        z = y
+        dz = 1.0
+    h_hi = width * hi if np.isfinite(hi) else 0.0
+    if h_hi > 0.0:
+        v = (hi - z) / h_hi
+        top = hi - h_hi * (max(v, 0.0) + np.log1p(np.exp(-abs(v))))
+        dtop = 0.5 * (1.0 + np.tanh(0.5 * v))
+    else:
+        top = min(z, hi)
+        dtop = 1.0 if z < hi else 0.0
+    return top - lo, dtop * dz
+
+
+def tau_eff(tau_stat, y, lo, hi, width=0.0):
+    r"""
+    Effective (average) contribution rate on labor income y for the
+    statutory rate ``tau_stat`` (``tau_payroll``, ``tau_p``, or
+    ``fdc_tau``) paid on the band of ``earn_band``, so the
+    contribution is $\tau^{eff} y$.
+
+    With the band from zero to a cap c and exact corners,
+
+    .. math::
+        \tau^{eff} = \begin{cases}
+            \tau^{stat} & \text{if}\ y \leq c \\
+            \tau^{stat}\frac{c}{y} & \text{if}\ y > c
+        \end{cases}
+
+    and with no cap (c infinite) it is $\tau^{stat}$. With ``width``
+    positive the corner is smoothed as in ``earn_band``. At y = 0 it is
+    the limit as y goes to zero, the marginal rate there.
+
+    Args:
+        tau_stat (array_like): statutory contribution rate
+        y (array_like): labor income w * e * n
+        lo (array_like): lower cutoff (zero for none)
+        hi (array_like): upper cutoff (np.inf for none)
+        width (scalar): width of the smoothed corners as a share of
+            each cutoff
+
+    Returns:
+        tau (Numpy array): the effective contribution rate
+    """
+    x, dx = earn_band(y, lo, hi, width)
+    y = np.broadcast_to(np.asarray(y, dtype=float), x.shape)
+    pos = y > 0
+    # at y = 0 the average rate is its limit, the (right-hand) marginal
+    # rate
+    avg = np.where(pos, x / np.where(pos, y, 1.0), dx)
+    return np.asarray(tau_stat, dtype=float) * avg
+
+
+def tau_marg(tau_stat, y, lo, hi, width=0.0):
+    r"""
+    Marginal contribution rate on labor income y, the derivative of
+    the contribution $\tau^{eff} y$ of ``tau_eff`` with respect to y.
+    This is the rate that enters the household's first order condition
+    for labor supply. With exact corners it is ``tau_stat`` inside the
+    band and zero outside; with ``width`` positive it moves
+    continuously between the two.
+
+    Args:
+        tau_stat (array_like): statutory contribution rate
+        y (array_like): labor income w * e * n
+        lo (array_like): lower cutoff (zero for none)
+        hi (array_like): upper cutoff (np.inf for none)
+        width (scalar): width of the smoothed corners as a share of
+            each cutoff
+
+    Returns:
+        tau (Numpy array): the marginal contribution rate
+    """
+    _, dx = earn_band(y, lo, hi, width)
+    return np.asarray(tau_stat, dtype=float) * dx
+
+
+def payroll_earn_cap(p):
+    """
+    Cap on the labor income subject to the payroll tax ``tau_payroll``,
+    by model period and age, or None when payroll tax is paid on all
+    labor income.
+
+    With ``pension_earn_cap`` True, the payroll tax is paid only on the
+    labor income that earns the public pension: up to the defined
+    benefit cutoff (``db_earn_cap_factor`` times
+    ``avg_labor_inc_t1_model_units``) under the 'Defined Benefits',
+    'Hybrid DB-NDC', and 'Hybrid DB-FDC' systems, and up to the
+    notional defined contribution cutoff (``dc_earn_cap_factor`` times
+    ``avg_labor_inc_t1_model_units``) under the 'Notional Defined
+    Contribution' system. Under the other systems, and with
+    ``pension_earn_cap`` False, there is no cap.
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        cap (Numpy array or None): the cap as a 2-D array by period and
+            age (see ``pension_earn_caps``), or None
+    """
+    if not getattr(p, "pension_earn_cap", False):
+        return None
+    system = getattr(p, "pension_system", None)
+    if system in ("Defined Benefits", "Hybrid DB-NDC", "Hybrid DB-FDC"):
+        return pension_earn_caps(p)[0]
+    if system == "Notional Defined Contribution":
+        return pension_earn_caps(p)[1]
+    return None
+
+
+def cutoff_like(cut, shape, t, j, method, S):
+    """
+    The values of a cutoff array by period and age that apply to the
+    households of an array of labor income of shape ``shape``, laid out
+    as the household and tax functions lay out their arrays.
+
+    The layouts are:
+
+    * 'SS': ages by row, S or S x J
+    * 'TPI_scalar': the oldest household in period 0, a scalar or
+      length 1
+    * 'TPI' with ``j`` None: periods t, t + 1, ... by ages by income
+      group, T x S x J
+    * 'TPI' with ``j`` given and two dimensions: periods by ages
+    * 'TPI' with ``j`` given and one dimension: the remaining lifetime
+      of one cohort, element i at period t + i and age S - L + i, with
+      L the length
+
+    Rows past the end of ``cut`` read its last row, and a cutoff with
+    one column applies at every age.
+
+    Args:
+        cut (Numpy array): cutoff by period and age (2-D)
+        shape (tuple): shape of the labor income array
+        t (int): model period of the first row (time path only)
+        j (int or None): index of lifetime income group, None if all
+        method (str): 'SS', 'TPI', or 'TPI_scalar'
+        S (int): number of periods of life
+
+    Returns:
+        c (Numpy array): the cutoffs, broadcastable to ``shape``
+    """
+    cut = np.asarray(cut, dtype=float)
+    n_rows, n_cols = cut.shape
+
+    def cols(ages):
+        return np.minimum(ages, n_cols - 1)
+
+    def rows(periods):
+        return np.minimum(periods, n_rows - 1)
+
+    ndim = len(shape)
+    if method == "SS":
+        c = cut[-1, cols(np.arange(S))]
+        return c.reshape((S,) + (1,) * max(ndim - 1, 0))
+    if method == "TPI_scalar":
+        return cut[0, cols(S - 1)]
+    length = shape[0]
+    periods = rows(t + np.arange(length))
+    if j is None or ndim == 2:
+        c = cut[periods[:, np.newaxis], cols(np.arange(S))[np.newaxis, :]]
+        return c.reshape((length, S) + (1,) * max(ndim - 2, 0))
+    return cut[periods, cols(S - length + np.arange(length))]
+
+
 def cohort_array(name, p, by_j=False):
     """
     Return the pension parameter ``name`` as an array by period and age.
@@ -1164,8 +1437,7 @@ def DB_NDC_hybrid_amount(w, e, n, r, ndc_rates, t, j, method, p):
     The cutoffs therefore do not depend on any endogenous variable.
     Both factors may vary over time; the cutoffs that apply to any
     income are those of the period in which it was earned. Income up
-    to $f_{1,t} \bar{y}$ is subject to the payroll tax ``tau_payroll``
-    and earns a defined benefit computed with the ``DB_amount``
+    to $f_{1,t} \bar{y}$ earns a defined benefit computed with the ``DB_amount``
     formula and parameters on that capped income. Income between
     $f_{1,t} \bar{y}$ and $f_{2,t} \bar{y}$ is subject to the NDC
     contribution rate ``tau_p`` and earns a notional defined
@@ -2876,14 +3148,17 @@ def fdc_annuity_factor_loop(S, a, rho, r):
 
 
 @numba.jit(nopython=True)
-def fdc_lifetime_loop(y, tau, lo, hi, r, rho, R, g_y, a0, A0, S):
+def fdc_lifetime_loop(
+    y, tau, lo, hi, r, rho, R, g_y, a0, A0, S, width=0.0
+):
     r"""
     Funded defined contribution account of one household from age a0
     to the end of life, in detrended model units.
 
     Before the retirement age R the household contributes
     $C_s = \tau_s(\min(\max(y_s, lo_s), hi_s) - lo_s)$ out of period
-    resources, and its end-of-period holdings $H_s = A_s + C_s$ earn
+    resources (with the corners of the band smoothed as in
+    ``earn_band`` when ``width`` is positive), and its end-of-period holdings $H_s = A_s + C_s$ earn
     the next period's return:
 
     .. math::
@@ -2915,6 +3190,9 @@ def fdc_lifetime_loop(y, tau, lo, hi, r, rho, R, g_y, a0, A0, S):
         a0 (int): first age computed
         A0 (scalar): balance at the start of age a0
         S (int): number of periods of life
+        width (scalar): width of the smoothed corners of the earnings
+            band as a share of each cutoff (``pension_cap_smooth_width``);
+            zero for the exact band
 
     Returns:
         (tuple): length S arrays by age
@@ -2938,10 +3216,9 @@ def fdc_lifetime_loop(y, tau, lo, hi, r, rho, R, g_y, a0, A0, S):
     first_payment = max(R, a0)
     for s in range(a0, S):
         if s < R:
-            x = min(max(y[s], lo[s]), hi[s]) - lo[s]
+            x, dx = earn_band_scalar(y[s], lo[s], hi[s], width)
             C[s] = tau[s] * x
-            if y[s] > lo[s] and y[s] < hi[s]:
-                dC[s] = tau[s]
+            dC[s] = tau[s] * dx
             H[s] = A[s] + C[s]
         else:
             if s == first_payment:
@@ -3081,6 +3358,7 @@ def fdc_lifetime(w, e, n, r_p, t_birth, j, p, a0=0, A0=0.0, by_age=False):
         int(a0),
         float(A0),
         S,
+        cap_smooth_width(p),
     )
     return FDCLifetime(C, A, P, H, dC * w_age * e, m, R)
 

@@ -1566,3 +1566,75 @@ def test_fdc_labor_wedge_linkage(linkage):
         assert np.all(wedge[:R] > cost[:R])
     else:
         assert np.allclose(wedge, cost)
+
+
+@pytest.mark.parametrize("width", [0.0, 0.02], ids=["exact", "smoothed"])
+def test_FOC_labor_payroll_cap(width):
+    """
+    With the payroll tax capped (pension_earn_cap under the Defined
+    Benefits system), the marginal payroll tax rate in the labor FOC
+    is tau_payroll below the cap and zero above it: with a cap above
+    every household's labor income the FOC is the uncapped one, and
+    with a cap near zero it is the FOC with no payroll tax.
+    """
+    j = 0
+    r, w, factor = 0.04, 1.0, 100000.0
+
+    def foc(updates):
+        p = Specifications()
+        p.update_specifications(
+            dict(
+                {
+                    "pension_system": "Defined Benefits",
+                    "pension_cap_smooth_width": width,
+                    "avg_labor_inc_t1_model_units": 1.0,
+                },
+                **updates,
+            )
+        )
+        b = np.linspace(0.0, 0.5, p.S)
+        b_splus1 = np.append(b[1:], 0.1)
+        n = np.full(p.S, 0.4)
+        zeros = np.zeros(p.S)
+        return household.FOC_labor(
+            r,
+            w,
+            1.0,
+            np.ones(p.I),
+            b,
+            b_splus1,
+            n,
+            zeros,
+            zeros,
+            factor,
+            zeros,
+            zeros,
+            zeros,
+            p.chi_n[-1],
+            p.etr_params[-1],
+            p.mtrx_params[-1],
+            None,
+            j,
+            p,
+            "SS",
+        )
+
+    uncapped = foc({"tau_payroll": [[0.15]], "pension_earn_cap": False})
+    no_payroll = foc({"tau_payroll": [[0.0]], "pension_earn_cap": False})
+    assert not np.allclose(uncapped, no_payroll)
+    high_cap = foc(
+        {
+            "tau_payroll": [[0.15]],
+            "pension_earn_cap": True,
+            "db_earn_cap_factor": [100.0, 100.0],
+        }
+    )
+    assert np.allclose(high_cap, uncapped)
+    low_cap = foc(
+        {
+            "tau_payroll": [[0.15]],
+            "pension_earn_cap": True,
+            "db_earn_cap_factor": [1e-9, 1e-9],
+        }
+    )
+    assert np.allclose(low_cap, no_payroll)

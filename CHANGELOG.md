@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Updates
 - asdf
 
+### Added
+- Adds `pensions.tau_eff` and `pensions.tau_marg`, the effective (average) and marginal contribution rates for a statutory rate (`tau_payroll`, `tau_p`, or `fdc_tau`) paid on a band of labor income. With a cap c and exact corners, the effective rate is the statutory rate up to c and the statutory rate times c / y above it, so the contribution is `tau_eff * y`; the marginal rate is the statutory rate below c and zero above it. Adds `pensions.earn_band` (and its numba twin `pensions.earn_band_scalar`), the contribution base and its derivative, which all capped contribution bases now use.
+- Adds the parameter `pension_cap_smooth_width` (default `0.02`, range 0 to 0.5), which smooths each corner of a capped contribution base with a softplus whose scale is this share of the cutoff. The contribution and the marginal contribution rate in the labor first order condition are then continuous, rather than the marginal rate jumping from the statutory rate to zero at the cap; the contribution differs from the exact one by at most the width times the cutoff times log 2. Zero restores the exact kinks. It applies to the payroll tax cap and to the floor and cap of the funded defined contribution (FDC) band; the caps on the income that earns a defined or notional defined contribution benefit are not smoothed, as those benefits do not enter the labor first order condition.
+- Adds `pensions.payroll_earn_cap`, `pensions.cutoff_like`, `pensions.cap_smooth_width`, and `tax.payroll_tax_base`.
+- Adds tests of the smoothed band, the effective and marginal rates, the payroll cap by pension system, the cutoff layouts, the capped payroll tax in `tax.income_tax_liab` and `aggregates.get_payroll_tax_revenue`, the capped marginal payroll tax rate in `household.FOC_labor`, and the derivative of smoothed FDC contributions.
+
+### Changed
+- With `pension_earn_cap` true, the payroll tax `tau_payroll` is now paid only on labor income up to the pension earnings cap: `db_earn_cap_factor` times `avg_labor_inc_t1_model_units` under the `Defined Benefits`, `Hybrid DB-NDC`, and `Hybrid DB-FDC` systems, and `dc_earn_cap_factor` times `avg_labor_inc_t1_model_units` under the `Notional Defined Contribution` system (no cap under `US-Style Social Security` or `Points System`). The cap applies in household tax liabilities (`tax.income_tax_liab`), in payroll tax revenue (`aggregates.get_payroll_tax_revenue`), and in the marginal payroll tax rate of the labor first order condition (`household.FOC_labor`). Previously `tau_payroll` applied to all labor income under every system.
+- FDC contributions now use the smoothed band by default, so results with a positive `fdc_tau` and a floor or cap (including the `Hybrid DB-FDC` system) change slightly; set `pension_cap_smooth_width` to zero for the previous results. The exact derivative of a contribution base at its floor is now the right-hand one (the statutory rate), rather than zero.
+- Describes `tau_payroll`, `tau_p`, and `fdc_tau` as statutory rates in `default_parameters.json`, and documents the effective and marginal rates in a new section of the pensions chapter (`SecGovPensionsCaps`). Updates `tests/test_pensions.py` tests of the exact FDC band to set `pension_cap_smooth_width` to zero.
+
+### Fixed
+- The `DB_NDC_hybrid_amount` docstring said only income up to the defined benefit cutoff is subject to `tau_payroll`, which was not so.
+
 ## [0.25.2] - 2026-11-23
 
 ### Added

@@ -1496,7 +1496,7 @@
     },
     "tau_payroll": {
         "title": "Linear payroll tax rate",
-        "description": "Linear payroll tax rate. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
+        "description": "Statutory linear payroll tax rate. With pension_earn_cap true under the 'Defined Benefits', 'Notional Defined Contribution', 'Hybrid DB-NDC', or 'Hybrid DB-FDC' pension_system, it is paid only on labor income up to the pension earnings cap (see pension_earn_cap), so the effective rate above the cap is this rate times the cap divided by labor income and the marginal rate is zero. Otherwise it is paid on all labor income. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
         "short_description": "Payroll tax rate",
         "param_notation": "$\\tau^{p}_{j,t}$",
         "section_1": "Fiscal Policy Parameters",
@@ -4114,10 +4114,10 @@
     },
     "pension_earn_cap": {
         "title": "Cap the labor income that earns a benefit under the defined benefit and defined contribution systems",
-        "description": "Whether the labor income that earns a pension benefit is capped under the Defined Benefits and Notional Defined Contribution systems. When true, under the Defined Benefits system only labor income up to db_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) enters the benefit, and under the Notional Defined Contribution system only labor income up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units is credited to the notional account. When true, funded defined contribution (FDC) contributions are also paid only on labor income up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units. When false, all labor income enters the benefit and all labor income above the FDC floor (fdc_earn_floor_factor) is subject to FDC contributions.",
+        "description": "Whether the labor income that earns a pension benefit is capped under the Defined Benefits and Notional Defined Contribution systems. When true, under the Defined Benefits system only labor income up to db_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) enters the benefit, and under the Notional Defined Contribution system only labor income up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units is credited to the notional account. When true, funded defined contribution (FDC) contributions are also paid only on labor income up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units. When true, the payroll tax tau_payroll is also paid only on labor income up to db_earn_cap_factor in period t times avg_labor_inc_t1_model_units under the 'Defined Benefits', 'Hybrid DB-NDC', and 'Hybrid DB-FDC' systems, and up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units under the 'Notional Defined Contribution' system. When false, all labor income enters the benefit, all labor income is subject to tau_payroll, and all labor income above the FDC floor (fdc_earn_floor_factor) is subject to FDC contributions.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "Used when pension_system is 'Defined Benefits' or 'Notional Defined Contribution', and for the funded defined contribution pillar under any pension_system other than 'Hybrid DB-FDC'; the 'Hybrid DB-NDC' and 'Hybrid DB-FDC' systems always apply their cutoffs. These are the same cutoffs, set and indexed in the same way, that bound the defined benefit and notional defined contribution bands of the hybrid system. The cutoff that applies to any labor income is the one in effect in the period in which it was earned. The cap applies to the income that earns a benefit, not to the payroll tax base: tau_payroll applies to all labor income under every system.",
+        "notes": "Used when pension_system is 'Defined Benefits' or 'Notional Defined Contribution', and for the funded defined contribution pillar under any pension_system other than 'Hybrid DB-FDC'; the 'Hybrid DB-NDC' and 'Hybrid DB-FDC' systems always apply their cutoffs. These are the same cutoffs, set and indexed in the same way, that bound the defined benefit and notional defined contribution bands of the hybrid system. The cutoff that applies to any labor income is the one in effect in the period in which it was earned. The payroll tax cap applies only when this is true, including under the hybrid systems, and never under 'US-Style Social Security' or 'Points System'. The contribution rates tau_payroll, tau_p, and fdc_tau are statutory rates: with a cap c, the contribution on labor income y above the cap is the statutory rate times c, an effective rate of the statutory rate times c / y, and the marginal rate is zero. The corners of the capped bases are smoothed by pension_cap_smooth_width so that the marginal rate in the labor first order condition is continuous.",
         "type": "bool",
         "value": [
             {
@@ -4127,6 +4127,25 @@
         "validators": {
            "choice": {"choices": [true, false]}
             }
+    },
+    "pension_cap_smooth_width": {
+        "title": "Width of the smoothed corners of capped pension contribution bases, as a share of each cutoff.",
+        "description": "The payroll tax (tau_payroll, with pension_earn_cap true) and the funded defined contribution pillar (fdc_tau) are paid on labor income in a band with a cap and, for the funded pillar, a floor, so the exact marginal contribution rate jumps between the statutory rate and zero at each cutoff. A positive value replaces each corner of the band with a softplus whose scale is this share of the cutoff, so the contribution and the marginal contribution rate in the labor first order condition are continuous. The smoothed contribution differs from the exact one by at most this share times the cutoff times log 2, at the cutoff. Zero gives the exact kinks.",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Used only when a contribution base has a cutoff: tau_payroll positive with pension_earn_cap true under 'Defined Benefits', 'Notional Defined Contribution', 'Hybrid DB-NDC', or 'Hybrid DB-FDC'; or fdc_tau positive with a positive fdc_earn_floor_factor, with pension_earn_cap true, or under 'Hybrid DB-FDC'. The caps on the income that earns a defined benefit or a notional defined contribution benefit are not smoothed, as those benefits do not enter the labor first order condition.",
+        "type": "float",
+        "value": [
+            {
+                "value": 0.02
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 0.5
+            }
+        }
     },
     "pension_FOC_linkage": {
         "title": "Households value the pension benefit their labor earns",
@@ -4146,7 +4165,7 @@
     },
     "tau_p": {
         "title": "Pension system contribution tax rate under a notional defined contribution system.",
-        "description": "Pension system contribution tax rate under a notional defined contribution system.",
+        "description": "Statutory contribution rate under a notional defined contribution system: the share of labor income credited to the notional account, on the labor income up to dc_earn_cap_factor times avg_labor_inc_t1_model_units with pension_earn_cap true, or in the notional band of the 'Hybrid DB-NDC' system. It is not deducted from household income; payroll taxes are set by tau_payroll or the tax functions.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
         "notes": "A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are credited at the rate the household's cohort faced at the age they were made.",
@@ -4168,7 +4187,7 @@
         "description": "Share of labor income in the funded defined contribution (FDC) earnings band that households pay into individual FDC accounts before the retirement age. Accounts earn the FDC return r_fdc = r_p - r_fdc_wedge (the household portfolio return r_p less the wedge r_fdc_wedge) and, at the retirement age, buy an actuarially fair life annuity. The FDC pillar runs alongside whichever pension_system is selected; a rate of zero (the default) turns it off. Under the 'Hybrid DB-FDC' pension_system, the FDC earnings band is the labor income between db_earn_cap_factor and dc_earn_cap_factor times avg_labor_inc_t1_model_units, and fdc_tau should be positive.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are not government revenue and benefits are not government outlays: the accounts are held by a fund outside the government budget.",
+        "notes": "A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are not government revenue and benefits are not government outlays: the accounts are held by a fund outside the government budget. This is the statutory rate on the earnings band; the corners of the band are smoothed by pension_cap_smooth_width, so the marginal contribution rate in the labor first order condition is continuous.",
         "type": "float",
         "value": [
             {

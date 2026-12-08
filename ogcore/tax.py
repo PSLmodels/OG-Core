@@ -316,6 +316,43 @@ def net_taxes(
     return net_tax
 
 
+def payroll_tax_base(labor_income, t, j, method, p):
+    """
+    Labor income subject to the payroll tax ``tau_payroll``, and its
+    derivative with respect to labor income.
+
+    ``tau_payroll`` is the statutory rate. With no cap (see
+    ``pensions.payroll_earn_cap``) the base is all labor income, so the
+    effective and marginal rates both equal ``tau_payroll``. With a cap
+    c the base is labor income up to c, so the payroll tax is
+    $\tau^{eff} y$ with the effective rate of ``pensions.tau_eff``
+    ($\tau^{payroll} c / y$ above the cap), and the marginal rate is
+    ``tau_payroll`` times the derivative returned here (see
+    ``pensions.tau_marg``). With ``pension_cap_smooth_width`` positive
+    the corner at c is smoothed, so the marginal rate falls
+    continuously from ``tau_payroll`` to zero around the cap.
+
+    Args:
+        labor_income (array_like): labor income w * e * n, in the layout
+            of ``pensions.cutoff_like``
+        t (int): model period of the first row (time path only)
+        j (int or None): index of lifetime income group, None if all
+        method (str): 'SS', 'TPI', or 'TPI_scalar'
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        base, dbase (Numpy arrays or scalars): the payroll tax base and
+            its derivative with respect to labor income
+    """
+    cap = pensions.payroll_earn_cap(p)
+    if cap is None:
+        return labor_income, 1.0
+    c = pensions.cutoff_like(cap, np.shape(labor_income), t, j, method, p.S)
+    return pensions.earn_band(
+        labor_income, 0.0, c, pensions.cap_smooth_width(p)
+    )
+
+
 def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
     """
     Calculate income and payroll tax liability for each household
@@ -448,9 +485,11 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
         * income
     )
 
-    # Linear payroll tax, with a rate that may vary over time and by
-    # lifetime income group j (tau_payroll is T+S x J)
-    T_P = tau_payroll * labor_income
+    # Linear payroll tax, with a statutory rate that may vary over time
+    # and by lifetime income group j (tau_payroll is T+S x J), paid on
+    # labor income up to the cap of pensions.payroll_earn_cap, if any
+    payroll_base, _ = payroll_tax_base(labor_income, t, j, method, p)
+    T_P = tau_payroll * payroll_base
 
     income_payroll_tax_liab = T_I + T_P
 
