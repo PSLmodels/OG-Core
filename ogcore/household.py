@@ -1017,6 +1017,12 @@ def FOC_labor(
         p,
         method,
     )
+    # payroll tax rate in the FOC: the statutory rate, or the
+    # effective (average) rate if the labor income subject to the tax
+    # is capped
+    tau_payroll = tax.payroll_tax_rate(
+        w, e, n, tau_payroll, tax.payroll_earn_cap(p, t, method, tau_payroll)
+    )
     deriv = (
         1
         - tau_payroll

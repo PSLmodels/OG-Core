@@ -1657,10 +1657,6 @@ def test_SS_hybrid_db_fdc():
         "dc_earn_cap_factor": [1.0, 1.0],
         "fdc_tau": 0.05,
         "alpha_db": [[0.02]],
-        # contributions start at the first cutoff, which puts a jump in
-        # the marginal return to labor there that the default hybr root
-        # finder does not get past
-        "FOC_root_method": "lm",
     }
     hybrid = _solve_small_SS(dict(caps, pension_system="Hybrid DB-FDC"))
     assert np.abs(hybrid["resource_constraint_error"]).max() < 1e-7
@@ -1676,6 +1672,41 @@ def test_SS_hybrid_db_fdc():
     )
     for var in ("Y", "K", "L", "r", "w", "F", "agg_pension_outlays"):
         assert np.allclose(hybrid[var], same[var], rtol=1e-8), var
+
+
+def test_SS_payroll_earn_cap():
+    """
+    The steady state solves, with the default root finder, with a cap
+    on the labor income subject to the payroll tax that binds for some
+    households: the resource constraint holds and payroll tax revenue
+    is the payroll tax rate times capped labor income.
+    """
+    updates = {"tau_payroll": [[0.1]]}
+    base = _solve_small_SS(updates)
+    p = _small_SS_params(updates)
+    assert p.FOC_root_method == "hybr"
+    omega = p.omega_SS
+    assert omega.shape == (p.S, p.J)
+    y_base = base["w"] * p.e[-1, :, :] * base["n"]
+    assert np.isclose(
+        base["payroll_tax_revenue"], (0.1 * y_base * omega).sum()
+    )
+    cap = float(np.median(y_base))
+    capped = _solve_small_SS(
+        dict(
+            updates,
+            payroll_earn_cap_factor=[cap, cap],
+            avg_labor_inc_t1_model_units=1.0,
+        )
+    )
+    assert np.abs(capped["resource_constraint_error"]).max() < 1e-7
+    y = capped["w"] * p.e[-1, :, :] * capped["n"]
+    assert np.mean(y > cap) > 0.2 and np.mean(y < cap) > 0.2
+    assert np.isclose(
+        capped["payroll_tax_revenue"],
+        (0.1 * np.minimum(y, cap) * omega).sum(),
+    )
+    assert capped["payroll_tax_revenue"] < base["payroll_tax_revenue"]
 
 
 @pytest.mark.parametrize(

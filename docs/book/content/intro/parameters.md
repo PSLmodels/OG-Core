@@ -308,7 +308,7 @@ _Out-of-Range Action:_ error
 
 ####  `retirement_age`  
 _Description:_ Age at which agents can collect public pension benefits. A single value. The retirement age belongs to a birth cohort, so changes along the time path are entered through pension_regimes.  
-_Notes:_ Internally expanded to the array retire of retirement periods by model period and age, which the household problem, the aggregates, and the steady state (final period) all read. pension_regimes is a list of dicts, each with a calendar year, an optional max_age_at_start, and the new values of the parameters it sets (retirement_age, the defined benefit and notional defined contribution parameters, and the earnings cap factors db_earn_cap_factor and dc_earn_cap_factor), applied in order.  
+_Notes:_ Internally expanded to the array retire of retirement periods by model period and age, which the household problem, the aggregates, and the steady state (final period) all read. pension_regimes is a list of dicts, each with a calendar year, an optional max_age_at_start, and the new values of the parameters it sets (retirement_age, the defined benefit and notional defined contribution parameters, fdc_tau, the earnings cutoff factors db_earn_cap_factor, dc_earn_cap_factor, and fdc_earn_floor_factor, and the FDC return wedge r_fdc_wedge), applied in order.  
 _Value Type:_ int  
 _Valid Range:_ min = 0 and max = 100  
 _Out-of-Range Action:_ error  
@@ -322,7 +322,7 @@ _Valid Choices:_['US-Style Social Security', 'Defined Benefits', 'Notional Defin
 
 ####  `pension_earn_cap`  
 _Description:_ Whether the labor income that earns a pension benefit is capped under the Defined Benefits and Notional Defined Contribution systems. When true, under the Defined Benefits system only labor income up to db_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) enters the benefit, and under the Notional Defined Contribution system only labor income up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units is credited to the notional account. When true, funded defined contribution (FDC) contributions are also paid only on labor income up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units. When false, all labor income enters the benefit and all labor income above the FDC floor (fdc_earn_floor_factor) is subject to FDC contributions.  
-_Notes:_ Used when pension_system is 'Defined Benefits' or 'Notional Defined Contribution', and for the funded defined contribution pillar under any pension_system other than 'Hybrid DB-FDC'; the 'Hybrid DB-NDC' and 'Hybrid DB-FDC' systems always apply their cutoffs. These are the same cutoffs, set and indexed in the same way, that bound the defined benefit and notional defined contribution bands of the hybrid system. The cutoff that applies to any labor income is the one in effect in the period in which it was earned. The cap applies to the income that earns a benefit, not to the payroll tax base: tau_payroll applies to all labor income under every system.  
+_Notes:_ Used when pension_system is 'Defined Benefits' or 'Notional Defined Contribution', and for the funded defined contribution pillar under any pension_system other than 'Hybrid DB-FDC'; the 'Hybrid DB-NDC' and 'Hybrid DB-FDC' systems always apply their cutoffs. These are the same cutoffs, set and indexed in the same way, that bound the defined benefit and notional defined contribution bands of the hybrid system. The cutoff that applies to any labor income is the one in effect in the period in which it was earned. The cap applies to the income that earns a benefit, not to the payroll tax base: tau_payroll applies to all labor income under every system unless payroll_earn_cap_factor is set. When the cap applies to FDC contributions, the household's first order condition for labor supply uses the effective (average) FDC contribution rate, contributions divided by labor income, in place of the marginal rate, which changes discretely at the floor and the cap of the FDC earnings band.  
 _Value Type:_ bool  
 _Valid Choices:_[True, False]  
 
@@ -342,8 +342,40 @@ _Valid Range:_ min = 0.0 and max = 1.0
 _Out-of-Range Action:_ error  
 
 
+####  `fdc_tau`  
+_Description:_ Share of labor income in the funded defined contribution (FDC) earnings band that households pay into individual FDC accounts before the retirement age. Accounts earn the FDC return r_fdc = r_p - r_fdc_wedge (the household portfolio return r_p less the wedge r_fdc_wedge) and, at the retirement age, buy an actuarially fair life annuity. The FDC pillar runs alongside whichever pension_system is selected; a rate of zero (the default) turns it off. Under the 'Hybrid DB-FDC' pension_system, the FDC earnings band is the labor income between db_earn_cap_factor and dc_earn_cap_factor times avg_labor_inc_t1_model_units, and fdc_tau should be positive.  
+_Notes:_ A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are not government revenue and benefits are not government outlays: the accounts are held by a fund outside the government budget.  
+_Value Type:_ float  
+_Valid Range:_ min = 0.0 and max = 1.0  
+_Out-of-Range Action:_ error  
+
+
+####  `fdc_earn_floor_factor`  
+_Description:_ FDC contributions are paid only on labor income above fdc_earn_floor_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period). Setting it to the upper cutoff of another pension system's band makes the FDC pillar cover the earnings above that band. The upper cutoff is the shared dc_earn_cap_factor when pension_earn_cap is true (and there is none otherwise). Under the 'Hybrid DB-FDC' pension_system, the band is set by db_earn_cap_factor and dc_earn_cap_factor instead, and this floor is not used.  
+_Notes:_ Only used when fdc_tau is positive and pension_system is not 'Hybrid DB-FDC'. May vary over time: set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered. The cutoff that applies to any labor income is the one the earner's cohort faces in the period in which it was earned. Changes by birth cohort are entered through pension_regimes with a single number, indexed like a single value below. Entered and indexed in the same way as db_earn_cap_factor and dc_earn_cap_factor: a single value is the initial factor of a path indexed to remove trend growth, value / e^(g_y t) in model period t, so the cutoff is fixed in real terms; enter two or more values to supply your own path. With pension_earn_cap true, must be no greater than dc_earn_cap_factor wherever fdc_tau is positive.  
+_Value Type:_ float  
+_Valid Range:_ min = 0.0 and max = 100.0  
+_Out-of-Range Action:_ error  
+
+
+####  `r_fdc_wedge`  
+_Description:_ Percentage point wedge between the return households earn on savings r_p and the return earned on funded defined contribution (FDC) account balances, r_fdc = r_p - r_fdc_wedge. A positive value means FDC accounts earn less than household savings (for example, because of fund management fees); a negative value means they earn more.  
+_Notes:_ Only used when fdc_tau is positive. May vary over time: set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered. A single value is held constant over the time path (it is not indexed to trend growth). The wedge that applies to an FDC account is the one the account holder's cohort faces in each period. Changes by birth cohort are entered through pension_regimes with a single number. The fund invests the balances it owes in the household portfolio, which earns r_p, so it keeps the spread r_fdc_wedge times those balances: as a reserve (see fdc_fund_reserve_max_GDPratio) on the time path until the budget closure rule begins in period tG1, when the reserve is paid to the government (or its deficit covered), and as FDC fund revenue paid to the government each period after that and in the steady state (a transfer from the government if the wedge is negative).  
+_Value Type:_ float  
+_Valid Range:_ min = -0.1 and max = 0.1  
+_Out-of-Range Action:_ error  
+
+
+####  `fdc_fund_reserve_max_GDPratio`  
+_Description:_ Maximum reserve, as a share of GDP, that the funded defined contribution (FDC) fund may hold beyond the balances it owes households. The fund invests the balances it owes in the household portfolio, which earns r_p, but credits the accounts only r_fdc = r_p - r_fdc_wedge, and keeps the spread as a reserve that also earns r_p. Reserves above this ceiling are paid to the government as FDC fund revenue, which enters the government budget constraint but is not tax revenue. The reserve has no floor: with a negative wedge it runs a deficit.  
+_Notes:_ Only used when fdc_tau is positive. The reserve is temporary: on the time path it builds up (or runs a deficit) until the budget closure rule begins in period tG1, when its whole balance is paid to the government (or its deficit covered by the government), and from then on the spread goes to the government budget each period. So the reserve is zero from tG1 on and in the steady state, and this ceiling only applies on the time path before tG1. A value of zero means the fund never holds a reserve.  
+_Value Type:_ float  
+_Valid Range:_ min = 0.0 and max = 0.8  
+_Out-of-Range Action:_ error  
+
+
 ####  `db_earn_cap_factor`  
-_Description:_ Labor income up to db_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) earns a defined benefit (computed with the Defined Benefits parameters). Under the Defined Benefits system with pension_earn_cap true, labor income above this cap earns no benefit. Under the hybrid defined benefit and notional defined contribution system, this is the upper cutoff of the defined benefit band and the lower cutoff of the notional defined contribution band, and labor income up to it is subject to the payroll tax tau_payroll. Under the hybrid defined benefit and funded defined contribution system, it is the upper cutoff of the defined benefit band and the lower cutoff of the funded defined contribution (FDC) band.  
+_Description:_ Labor income up to db_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) earns a defined benefit (computed with the Defined Benefits parameters). Under the Defined Benefits system with pension_earn_cap true, labor income above this cap earns no benefit. Under the hybrid defined benefit and notional defined contribution system, this is the upper cutoff of the defined benefit band and the lower cutoff of the notional defined contribution band. Under the hybrid defined benefit and funded defined contribution system, it is the upper cutoff of the defined benefit band and the lower cutoff of the funded defined contribution (FDC) band.  
 _Notes:_ Used when pension_system is 'Hybrid DB-NDC' or 'Hybrid DB-FDC', and when pension_earn_cap is true and pension_system is 'Defined Benefits'. Formerly factor1_db_ndc_hybrid, which is still accepted with a deprecation warning. May vary over time: set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered. The cutoffs that apply to any labor income are those the earner's cohort faces in the period in which it was earned. Changes by birth cohort are entered through pension_regimes with a single number, indexed like a single value below. Under the hybrid systems, must be no greater than dc_earn_cap_factor in every period. A single value is the initial factor of a path indexed to remove trend growth, value / e^(g_y t) in model period t, so the cutoff is fixed in real terms; enter two or more values to supply your own path.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 100.0  
@@ -725,9 +757,17 @@ _Out-of-Range Action:_ error
 
 ####  `tau_payroll`  
 _Description:_ Linear payroll tax rate. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.  
-_Notes:_ Set to zero as default since tax functions include income and payroll taxes. Can be specified to vary by type J and over year T.  
+_Notes:_ Set to zero as default since tax functions include income and payroll taxes. Can be specified to vary by type J and over year T. Applies to all labor income unless payroll_earn_cap_factor sets a cap on the labor income subject to the tax.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 0.99  
+_Out-of-Range Action:_ error  
+
+
+####  `payroll_earn_cap_factor`  
+_Description:_ Labor income up to payroll_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) is subject to the payroll tax tau_payroll; labor income above this cap is not. When null (the default), all labor income is subject to the payroll tax.  
+_Notes:_ The payroll tax liability is tau_payroll times the lesser of labor income and the cap. In the household's first order condition for labor supply, the payroll tax rate is the effective (average) rate, tau_payroll times the lesser of one and the ratio of the cap to labor income, rather than the true marginal rate, which falls from tau_payroll to zero at the cap. The effective rate is continuous in labor supply, so it is used as an approximation of the marginal rate; households with labor income above the cap therefore choose labor as if they faced a positive payroll tax rate that declines with their labor income. This cap is separate from the caps on the labor income that earns a pension benefit (pension_earn_cap, db_earn_cap_factor, dc_earn_cap_factor). May vary over time: set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered. A single value is the initial factor of a path indexed to remove trend growth, value / e^(g_y t) in model period t, so the cap is fixed in real terms; enter two or more values to supply your own path (for example, the same value twice for a cap that keeps pace with trend growth).  
+_Value Type:_ float  
+_Valid Range:_ min = 0.0 and max = 100.0  
 _Out-of-Range Action:_ error  
 
 

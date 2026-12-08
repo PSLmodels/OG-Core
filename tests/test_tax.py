@@ -1963,3 +1963,86 @@ def test_cons_tax_liab(c, p_i, p, method, expected):
     c_tax_test = tax.cons_tax_liab(c, p_i, p, method)
 
     assert np.allclose(c_tax_test, expected)
+
+
+def test_payroll_tax_rate():
+    """
+    The effective payroll tax rate is the statutory rate up to the cap
+    on the labor income subject to the tax and the statutory rate
+    times cap / labor income above it, so that the rate times labor
+    income is the statutory rate times capped labor income.
+    """
+    w, e = 2.0, np.array([1.0, 1.0, 1.0, 1.0])
+    n = np.array([0.0, 0.25, 0.5, 1.0])
+    rate = tax.payroll_tax_rate(w, e, n, 0.1, 1.0)
+    assert np.allclose(rate, [0.1, 0.1, 0.1, 0.05])
+    assert np.allclose(rate * w * e * n, 0.1 * np.minimum(w * e * n, 1.0))
+    # no cap: the statutory rate itself
+    tau = np.array([0.1, 0.2, 0.1, 0.2])
+    assert tax.payroll_tax_rate(w, e, n, tau, np.inf) is tau
+    # a zero cap: no tax, also at zero labor income
+    rate = tax.payroll_tax_rate(w, e, n, 0.1, 0.0)
+    assert np.allclose(rate * w * e * n, 0.0)
+    assert np.all(np.isfinite(rate))
+
+
+@pytest.mark.parametrize("j", [None, 0], ids=["all j", "one j"])
+@pytest.mark.parametrize("method", ["SS", "TPI", "TPI_scalar"])
+def test_income_tax_liab_payroll_earn_cap(method, j):
+    """
+    With payroll_earn_cap_factor set, the payroll tax is tau_payroll
+    times the lesser of labor income and the cap, and it is unchanged
+    for households below the cap.
+    """
+    p = Specifications()
+    p.update_specifications(
+        {
+            "tau_payroll": [[0.15]],
+            "avg_labor_inc_t1_model_units": 0.5,
+        }
+    )
+    assert np.all(np.isinf(p.payroll_earn_cap))
+    p_cap = copy.deepcopy(p)
+    p_cap.update_specifications({"payroll_earn_cap_factor": [0.8, 0.6]})
+    cap_path = p_cap.payroll_earn_cap
+    assert cap_path.shape == (p.T + p.S,)
+    assert np.isclose(cap_path[0], 0.4) and np.allclose(cap_path[1:], 0.3)
+    factor = 100000.0
+    t = 0
+    if method == "TPI":
+        length = 3
+        r = np.full(length, 0.04)
+        w = np.linspace(1.0, 1.2, length)
+        if j is None:
+            shape = (length, p.S, p.J)
+            e = p.e[:length, :, :]
+            cap = cap_path[:length].reshape(length, 1, 1)
+            w_b = w.reshape(length, 1, 1)
+        else:
+            shape = (length,)
+            e = np.linspace(0.5, 2.0, length)
+            cap = cap_path[:length]
+            w_b = w
+        etr_params = np.zeros(shape + (12,))
+    else:
+        r, w = 0.04, 1.1
+        w_b = w
+        if method == "SS":
+            shape = (p.S, p.J) if j is None else (p.S,)
+            e = p.e[-1, :, :] if j is None else p.e[-1, :, 0]
+            cap = cap_path[-1]
+        else:
+            shape = (p.J,) if j is None else (1,)
+            e = p.e[0, -1, :] if j is None else p.e[0, -1, [0]]
+            cap = cap_path[0]
+        etr_params = np.zeros(shape + (12,))
+    rng = np.random.default_rng(3)
+    n = rng.uniform(0.1, 1.0, shape)
+    b = rng.uniform(0.0, 1.0, shape)
+    args = (r, w, b, n, factor, t, j, method, e)
+    base = tax.income_tax_liab(*args, etr_params, p)
+    capped = tax.income_tax_liab(*args, etr_params, p_cap)
+    y = w_b * e * n
+    if np.size(y) > 1:
+        assert np.any(y > cap) and np.any(y < cap)
+    assert np.allclose(base - capped, 0.15 * np.maximum(y - cap, 0.0))

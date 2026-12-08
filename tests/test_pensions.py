@@ -3153,6 +3153,18 @@ def test_fdc_lifetime_loop_band():
     # below the floor, inside the band, above the cap, retired
     assert np.allclose(C, [0.0, 0.2 * 0.5, 0.2 * 1.0, 0.0])
     assert np.allclose(dC, [0.0, 0.2, 0.0, 0.0])
+    # with avg_rate, dC is the effective rate C / y, and the accounts
+    # are the same
+    C2, _, _, _, dC2, _ = pensions.fdc_lifetime_loop(
+        y, tau, lo, hi, r, rho, R, 0.0, 0, 0.0, S, True
+    )
+    assert np.allclose(C2, C)
+    assert np.allclose(dC2, [0.0, 0.1 / 1.5, 0.2 / 3.0, 0.0])
+    # zero labor income
+    _, _, _, _, dC3, _ = pensions.fdc_lifetime_loop(
+        np.zeros(S), tau, np.zeros(S), hi, r, rho, R, 0.0, 0, 0.0, S, True
+    )
+    assert np.allclose(dC3, 0.0)
 
 
 def test_fdc_lifetime_loop_retired_at_start():
@@ -3256,8 +3268,18 @@ def test_fdc_earn_cap(fdc_specs):
     R = out.R
     expected = 0.05 * (np.clip(n[:R], 0.1, 0.5) - 0.1)
     assert np.allclose(out.contrib[:R], expected)
-    inside = (n[:R] > 0.1) & (n[:R] < 0.5)
-    assert np.allclose(out.dcontrib_dn[:R], np.where(inside, 0.05, 0.0))
+    # with a cap, the labor FOC uses the effective contribution rate,
+    # C / (w e n), in place of the marginal rate: dcontrib_dn = C / n
+    eff = np.zeros(R)
+    eff[n[:R] > 0] = expected[n[:R] > 0] / n[:R][n[:R] > 0]
+    assert np.allclose(out.dcontrib_dn[:R], eff)
+    # zero up to the floor, below the statutory rate inside the band,
+    # and positive but falling above the cap
+    assert np.all(out.dcontrib_dn[:R][n[:R] <= 0.1] == 0)
+    above = n[:R] > 0.5
+    assert np.all(out.dcontrib_dn[:R][above] > 0)
+    assert np.all(np.diff(out.dcontrib_dn[:R][above]) < 0)
+    assert np.all(out.dcontrib_dn[:R] < 0.05)
 
 
 def test_fdc_earn_cap_off(fdc_specs):
@@ -3274,6 +3296,14 @@ def test_fdc_earn_cap_off(fdc_specs):
     n = np.linspace(0.0, 1.0, p.S)
     out = pensions.fdc_lifetime(1.0, e, n, 0.04, None, 0, p)
     assert np.allclose(out.contrib[: out.R], 0.05 * n[: out.R])
+    # and the labor FOC uses the marginal rate, also with a floor
+    assert not pensions.fdc_cap_active(p)
+    assert np.allclose(out.dcontrib_dn[1 : out.R], 0.05)
+    p.update_specifications({"fdc_earn_floor_factor": [0.1, 0.1]})
+    out = pensions.fdc_lifetime(1.0, e, n, 0.04, None, 0, p)
+    assert np.allclose(
+        out.dcontrib_dn[: out.R], np.where(n[: out.R] > 0.1, 0.05, 0.0)
+    )
 
 
 def test_fdc_earn_band_indexing_and_cohorts(fdc_specs):
@@ -3426,8 +3456,10 @@ def test_fdc_earn_bands_hybrid_db_fdc():
     R = out.R
     expected = 0.05 * (np.clip(n[:R], 0.4, 1.2) - 0.4)
     assert np.allclose(out.contrib[:R], expected)
-    inside = (n[:R] > 0.4) & (n[:R] < 1.2)
-    assert np.allclose(out.dcontrib_dn[:R], np.where(inside, 0.05, 0.0))
+    # the labor FOC uses the effective contribution rate: C / n
+    eff = np.zeros(R)
+    eff[n[:R] > 0] = expected[n[:R] > 0] / n[:R][n[:R] > 0]
+    assert np.allclose(out.dcontrib_dn[:R], eff)
     # the same accounts as the FDC pillar alongside a capped DB system
     # with its floor at the DB cap
     p_db = _db_fdc_params(

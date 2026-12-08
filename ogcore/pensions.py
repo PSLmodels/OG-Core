@@ -1164,9 +1164,9 @@ def DB_NDC_hybrid_amount(w, e, n, r, ndc_rates, t, j, method, p):
     The cutoffs therefore do not depend on any endogenous variable.
     Both factors may vary over time; the cutoffs that apply to any
     income are those of the period in which it was earned. Income up
-    to $f_{1,t} \bar{y}$ is subject to the payroll tax ``tau_payroll``
-    and earns a defined benefit computed with the ``DB_amount``
-    formula and parameters on that capped income. Income between
+    to $f_{1,t} \bar{y}$ earns a defined benefit computed with the
+    ``DB_amount`` formula and parameters on that capped income. Income
+    between
     $f_{1,t} \bar{y}$ and $f_{2,t} \bar{y}$ is subject to the NDC
     contribution rate ``tau_p`` and earns a notional defined
     contribution benefit computed with the ``NDC_amount`` formula and
@@ -2746,8 +2746,12 @@ class FDCLifetime(NamedTuple):
     #: plus the contribution before retirement and the balance less
     #: the benefit after; these are the fund's assets
     holdings: np.ndarray
-    #: Numpy array: derivative of the contribution with respect to
-    #: labor supply n at each age
+    #: Numpy array: change in the contribution per unit of labor
+    #: supply n at each age that enters the labor first order
+    #: condition: the derivative of the contribution with respect to n
+    #: or, when contributions are capped (``fdc_cap_active``), the
+    #: contribution divided by n (the effective contribution rate
+    #: times w * e)
     dcontrib_dn: np.ndarray
     #: Numpy array: benefit at the retirement age per unit of
     #: contribution made at each earlier age; the benefit at a later
@@ -2756,6 +2760,34 @@ class FDCLifetime(NamedTuple):
     #: int: age at which the balance is annuitized (S if the household
     #: does not reach retirement within its life)
     R: int
+
+
+def fdc_cap_active(p):
+    """
+    Whether funded defined contribution (FDC) contributions are paid
+    only on labor income up to a cap: under the 'Hybrid DB-FDC'
+    pension system, and under any other system when
+    ``pension_earn_cap`` is true.
+
+    When they are, the labor first order condition uses the effective
+    (average) contribution rate, the contribution divided by labor
+    income, in place of the marginal rate. The marginal rate changes
+    discretely at the floor and at the cap of the earnings band, while
+    the effective rate is continuous in labor supply: zero up to the
+    floor, rising towards ``fdc_tau`` inside the band, and falling
+    with labor income above the cap.
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        (bool): whether FDC contributions are capped
+
+    """
+    return bool(
+        getattr(p, "pension_system", None) == "Hybrid DB-FDC"
+        or getattr(p, "pension_earn_cap", False)
+    )
 
 
 def fdc_earn_bands(p):
@@ -2876,7 +2908,9 @@ def fdc_annuity_factor_loop(S, a, rho, r):
 
 
 @numba.jit(nopython=True)
-def fdc_lifetime_loop(y, tau, lo, hi, r, rho, R, g_y, a0, A0, S):
+def fdc_lifetime_loop(
+    y, tau, lo, hi, r, rho, R, g_y, a0, A0, S, avg_rate=False
+):
     r"""
     Funded defined contribution account of one household from age a0
     to the end of life, in detrended model units.
@@ -2915,6 +2949,10 @@ def fdc_lifetime_loop(y, tau, lo, hi, r, rho, R, g_y, a0, A0, S):
         a0 (int): first age computed
         A0 (scalar): balance at the start of age a0
         S (int): number of periods of life
+        avg_rate (bool): whether dC is the effective (average)
+            contribution rate C / y, which is continuous in y, rather
+            than the marginal rate, which is tau strictly inside the
+            earnings band and zero outside it
 
     Returns:
         (tuple): length S arrays by age
@@ -2923,7 +2961,8 @@ def fdc_lifetime_loop(y, tau, lo, hi, r, rho, R, g_y, a0, A0, S):
             * A (Numpy array): balance at the start of the period
             * P (Numpy array): annuity benefit
             * H (Numpy array): end-of-period holdings
-            * dC (Numpy array): derivative of C with respect to y
+            * dC (Numpy array): derivative of C with respect to y, or
+              C / y if avg_rate
             * m (Numpy array): benefit at age R per unit of
               contribution at each age before R
     """
@@ -2940,7 +2979,10 @@ def fdc_lifetime_loop(y, tau, lo, hi, r, rho, R, g_y, a0, A0, S):
         if s < R:
             x = min(max(y[s], lo[s]), hi[s]) - lo[s]
             C[s] = tau[s] * x
-            if y[s] > lo[s] and y[s] < hi[s]:
+            if avg_rate:
+                if y[s] > 0.0:
+                    dC[s] = C[s] / y[s]
+            elif y[s] > lo[s] and y[s] < hi[s]:
                 dC[s] = tau[s]
             H[s] = A[s] + C[s]
         else:
@@ -3081,6 +3123,7 @@ def fdc_lifetime(w, e, n, r_p, t_birth, j, p, a0=0, A0=0.0, by_age=False):
         int(a0),
         float(A0),
         S,
+        fdc_cap_active(p),
     )
     return FDCLifetime(C, A, P, H, dC * w_age * e, m, R)
 

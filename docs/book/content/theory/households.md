@@ -332,6 +332,8 @@ In this section, we describe what is arguably the most important economic agent 
 
   The distortion of taxation on household decisions can be seen in Euler equations {eq}`EqHHeul_n` and {eq}`EqHHeul_b` in the terms that have a marginal tax rate $(1-\tau^{mtr})$. This comes from the expression for total tax liabilities as a function of the effective tax rate and total income as expressed in Equation {eq}`EqTaxCalcLiabETR`. The expressions for the marginal tax rates and effective tax rates that emerge from the total tax liability variable $T_{j,s,t}$ are derived in Section {ref}`SecTaxCalcRateTheory` of Chapter {ref}`Chap_UnbalGBC`.
 
+  If payroll taxes are modeled explicitly with the payroll tax rate $\tau^{p}_{j,t}$ (`tau_payroll`), the net-of-tax term in the labor supply Euler equation {eq}`EqHHeul_n` is $1 - \tau^{mtrx}_{s,t} - \tau^{p,eff}_{j,s,t}$. The effective payroll tax rate $\tau^{p,eff}_{j,s,t}$ equals $\tau^{p}_{j,t}$ unless the labor income subject to the payroll tax is capped, in which case it is $\tau^{p}_{j,t}$ times the lesser of one and the ratio of the cap to the household's labor income. The effective rate is used in place of the true marginal rate, which falls discretely to zero at the cap, as described in Section {ref}`SecGovPayrollTax` of Chapter {ref}`Chap_UnbalGBC`. Contributions to funded defined contribution accounts enter the labor supply Euler equation in a similar way, as described in Section {ref}`SecGovPensionsFDC`.
+
 
 (SecHHincFactor)=
 ## Factor Transforming Income Units

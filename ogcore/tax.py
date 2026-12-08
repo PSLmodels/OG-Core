@@ -316,6 +316,74 @@ def net_taxes(
     return net_tax
 
 
+def payroll_earn_cap(p, t, method, tau_payroll):
+    """
+    Cap on the labor income subject to the payroll tax, in model units,
+    with dimensions that conform with the payroll tax rate.
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+        t (int): time period
+        method (str): adjusts calculation dimensions based on 'SS',
+            'TPI', or 'TPI_scalar'
+        tau_payroll (array_like): statutory payroll tax rate the cap
+            is to be used with; for 'TPI', its first dimension is time
+
+    Returns:
+        cap (array_like): cap on the labor income subject to the
+            payroll tax (infinity if there is no cap)
+
+    """
+    cap = getattr(p, "payroll_earn_cap", None)
+    if cap is None:
+        return np.inf
+    if method == "SS":
+        return cap[-1]
+    if method == "TPI_scalar":
+        return cap[0]
+    length = np.shape(tau_payroll)[0]
+    return cap[t : t + length].reshape(
+        (-1,) + (1,) * (np.ndim(tau_payroll) - 1)
+    )
+
+
+def payroll_tax_rate(w, e, n, tau_payroll, cap):
+    r"""
+    Effective payroll tax rate on labor income when the labor income
+    subject to the payroll tax is capped:
+
+    .. math::
+        \tau^{p,eff}_{j,s,t} = \tau^{p}_{j,t}\min\left\{1,
+        \frac{\bar{y}^{p}_{t}}{w_t e_{j,s} n_{j,s,t}}\right\}
+
+    where $\bar{y}^{p}_{t}$ is the cap. The payroll tax liability is
+    this rate times labor income, which is the statutory rate times
+    the lesser of labor income and the cap. The household's first
+    order condition for labor supply uses this effective rate as an
+    approximation of the marginal rate, which falls discretely from
+    the statutory rate to zero at the cap. With no cap, the effective
+    rate is the statutory rate.
+
+    Args:
+        w (array_like): real wage rate
+        e (Numpy array): effective labor units
+        n (Numpy array): labor supply
+        tau_payroll (array_like): statutory payroll tax rate
+        cap (array_like): cap on the labor income subject to the
+            payroll tax (infinity for no cap)
+
+    Returns:
+        tau (array_like): effective payroll tax rate
+
+    """
+    if np.all(np.isinf(cap)):
+        return tau_payroll
+    labor_income = w * e * n
+    with np.errstate(divide="ignore", invalid="ignore"):
+        scale = np.where(labor_income > cap, cap / labor_income, 1.0)
+    return tau_payroll * scale
+
+
 def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
     """
     Calculate income and payroll tax liability for each household
@@ -448,9 +516,13 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
         * income
     )
 
-    # Linear payroll tax, with a rate that may vary over time and by
-    # lifetime income group j (tau_payroll is T+S x J)
-    T_P = tau_payroll * labor_income
+    # Payroll tax, with a rate that may vary over time and by
+    # lifetime income group j (tau_payroll is T+S x J). The tax is
+    # linear in labor income up to the cap on the labor income subject
+    # to it, if there is one: the effective rate times labor income is
+    # tau_payroll times the lesser of labor income and the cap.
+    cap = payroll_earn_cap(p, t, method, tau_payroll)
+    T_P = payroll_tax_rate(w, e, n, tau_payroll, cap) * labor_income
 
     income_payroll_tax_liab = T_I + T_P
 
