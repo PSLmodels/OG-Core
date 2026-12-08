@@ -1437,8 +1437,8 @@ def DB_NDC_hybrid_amount(w, e, n, r, ndc_rates, t, j, method, p):
     The cutoffs therefore do not depend on any endogenous variable.
     Both factors may vary over time; the cutoffs that apply to any
     income are those of the period in which it was earned. Income up
-    to $f_{1,t} \bar{y}$ earns a defined benefit computed with the ``DB_amount``
-    formula and parameters on that capped income. Income between
+    to $f_{1,t} \bar{y}$ earns a defined benefit computed with the
+    ``DB_amount`` formula and parameters on that capped income. Income between
     $f_{1,t} \bar{y}$ and $f_{2,t} \bar{y}$ is subject to the NDC
     contribution rate ``tau_p`` and earns a notional defined
     contribution benefit computed with the ``NDC_amount`` formula and
@@ -3156,8 +3156,8 @@ def fdc_lifetime_loop(y, tau, lo, hi, r, rho, R, g_y, a0, A0, S, width=0.0):
     Before the retirement age R the household contributes
     $C_s = \tau_s(\min(\max(y_s, lo_s), hi_s) - lo_s)$ out of period
     resources (with the corners of the band smoothed as in
-    ``earn_band`` when ``width`` is positive), and its end-of-period holdings $H_s = A_s + C_s$ earn
-    the next period's return:
+    ``earn_band`` when ``width`` is positive), and its end-of-period holdings
+    $H_s = A_s + C_s$ earn the next period's return:
 
     .. math::
         A_{s+1} = (1 + r_{fdc,s+1})e^{-g_y}H_s
