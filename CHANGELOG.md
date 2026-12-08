@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - The `DB_NDC_hybrid_amount` docstring said only income up to the defined benefit cutoff is subject to `tau_payroll`, which was not so.
+- A household problem on the transition path whose root finder stopped at a point that is not a root, starting from its solution in the previous time path iteration, could stay stuck there in every later iteration even though a root exists, and the time path then failed its final Euler error check (for example, a cohort alive at t=0 with negative consumption and Euler errors of order 1e7, in a hybrid DB-NDC baseline whose existing cohorts' defined benefits depend on their last two years of earnings). `TPI._retry_root_if_failed` now takes a `fresh_x0` starting point: if neither the configured root finder nor the Levenberg-Marquardt retry reaches a root from the previous iteration's solution, the household problem is re-solved from `fresh_x0` (with the configured root finder and then `lm`), and the result with the smallest maximum residual is kept. `TPI.inner_loop` takes a new optional argument `ss_guesses`, the steady-state savings and labor supply of the income group by age, which `TPI.run_TPI` passes so that the fresh start is the steady state at the household's ages, for the oldest household in period 0, the households alive at t=0, and those born on the time path. Household problems that converge are unchanged.
+- Adds `test_retry_root_if_failed_fresh_start` and `test_retry_root_if_failed_converged_untouched` to `tests/test_TPI.py`.
 
 ## [0.25.2] - 2026-11-23
 

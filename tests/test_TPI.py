@@ -1771,3 +1771,39 @@ def test_run_TPI_fdc_return_wedge(tmpdir):
     assert tp_r["fdc_fund_reserves"][0] == 0.0
     assert ss_r["fdc_fund_revenue"] > 0.0
     _check_fdc_fund_reserve_path(tp_r, ss_r, growth, tG1)
+
+
+def _stuck_residual(x):
+    # f(x) = x^3 - 2x + 2 has its only real root near x = -1.77. From
+    # x = 0, Newton steps cycle between 0 and 1 and Levenberg-Marquardt
+    # stops at the local minimum of f^2 near x = 0.82, which is not a root.
+    return np.array([x[0] ** 3 - 2.0 * x[0] + 2.0])
+
+
+@pytest.mark.parametrize("method", ["hybr", "lm"])
+def test_retry_root_if_failed_fresh_start(method):
+    """
+    A household problem stuck at a point that is not a root, from the
+    previous iteration's solution, is re-solved from the fresh starting
+    point; without one, the best stuck result is returned.
+    """
+    p = SimpleNamespace(FOC_root_method=method, mindist_TPI=1e-10)
+    x0 = [0.0]
+    first = TPI.opt.root(_stuck_residual, x0, method=method)
+    assert np.abs(first.fun).max() > 0.1
+    stuck = TPI._retry_root_if_failed(first, _stuck_residual, x0, (), p)
+    assert np.abs(stuck.fun).max() > 0.1
+    fixed = TPI._retry_root_if_failed(
+        first, _stuck_residual, x0, (), p, fresh_x0=[-2.0]
+    )
+    assert np.abs(fixed.fun).max() < 1e-10
+    assert np.isclose(fixed.x[0], -1.7692923542386314)
+
+
+def test_retry_root_if_failed_converged_untouched():
+    """A converged result is returned as is, without any retry."""
+    p = SimpleNamespace(FOC_root_method="hybr", mindist_TPI=1e-10)
+    sol = TPI.opt.root(_stuck_residual, [-2.0], method="hybr")
+    assert TPI._retry_root_if_failed(
+        sol, _stuck_residual, [-2.0], (), p, fresh_x0=[0.0]
+    ) is sol
