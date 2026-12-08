@@ -751,10 +751,11 @@ def _params_to_array(nested, tax_func_type):
     return np.array(nested)
 
 
-def _retry_root_if_failed(solutions, fun, x0, args, p):
+def _retry_root_if_failed(solutions, fun, x0, args, p, fresh_x0=None):
     """
     Re-solve a household problem with Levenberg-Marquardt when the
-    configured root finder stops short of a root.
+    configured root finder stops short of a root, and then, if that also
+    fails, from a fresh starting point.
 
     ``hybr`` can return "not making good progress" after a few evaluations
     when the starting point is far from the solution, which happens for the
@@ -763,31 +764,65 @@ def _retry_root_if_failed(solutions, fun, x0, args, p):
     from such starting points, so it is tried next and the result with the
     smaller maximum residual is kept.
 
+    The starting point ``x0`` is the household's solution from the
+    previous time path iteration. If a solve once lands on a point that is
+    not a root, every later iteration starts from it, and both root
+    finders can stay stuck there even though a root exists. So if neither
+    reaches a root from ``x0``, the configured root finder and then ``lm``
+    are tried from ``fresh_x0`` (the steady-state savings and labor supply
+    at the household's ages), and the result with the smallest maximum
+    residual is kept.
+
     Args:
         solutions (OptimizeResult): result of the first root-finding call
         fun (function): the residual function
         x0 (array_like): the initial guess used in the first call
         args (tuple): extra arguments passed to ``fun``
         p (OG-Core Specifications object): model parameters
+        fresh_x0 (array_like or None): a starting point independent of
+            the previous iteration, shaped like ``x0``; None to skip
+            the fresh start
 
     Returns:
-        solutions (OptimizeResult): the better of the two results
+        solutions (OptimizeResult): the best of the results
     """
-    max_resid = np.abs(solutions.fun).max()
     if _root_converged(solutions, p):
         return solutions
+    first_resid = np.abs(solutions.fun).max()
+    best = solutions
     retry = opt.root(fun, x0, args=args, method="lm", tol=MINIMIZER_TOL)
-    if np.abs(retry.fun).max() < max_resid:
+    if np.abs(retry.fun).max() < np.abs(best.fun).max():
         logger.debug(
             "Household root finder did not converge (max residual "
-            f"{max_resid:.2e}); the Levenberg-Marquardt retry reached "
+            f"{first_resid:.2e}); the Levenberg-Marquardt retry reached "
             f"{np.abs(retry.fun).max():.2e}"
         )
-        return retry
-    return solutions
+        best = retry
+    if fresh_x0 is None or _root_converged(best, p):
+        return best
+    methods = [p.FOC_root_method]
+    if p.FOC_root_method != "lm":
+        methods.append("lm")
+    for method in methods:
+        fresh = opt.root(
+            fun, fresh_x0, args=args, method=method, tol=MINIMIZER_TOL
+        )
+        if np.abs(fresh.fun).max() < np.abs(best.fun).max():
+            best = fresh
+        if _root_converged(best, p):
+            break
+    logger.debug(
+        "Household root finder did not converge from the previous "
+        f"iteration's solution (max residual {first_resid:.2e}); the "
+        f"best result, after a retry from the steady state, has max "
+        f"residual {np.abs(best.fun).max():.2e}"
+    )
+    return best
 
 
-def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
+def inner_loop(
+    guesses, outer_loop_vars, initial_values, ubi, j, ind, p, ss_guesses=None
+):
     """
     Given path of economic aggregates and factor prices, solves
     household problem.  This has been termed the inner-loop (in
@@ -816,6 +851,11 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
         j (int): index of ability type
         ind (Numpy array): integers from 0 to S-1
         p (OG-Core Specifications object): model parameters
+        ss_guesses (tuple or None): steady-state savings and labor
+            supply of income group j by age, (b_sp1, n), each length S.
+            A household problem that does not reach a root from
+            ``guesses`` is retried from these values at the household's
+            ages (see ``_retry_root_if_failed``); None to skip that retry
 
     Returns:
         (tuple): household solution results:
@@ -832,6 +872,15 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
     """
     K0, b_sinit, b_splus1init, factor, initial_n = initial_values
     guesses_b, guesses_n = guesses
+
+    def fresh_guess(ages):
+        """Steady-state savings and labor supply at ``ages``, as a
+        starting point for a household problem, or None."""
+        if ss_guesses is None:
+            return None
+        b_ss, n_ss = (np.asarray(x, dtype=float) for x in ss_guesses)
+        return list(b_ss[ages]) + list(n_ss[ages])
+
     r_p, r, w, p_m, BQ, RM, TR, theta = outer_loop_vars[:8]
     ndc_rates = outer_loop_vars[8] if len(outer_loop_vars) > 8 else None
 
@@ -881,7 +930,12 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
         tol=MINIMIZER_TOL,
     )
     solutions = _retry_root_if_failed(
-        solutions, firstdoughnutring, _fdr_x0, _fdr_args, p
+        solutions,
+        firstdoughnutring,
+        _fdr_x0,
+        _fdr_args,
+        p,
+        fresh_guess(np.array([p.S - 1])),
     )
     b_mat[0, -1], n_mat[0, -1] = solutions.x[0], solutions.x[1]
     euler_errors[0, p.S - 1] = solutions.fun[0]
@@ -965,8 +1019,14 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
         solutions = _retry_with_refreshed_pattern(
             solutions, twist_doughnut, _tri_x0, _tri_args, p, j, _tri_jac
         )
+        # a household aged S - (s + 2) at t = 0, alive through age S - 1
         solutions = _retry_root_if_failed(
-            solutions, twist_doughnut, _tri_x0, _tri_args, p
+            solutions,
+            twist_doughnut,
+            _tri_x0,
+            _tri_args,
+            p,
+            fresh_guess(p.S - (s + 2) + ind2),
         )
 
         b_vec = solutions.x[: s + 2]
@@ -1059,7 +1119,12 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
             solutions, twist_doughnut, _td_x0, _td_args, p, j, _bj_jac
         )
         solutions = _retry_root_if_failed(
-            solutions, twist_doughnut, _td_x0, _td_args, p
+            solutions,
+            twist_doughnut,
+            _td_x0,
+            _td_args,
+            p,
+            fresh_guess(np.arange(p.S)),
         )
         b_vec = solutions.x[: p.S]
         b_mat[t + ind, ind] = b_vec
@@ -1182,6 +1247,16 @@ def run_TPI(p, client=None):
         b_splus1init, ss_vars["b_sp1"], p, "quadratic"
     )
     guesses_n = utils.get_initial_path(initial_n, ss_vars["n"], p, "quadratic")
+    # steady-state savings and labor supply by age of each income group,
+    # the fresh starting points for household problems that do not reach
+    # a root from the previous iteration's solution
+    ss_guesses = [
+        (
+            np.asarray(ss_vars["b_sp1"])[:, j].copy(),
+            np.asarray(ss_vars["n"])[:, j].copy(),
+        )
+        for j in range(p.J)
+    ]
     b_mat = guesses_b
     n_mat = guesses_n
     ind = np.arange(p.S)
@@ -1471,6 +1546,7 @@ def run_TPI(p, client=None):
                     j,
                     ind,
                     scattered_p_future,
+                    ss_guesses[j],
                 )
                 futures.append(f)
             try:
@@ -1502,6 +1578,7 @@ def run_TPI(p, client=None):
                         j,
                         ind,
                         p,
+                        ss_guesses[j],
                     )
                     results.append(res)
         else:
@@ -1516,6 +1593,7 @@ def run_TPI(p, client=None):
                     j,
                     ind,
                     p,  # pass the raw object directly
+                    ss_guesses[j],
                 )
                 results.append(res)
         for j, result in enumerate(results):

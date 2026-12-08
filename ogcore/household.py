@@ -1017,9 +1017,14 @@ def FOC_labor(
         p,
         method,
     )
+    # marginal payroll tax rate: the statutory rate tau_payroll times
+    # the derivative of the payroll tax base, which falls (smoothly when
+    # pension_cap_smooth_width is positive) from 1 to 0 at the payroll
+    # cap of pensions.payroll_earn_cap, if any
+    _, dpayroll_base = tax.payroll_tax_base(w * e * n, t, j, method, p)
     deriv = (
         1
-        - tau_payroll
+        - tau_payroll * dpayroll_base
         - tax.MTR_income(
             r,
             w,

@@ -1,7 +1,7 @@
 import numpy as np
 import copy
 import pytest
-from ogcore import tax
+from ogcore import tax, pensions
 from ogcore.parameters import Specifications
 
 b1 = np.array([0.1, 0.5, 0.9])
@@ -1963,3 +1963,78 @@ def test_cons_tax_liab(c, p_i, p, method, expected):
     c_tax_test = tax.cons_tax_liab(c, p_i, p, method)
 
     assert np.allclose(c_tax_test, expected)
+
+
+@pytest.mark.parametrize("width", [0.0, 0.02], ids=["exact", "smoothed"])
+def test_income_tax_liab_payroll_cap(width):
+    """
+    With pension_earn_cap under the Defined Benefits system, the
+    statutory payroll tax rate tau_payroll is paid only on labor income
+    up to the defined benefit cap that applies to each household's
+    cohort in each period, so the payroll tax is tau_eff * w * e * n,
+    in the steady state and along the time path.
+    """
+    S, T = p13.S, p13.T
+    p_cap = copy.deepcopy(p13)
+    p_cap.pension_system = "Defined Benefits"
+    p_cap.pension_earn_cap = True
+    p_cap.avg_labor_inc_t1_model_units = 1.0
+    p_cap.pension_cap_smooth_width = width
+    # cutoffs by period and age that bind for some households only
+    p_cap.db_earn_cap_factor = 0.2 + 0.02 * (
+        np.arange(T + S)[:, np.newaxis] + np.arange(S)[np.newaxis, :]
+    )
+    p_nocap = copy.deepcopy(p_cap)
+    p_nocap.pension_earn_cap = False
+    cap = p_cap.db_earn_cap_factor
+    tau = p13.tau_payroll
+
+    # time path, all income groups
+    args = (r5, w5, b5, n5, factor, 0, None, "TPI", p5.e, etr_params5)
+    y = np.asarray(w5).reshape(T, 1, 1) * p5.e * n5
+    c = cap[:T, :, np.newaxis]
+    assert np.any(y > c) and np.any(y < c)
+    diff = tax.income_tax_liab(*args, p_cap) - tax.income_tax_liab(
+        *args, p_nocap
+    )
+    base, _ = pensions.earn_band(y, 0.0, c, width)
+    expected = tau[:T, np.newaxis, :] * (base - y)
+    assert np.allclose(diff, expected)
+    # the capped payroll tax is the effective rate times labor income
+    te = pensions.tau_eff(tau[:T, np.newaxis, :], y, 0.0, c, width)
+    assert np.allclose(tau[:T, np.newaxis, :] * base, te * y)
+
+    # steady state, all income groups
+    args = (
+        r5[-1],
+        w5[-1],
+        b5[-1],
+        n5[-1],
+        factor,
+        0,
+        None,
+        "SS",
+        p5.e,
+        etr_params5[-1],
+    )
+    y = w5[-1] * p5.e * n5[-1]
+    c = cap[-1][:, np.newaxis]
+    diff = tax.income_tax_liab(*args, p_cap) - tax.income_tax_liab(
+        *args, p_nocap
+    )
+    base, _ = pensions.earn_band(y, 0.0, c, width)
+    assert np.allclose(diff, tau[-1] * (base - y))
+
+
+def test_payroll_tax_base_uncapped():
+    """
+    With no payroll cap, the payroll tax base is all labor income and
+    its derivative is one, under every pension system.
+    """
+    y = np.array([0.1, 1.0, 10.0])
+    for system in ["US-Style Social Security", "Defined Benefits"]:
+        p_ = copy.deepcopy(p13)
+        p_.pension_system = system
+        p_.pension_earn_cap = system == "US-Style Social Security"
+        base, dbase = tax.payroll_tax_base(y, 0, 0, "SS", p_)
+        assert np.allclose(base, y) and np.allclose(dbase, 1.0)

@@ -1838,6 +1838,38 @@ def test_get_payroll_tax_revenue():
     assert pr_tpi.shape == (p.T,)
     assert np.allclose(pr_tpi, expected_tpi)
 
+    # With pension_earn_cap under the Defined Benefits system, payroll
+    # tax is paid only on labor income up to the defined benefit cap of
+    # each household's cohort in each period (exact corners here)
+    p.pension_system = "Defined Benefits"
+    p.pension_earn_cap = True
+    p.avg_labor_inc_t1_model_units = 1.0
+    p.pension_cap_smooth_width = 0.0
+    cap = 0.3 + 0.05 * (np.arange(5)[:, np.newaxis] + np.arange(2))
+    p.db_earn_cap_factor = cap
+    pr_ss = aggr.get_payroll_tax_revenue(
+        w_ss, n_ss, e_ss, omega_ss, iit_payroll_ss, p, "SS"
+    )
+    y_ss = w_ss * e_ss * n_ss
+    expected_ss = (
+        p.tau_payroll[-1, :]
+        * np.minimum(y_ss, cap[-1][:, np.newaxis])
+        * omega_ss
+    ).sum()
+    assert np.any(y_ss > cap[-1][:, np.newaxis])
+    assert np.any(y_ss < cap[-1][:, np.newaxis])
+    assert np.allclose(pr_ss, expected_ss)
+    pr_tpi = aggr.get_payroll_tax_revenue(
+        w_tpi, n_tpi, e_tpi, omega_tpi, iit_payroll_tpi, p, "TPI"
+    )
+    y_tpi = w_tpi[:, np.newaxis, np.newaxis] * e_tpi[: p.T] * n_tpi[: p.T]
+    expected_tpi = (
+        p.tau_payroll[: p.T, np.newaxis, :]
+        * np.minimum(y_tpi, cap[: p.T, :, np.newaxis])
+        * omega_tpi[: p.T]
+    ).sum(axis=(1, 2))
+    assert np.allclose(pr_tpi, expected_tpi)
+
 
 test_data = [
     (

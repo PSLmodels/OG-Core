@@ -3245,6 +3245,8 @@ def test_fdc_earn_cap(fdc_specs):
             "dc_earn_cap_factor": [0.5, 0.5],
             "fdc_earn_floor_factor": [0.1, 0.1],
             "avg_labor_inc_t1_model_units": 1.0,
+            # the exact band, without smoothed corners
+            "pension_cap_smooth_width": 0.0,
         }
     )
     lo, hi = pensions.fdc_earn_bands(p)
@@ -3289,6 +3291,8 @@ def test_fdc_earn_band_indexing_and_cohorts(fdc_specs):
             "pension_earn_cap": True,
             "dc_earn_cap_factor": [1.5],
             "fdc_earn_floor_factor": [0.2],
+            # the exact band, without smoothed corners
+            "pension_cap_smooth_width": 0.0,
             "pension_regimes": [
                 {
                     "year": p.start_year + 4,
@@ -3414,7 +3418,10 @@ def test_fdc_earn_bands_hybrid_db_fdc():
     fdc_earn_floor_factor and pension_earn_cap, as the notional account
     of the hybrid DB-NDC system is credited.
     """
-    p = _db_fdc_params(fdc_earn_floor_factor=[0.1, 0.1])
+    # the exact band, without smoothed corners
+    p = _db_fdc_params(
+        fdc_earn_floor_factor=[0.1, 0.1], pension_cap_smooth_width=0.0
+    )
     assert not p.pension_earn_cap
     lo, hi = pensions.fdc_earn_bands(p)
     cut1, cut2 = pensions.pension_earn_caps(p)
@@ -3434,6 +3441,7 @@ def test_fdc_earn_bands_hybrid_db_fdc():
         pension_system="Defined Benefits",
         pension_earn_cap=True,
         fdc_earn_floor_factor=[0.5, 0.5],
+        pension_cap_smooth_width=0.0,
     )
     out_db = pensions.fdc_lifetime(1.0, e, n, 0.04, None, 0, p_db)
     assert np.allclose(out.contrib, out_db.contrib)
@@ -3695,3 +3703,158 @@ def test_fdc_bequeathable_tpi():
     assert np.allclose(out[:, -1, :], 1.0)
     p0 = Specifications()
     assert np.allclose(pensions.fdc_bequeathable_tpi(bq, r_p, p0), bq)
+
+
+@pytest.mark.parametrize(
+    "lo,hi",
+    [(0.5, 2.0), (0.0, 1.5), (0.5, np.inf), (0.0, np.inf)],
+    ids=["floor and cap", "cap", "floor", "none"],
+)
+def test_earn_band_smooth(lo, hi):
+    """
+    The smoothed contribution base is within width * cutoff * log 2 of
+    the exact one, its derivative is the derivative of the base, and
+    the numba version used in the FDC loop matches it.
+    """
+    y = np.linspace(0.0, 4.0, 40001)
+    width = 0.02
+    x_exact, _ = pensions.earn_band(y, lo, hi, 0.0)
+    assert np.allclose(x_exact, np.minimum(np.maximum(y, lo), hi) - lo)
+    x, dx = pensions.earn_band(y, lo, hi, width)
+    bound = width * max(lo, hi if np.isfinite(hi) else 0.0) * np.log(2)
+    assert np.max(np.abs(x - x_exact)) <= bound + 1e-12
+    assert np.allclose(dx[1:-1], np.gradient(x, y)[1:-1], atol=1e-4)
+    assert np.all((dx >= 0.0) & (dx <= 1.0))
+    for w_ in [0.0, width]:
+        x_, dx_ = pensions.earn_band(y[::10], lo, hi, w_)
+        scalar = np.array(
+            [pensions.earn_band_scalar(v, lo, hi, w_) for v in y[::10]]
+        )
+        assert np.allclose(scalar[:, 0], x_)
+        assert np.allclose(scalar[:, 1], dx_)
+
+
+def test_tau_eff_and_tau_marg():
+    """
+    With exact corners, the effective contribution rate is the
+    statutory rate up to the cap c and the statutory rate times c / y
+    above it, and the marginal rate is the statutory rate below the cap
+    and zero above it. With smoothed corners both are continuous, and
+    the contribution tau_eff * y has derivative tau_marg.
+    """
+    tau, c = 0.18, 1.5
+    y = np.linspace(0.0, 4.0, 4001)
+    te = pensions.tau_eff(tau, y, 0.0, c)
+    expected = np.where(y <= c, tau, tau * c / np.where(y > 0, y, 1.0))
+    assert np.allclose(te, expected)
+    tm = pensions.tau_marg(tau, y, 0.0, c)
+    assert np.allclose(tm, np.where(y < c, tau, 0.0))
+    # no cap: both are the statutory rate
+    assert np.allclose(pensions.tau_eff(tau, y, 0.0, np.inf), tau)
+    assert np.allclose(pensions.tau_marg(tau, y, 0.0, np.inf), tau)
+    # smoothed: no jumps, and the contribution's derivative
+    te_s = pensions.tau_eff(tau, y, 0.0, c, 0.02)
+    tm_s = pensions.tau_marg(tau, y, 0.0, c, 0.02)
+    assert np.max(np.abs(np.diff(tm_s))) < 0.01 * tau
+    assert np.max(np.abs(np.diff(te_s))) < 0.01 * tau
+    assert np.allclose(tm_s[1:-1], np.gradient(te_s * y, y)[1:-1], atol=1e-4)
+    assert np.isclose(pensions.tau_marg(tau, c, 0.0, c, 0.02), tau / 2)
+
+
+@pytest.mark.parametrize(
+    "system,earn_cap,which",
+    [
+        ("Defined Benefits", True, 0),
+        ("Hybrid DB-NDC", True, 0),
+        ("Hybrid DB-FDC", True, 0),
+        ("Notional Defined Contribution", True, 1),
+        ("US-Style Social Security", True, None),
+        ("Points System", True, None),
+        ("Defined Benefits", False, None),
+        ("Hybrid DB-NDC", False, None),
+    ],
+)
+def test_payroll_earn_cap(system, earn_cap, which):
+    """
+    With pension_earn_cap, the payroll tax is capped at the defined
+    benefit cutoff under the DB and hybrid systems, at the notional
+    defined contribution cutoff under the NDC system, and not at all
+    under the other systems; without it, there is no cap.
+    """
+    p = Specifications()
+    p.update_specifications(
+        {
+            "pension_system": system,
+            "pension_earn_cap": earn_cap,
+            "db_earn_cap_factor": [1.0],
+            "dc_earn_cap_factor": [2.0],
+        }
+    )
+    cap = pensions.payroll_earn_cap(p)
+    if which is None:
+        assert cap is None
+    else:
+        assert np.allclose(cap, pensions.pension_earn_caps(p)[which])
+
+
+def test_cutoff_like():
+    """
+    cutoff_like reads each household's cutoff from the cutoff array by
+    period and age in each layout of the household and tax functions.
+    """
+    S, T, J = 4, 3, 2
+    periods = np.arange(T + S)[:, np.newaxis]
+    ages = np.arange(S)[np.newaxis, :]
+    cut = 100.0 * periods + ages
+    # steady state: last row, ages by row
+    assert np.allclose(pensions.cutoff_like(cut, (S,), 0, 1, "SS", S), cut[-1])
+    out = pensions.cutoff_like(cut, (S, J), 0, None, "SS", S)
+    assert out.shape == (S, 1) and np.allclose(out[:, 0], cut[-1])
+    # oldest household in period 0
+    assert pensions.cutoff_like(cut, (), 0, 1, "TPI_scalar", S) == cut[0, -1]
+    # periods by ages by income group
+    out = pensions.cutoff_like(cut, (T, S, J), 1, None, "TPI", S)
+    assert out.shape == (T, S, 1) and np.allclose(out[:, :, 0], cut[1 : T + 1])
+    # periods by ages for one income group
+    out = pensions.cutoff_like(cut, (T, S), 1, 0, "TPI", S)
+    assert np.allclose(out, cut[1 : T + 1])
+    # remaining lifetime of one cohort: period t + i, age S - L + i
+    L, t = 2, 3
+    out = pensions.cutoff_like(cut, (L,), t, 0, "TPI", S)
+    assert np.allclose(out, [cut[t, S - L], cut[t + 1, S - 1]])
+    # rows past the end read the last row; one column applies at all ages
+    col = np.arange(T + S, dtype=float)[:, np.newaxis]
+    out = pensions.cutoff_like(col, (T, S, J), T + S - 1, None, "TPI", S)
+    assert np.allclose(out, T + S - 1)
+
+
+def test_fdc_smoothed_band(fdc_specs):
+    """
+    With pension_cap_smooth_width positive, the FDC contribution has no
+    jump in its derivative at either end of the band, and the
+    derivative the labor first order condition uses is the derivative
+    of the contribution with respect to labor supply.
+    """
+    p = copy.deepcopy(fdc_specs)
+    p.update_specifications(
+        {
+            "pension_earn_cap": True,
+            "dc_earn_cap_factor": [0.5, 0.5],
+            "fdc_earn_floor_factor": [0.1, 0.1],
+            "avg_labor_inc_t1_model_units": 1.0,
+            "pension_cap_smooth_width": 0.05,
+        }
+    )
+    e = np.ones(p.S)
+    w = 1.3
+    n = np.linspace(0.0, 0.6, p.S)
+    out = pensions.fdc_lifetime(w, e, n, 0.04, None, 0, p)
+    R = out.R
+    x, dx = pensions.earn_band(w * n[:R], 0.1, 0.5, 0.05)
+    assert np.allclose(out.contrib[:R], 0.05 * x)
+    assert np.allclose(out.dcontrib_dn[:R], 0.05 * dx * w)
+    h = 1e-6
+    up = pensions.fdc_lifetime(w, e, n + h, 0.04, None, 0, p)
+    dn = pensions.fdc_lifetime(w, e, n - h, 0.04, None, 0, p)
+    num = (up.contrib - dn.contrib) / (2 * h)
+    assert np.allclose(out.dcontrib_dn[:R], num[:R], atol=1e-6)

@@ -714,6 +714,10 @@ def get_payroll_tax_revenue(
         PR_{t} = \sum_{s=E}^{E+S}\sum_{j=0}^{J}\omega_{s,j,t}
         \tau^{p}_{j,t}w_{t}e_{j,s,t}n_{j,s,t}
 
+    where the tax is paid only on labor income up to the cap of
+    ``pensions.payroll_earn_cap``, if any (see
+    ``tax.payroll_tax_base``).
+
     Otherwise, payroll taxes are assumed to be embedded in the estimated
     income and payroll tax functions (the default), and payroll tax
     revenue is separated out as a fraction ``frac_tax_payroll`` of the
@@ -745,15 +749,21 @@ def get_payroll_tax_revenue(
         if method == "SS":
             tau_payroll = p.tau_payroll[-1, :].reshape(1, p.J)
             labor_income = w * e * n
+            payroll_base, _ = tax.payroll_tax_base(
+                labor_income, 0, None, method, p
+            )
             payroll_tax_revenue = (
-                tau_payroll * labor_income * pop_weights
+                tau_payroll * payroll_base * pop_weights
             ).sum()
         else:  # TPI
             tau_payroll = p.tau_payroll[: p.T, :].reshape(p.T, 1, p.J)
             w = w[: p.T].reshape(p.T, 1, 1)
             labor_income = w * e[: p.T, :, :] * n[: p.T, :, :]
+            payroll_base, _ = tax.payroll_tax_base(
+                labor_income, 0, None, method, p
+            )
             payroll_tax_revenue = (
-                (tau_payroll * labor_income * pop_weights[: p.T, :, :])
+                (tau_payroll * payroll_base * pop_weights[: p.T, :, :])
                 .sum(1)
                 .sum(1)
             )
