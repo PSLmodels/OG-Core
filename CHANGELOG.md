@@ -7,9 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.25.3] - 2026-12-07
 
-### Updates
-- asdf
-
 ### Added
 - Adds `pensions.tau_eff` and `pensions.tau_marg`, the effective (average) and marginal contribution rates for a statutory rate (`tau_payroll`, `tau_p`, or `fdc_tau`) paid on a band of labor income. With a cap c and exact corners, the effective rate is the statutory rate up to c and the statutory rate times c / y above it, so the contribution is `tau_eff * y`; the marginal rate is the statutory rate below c and zero above it. Adds `pensions.earn_band` (and its numba twin `pensions.earn_band_scalar`), the contribution base and its derivative, which all capped contribution bases now use.
 - Adds the parameter `pension_cap_smooth_width` (default `0.02`, range 0 to 0.5), which smooths each corner of a capped contribution base with a softplus whose scale is this share of the cutoff. The contribution and the marginal contribution rate in the labor first order condition are then continuous, rather than the marginal rate jumping from the statutory rate to zero at the cap; the contribution differs from the exact one by at most the width times the cutoff times log 2. Zero restores the exact kinks. It applies to the payroll tax cap and to the floor and cap of the funded defined contribution (FDC) band; the caps on the income that earns a defined or notional defined contribution benefit are not smoothed, as those benefits do not enter the labor first order condition.
