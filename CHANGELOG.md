@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Runs could hang at random while OG-Core sent the model parameters to the Dask workers, and were slower than needed when they did not. Dask's Active Memory Manager, on by default, deletes the copies of the parameters that `scatter(..., broadcast=True)` puts on every worker, which Dask documents as incompatible with `broadcast=True` (#1314). `run_SS` and `run_TPI` now pause it while they solve and start it again when they finish, also when a solve fails (`utils.pause_memory_manager`, `utils.resume_memory_manager`). Runs without Dask, and model results, are unchanged.
+
 ## [0.25.2] - 2026-11-23
 
 ### Added

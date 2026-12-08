@@ -1140,6 +1140,10 @@ def run_TPI(p, client=None):
     """
     Solve for transition path equilibrium of OG-Core.
 
+    Dask's Active Memory Manager is paused while the transition path is
+    solved and started again afterwards (see
+    ``utils.pause_memory_manager``).
+
     Args:
         p (OG-Core Specifications object): model parameters
         client (Dask client object): client
@@ -1148,6 +1152,17 @@ def run_TPI(p, client=None):
         output (dictionary): dictionary with transition path solution
             results
 
+    """
+    was_running = utils.pause_memory_manager(client)
+    try:
+        return _run_TPI(p, client)
+    finally:
+        utils.resume_memory_manager(client, was_running)
+
+
+def _run_TPI(p, client=None):
+    """
+    Solve for transition path equilibrium of OG-Core (see ``run_TPI``).
     """
     if p.use_sparse_FOC_jac and not _HAVE_SPARSE_FD:
         print("[TPI] sparse FOC jacobian unavailable; using dense")
