@@ -1566,3 +1566,214 @@ def test_fdc_labor_wedge_linkage(linkage):
         assert np.all(wedge[:R] > cost[:R])
     else:
         assert np.allclose(wedge, cost)
+
+
+def _payroll_cap_specs():
+    p = Specifications()
+    p.update_specifications(
+        {
+            "tau_payroll": [[0.15]],
+            "avg_labor_inc_t1_model_units": 0.5,
+            "payroll_earn_cap_factor": [0.8, 0.6],
+        }
+    )
+    return p
+
+
+@pytest.mark.parametrize("method", ["SS", "TPI"])
+def test_FOC_labor_payroll_earn_cap(method):
+    """
+    With a cap on the labor income subject to the payroll tax, the
+    labor FOC uses the effective payroll tax rate, tau_payroll times
+    min(1, cap / labor income), and consumption is net of the capped
+    payroll tax.
+    """
+    from ogcore import tax
+
+    p = _payroll_cap_specs()
+    j = p.J - 1
+    S = p.S
+    factor = 100000.0
+    b = np.linspace(0.0, 0.5, S)
+    b_splus1 = np.append(b[1:], 0.1)
+    n = np.linspace(0.02, 0.6, S)
+    zeros = np.zeros(S)
+    if method == "SS":
+        t = None
+        r, w = 0.04, 1.0
+        e = np.squeeze(p.e[-1, :, j])
+        chi_n = p.chi_n[-1]
+        etr_params, mtrx_params = p.etr_params[-1], p.mtrx_params[-1]
+        tau_c = p.tau_c[-1, :]
+        cap = p.payroll_earn_cap[-1]
+        noncompliance = p.labor_income_tax_noncompliance_rate[-1, j]
+        filer = p.income_tax_filer[-1, j]
+    else:
+        t = 0
+        r = np.full(S, 0.04)
+        w = np.linspace(1.0, 1.1, S)
+        e = np.diag(household._get_e_long(p)[t : t + S, :, j])
+        chi_n = np.diag(p.chi_n[t : t + S, :])
+        etr_params = np.array([p.etr_params[t + s][s] for s in range(S)])
+        mtrx_params = np.array([p.mtrx_params[t + s][s] for s in range(S)])
+        tau_c = p.tau_c[t : t + S, :]
+        cap = p.payroll_earn_cap[t : t + S]
+        noncompliance = p.labor_income_tax_noncompliance_rate[t : t + S, j]
+        filer = p.income_tax_filer[t : t + S, j]
+    p_tilde = 1.0 if method == "SS" else np.ones(S)
+    p_i = np.ones(p.I) if method == "SS" else np.ones((S, p.I))
+    args = (
+        r,
+        w,
+        p_tilde,
+        p_i,
+        b,
+        b_splus1,
+        n,
+        zeros,
+        zeros,
+        factor,
+        zeros,
+        zeros,
+        zeros,
+        chi_n,
+        etr_params,
+        mtrx_params,
+        t,
+        j,
+        p,
+        method,
+    )
+    err = household.FOC_labor(*args)
+    y = w * e * n
+    assert np.any(y > cap) and np.any(y < cap)
+    taxes = tax.net_taxes(
+        r,
+        w,
+        b,
+        n,
+        zeros,
+        factor,
+        zeros,
+        zeros,
+        zeros,
+        t,
+        j,
+        False,
+        method,
+        e,
+        etr_params,
+        p,
+    )
+    cons = household.get_cons(
+        r,
+        w,
+        p_tilde,
+        p_i,
+        b,
+        b_splus1,
+        n,
+        zeros,
+        zeros,
+        taxes,
+        e,
+        tau_c,
+        p,
+        method,
+    )
+    mtr = tax.MTR_income(
+        r,
+        w,
+        b,
+        n,
+        factor,
+        False,
+        e,
+        etr_params,
+        mtrx_params,
+        noncompliance,
+        filer,
+        p,
+    )
+    tau_eff = 0.15 * np.minimum(1.0, cap / y)
+    expected = household.marg_ut_cons(cons, p.sigma) * w * e * (
+        1 - tau_eff - mtr
+    ) - household.marg_ut_labor(n, chi_n, p)
+    assert np.allclose(err, expected)
+    # the payroll tax paid is the statutory rate on capped labor income
+    p_off = copy.deepcopy(p)
+    p_off.payroll_earn_cap = np.full(p.T + p.S, np.inf)
+    taxes_off = tax.net_taxes(
+        r,
+        w,
+        b,
+        n,
+        zeros,
+        factor,
+        zeros,
+        zeros,
+        zeros,
+        t,
+        j,
+        False,
+        method,
+        e,
+        etr_params,
+        p_off,
+    )
+    assert np.allclose(taxes_off - taxes, 0.15 * np.maximum(y - cap, 0.0))
+
+
+def test_FOC_labor_payroll_earn_cap_continuous():
+    """
+    The labor FOC error is continuous in labor supply at the cap on
+    the labor income subject to the payroll tax, where the marginal
+    payroll tax rate falls from tau_payroll to zero.
+    """
+    p = _payroll_cap_specs()
+    j = p.J - 1
+    S = p.S
+    r, w, factor = 0.04, 1.0, 100000.0
+    e = np.squeeze(p.e[-1, :, j])
+    b = np.linspace(0.0, 0.5, S)
+    b_splus1 = np.append(b[1:], 0.1)
+    zeros = np.zeros(S)
+    # labor supply that puts every age at the cap
+    n_cap = p.payroll_earn_cap[-1] / (w * e)
+
+    def foc(n):
+        return household.FOC_labor(
+            r,
+            w,
+            1.0,
+            np.ones(p.I),
+            b,
+            b_splus1,
+            n,
+            zeros,
+            zeros,
+            factor,
+            zeros,
+            zeros,
+            zeros,
+            p.chi_n[-1],
+            p.etr_params[-1],
+            p.mtrx_params[-1],
+            None,
+            j,
+            p,
+            "SS",
+        )
+
+    eps = 1e-7
+    below, above = foc(n_cap * (1 - eps)), foc(n_cap * (1 + eps))
+    # a jump in the marginal rate of tau_payroll would move the error
+    # by tau_payroll * w * e * u'(c)
+    jump = (
+        0.15
+        * w
+        * e
+        * np.abs(below + household.marg_ut_labor(n_cap, p.chi_n[-1], p))
+        / 0.85
+    )
+    assert np.all(np.abs(above - below) < 1e-4 * jump.max())

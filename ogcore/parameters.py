@@ -345,6 +345,41 @@ class Specifications(paramtools.Parameters):
         self.avg_labor_inc_t1_model_units = float(
             np.squeeze(self.avg_labor_inc_t1_model_units)
         )
+        # Cap on the labor income subject to the payroll tax, in model
+        # units by period: payroll_earn_cap_factor times
+        # avg_labor_inc_t1_model_units, or infinity (no cap) when the
+        # factor is null. As for the pension earnings cutoff factors, a
+        # single value is the initial factor of a path indexed to
+        # remove trend growth, and two or more values are used as
+        # given, every period after the last value keeping it.
+        cap_factor = getattr(self, "payroll_earn_cap_factor", None)
+        if (
+            cap_factor is None
+            or np.size(cap_factor) == 0
+            or np.all(np.isnan(np.asarray(cap_factor, dtype=float)))
+        ):
+            self.payroll_earn_cap = np.full(self.T + self.S, np.inf)
+        else:
+            cap_factor = np.asarray(cap_factor, dtype=float)
+            # the cap has no age dimension: of a path by period and
+            # age (such as a pension earnings cutoff factor), use the
+            # first age
+            if cap_factor.ndim == 2:
+                cap_factor = cap_factor[:, 0]
+            cap_factor = cap_factor.reshape(-1)
+            if cap_factor.size == 1:
+                cap_path = cap_factor[0] * np.exp(
+                    -self.g_y * np.arange(self.T + self.S)
+                )
+            else:
+                cap_path = extrapolate_array(
+                    cap_factor,
+                    dims=(self.T + self.S,),
+                    item="payroll_earn_cap_factor",
+                )
+            self.payroll_earn_cap = (
+                cap_path * self.avg_labor_inc_t1_model_units
+            )
         # Deal with parameters that vary across industry and over time
         tp_param_list2 = [
             "Z",

@@ -751,7 +751,7 @@ def _params_to_array(nested, tax_func_type):
     return np.array(nested)
 
 
-def _retry_root_if_failed(solutions, fun, x0, args, p):
+def _retry_root_if_failed(solutions, fun, x0, args, p, alt_x0s=()):
     """
     Re-solve a household problem with Levenberg-Marquardt when the
     configured root finder stops short of a root.
@@ -769,9 +769,12 @@ def _retry_root_if_failed(solutions, fun, x0, args, p):
         x0 (array_like): the initial guess used in the first call
         args (tuple): extra arguments passed to ``fun``
         p (OG-Core Specifications object): model parameters
+        alt_x0s (sequence of array_like): other starting points to try,
+            in order, with the configured method, ``lm`` and ``hybr``,
+            if the solves from ``x0`` do not converge
 
     Returns:
-        solutions (OptimizeResult): the better of the two results
+        solutions (OptimizeResult): the best of the results
     """
     max_resid = np.abs(solutions.fun).max()
     if _root_converged(solutions, p):
@@ -783,7 +786,23 @@ def _retry_root_if_failed(solutions, fun, x0, args, p):
             f"{max_resid:.2e}); the Levenberg-Marquardt retry reached "
             f"{np.abs(retry.fun).max():.2e}"
         )
-        return retry
+        solutions = retry
+    # A failed solve leaves a point far from any root in the guesses for
+    # the next outer iteration, from which no method recovers. Restart
+    # from the alternative starting points before giving up.
+    methods = list(dict.fromkeys([p.FOC_root_method, "lm", "hybr"]))
+    for alt_x0 in alt_x0s:
+        for method in methods:
+            if _root_converged(solutions, p):
+                return solutions
+            try:
+                retry = opt.root(
+                    fun, alt_x0, args=args, method=method, tol=MINIMIZER_TOL
+                )
+            except Exception:
+                continue
+            if np.abs(retry.fun).max() < np.abs(solutions.fun).max():
+                solutions = retry
     return solutions
 
 
@@ -887,6 +906,7 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
     euler_errors[0, p.S - 1] = solutions.fun[0]
     euler_errors[0, 2 * p.S - 1] = solutions.fun[1]
 
+    prev_tri = None
     for s in range(p.S - 2):  # Upper triangle
         ind2 = np.arange(s + 2)
         b_guesses_to_use = np.diag(guesses_b[: p.S, :], p.S - (s + 2))
@@ -965,9 +985,26 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
         solutions = _retry_with_refreshed_pattern(
             solutions, twist_doughnut, _tri_x0, _tri_args, p, j, _tri_jac
         )
+        # fallback starting points: the next-older household's solution
+        # (solved just before this one), then the final-period profile
+        _tri_alt = [
+            list(guesses_b[-1, -(s + 2) :]) + list(guesses_n[-1, -(s + 2) :])
+        ]
+        if prev_tri is not None:
+            _tri_alt.insert(
+                0,
+                [prev_tri[0][0]]
+                + list(prev_tri[0])
+                + [prev_tri[1][0]]
+                + list(prev_tri[1]),
+            )
         solutions = _retry_root_if_failed(
-            solutions, twist_doughnut, _tri_x0, _tri_args, p
+            solutions, twist_doughnut, _tri_x0, _tri_args, p, _tri_alt
         )
+        if _root_converged(solutions, p):
+            prev_tri = (solutions.x[: s + 2], solutions.x[s + 2 :])
+        else:
+            prev_tri = None
 
         b_vec = solutions.x[: s + 2]
         b_mat[ind2, p.S - (s + 2) + ind2] = b_vec
@@ -1059,7 +1096,12 @@ def inner_loop(guesses, outer_loop_vars, initial_values, ubi, j, ind, p):
             solutions, twist_doughnut, _td_x0, _td_args, p, j, _bj_jac
         )
         solutions = _retry_root_if_failed(
-            solutions, twist_doughnut, _td_x0, _td_args, p
+            solutions,
+            twist_doughnut,
+            _td_x0,
+            _td_args,
+            p,
+            [list(guesses_b[-1, :]) + list(guesses_n[-1, :])],
         )
         b_vec = solutions.x[: p.S]
         b_mat[t + ind, ind] = b_vec

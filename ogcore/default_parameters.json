@@ -1501,7 +1501,7 @@
         "param_notation": "$\\tau^{p}_{j,t}$",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Taxes",
-        "notes": "Set to zero as default since tax functions include income and payroll taxes. Can be specified to vary by type J and over year T.",
+        "notes": "Set to zero as default since tax functions include income and payroll taxes. Can be specified to vary by type J and over year T. Applies to all labor income unless payroll_earn_cap_factor sets a cap on the labor income subject to the tax.",
         "type": "float",
         "number_dims": 2,
         "value": [
@@ -1515,6 +1515,27 @@
             "range": {
                 "min": 0.0,
                 "max": 0.99
+            }
+        }
+    },
+    "payroll_earn_cap_factor": {
+        "title": "Cap on the labor income subject to the payroll tax, as a multiple of initial-period average labor income.",
+        "description": "Labor income up to payroll_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) is subject to the payroll tax tau_payroll; labor income above this cap is not. When null (the default), all labor income is subject to the payroll tax.",
+        "short_description": "Payroll tax earnings cap factor",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Taxes",
+        "notes": "The payroll tax liability is tau_payroll times the lesser of labor income and the cap. In the household's first order condition for labor supply, the payroll tax rate is the effective (average) rate, tau_payroll times the lesser of one and the ratio of the cap to labor income, rather than the true marginal rate, which falls from tau_payroll to zero at the cap. The effective rate is continuous in labor supply, so it is used as an approximation of the marginal rate; households with labor income above the cap therefore choose labor as if they faced a positive payroll tax rate that declines with their labor income. This cap is separate from the caps on the labor income that earns a pension benefit (pension_earn_cap, db_earn_cap_factor, dc_earn_cap_factor). May vary over time: set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered. A single value is the initial factor of a path indexed to remove trend growth, value / e^(g_y t) in model period t, so the cap is fixed in real terms; enter two or more values to supply your own path (for example, the same value twice for a cap that keeps pace with trend growth).",
+        "type": "float",
+        "number_dims": 1,
+        "value": [
+            {
+                "value": null
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 100.0
             }
         }
     },
@@ -4117,7 +4138,7 @@
         "description": "Whether the labor income that earns a pension benefit is capped under the Defined Benefits and Notional Defined Contribution systems. When true, under the Defined Benefits system only labor income up to db_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) enters the benefit, and under the Notional Defined Contribution system only labor income up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units is credited to the notional account. When true, funded defined contribution (FDC) contributions are also paid only on labor income up to dc_earn_cap_factor in period t times avg_labor_inc_t1_model_units. When false, all labor income enters the benefit and all labor income above the FDC floor (fdc_earn_floor_factor) is subject to FDC contributions.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "Used when pension_system is 'Defined Benefits' or 'Notional Defined Contribution', and for the funded defined contribution pillar under any pension_system other than 'Hybrid DB-FDC'; the 'Hybrid DB-NDC' and 'Hybrid DB-FDC' systems always apply their cutoffs. These are the same cutoffs, set and indexed in the same way, that bound the defined benefit and notional defined contribution bands of the hybrid system. The cutoff that applies to any labor income is the one in effect in the period in which it was earned. The cap applies to the income that earns a benefit, not to the payroll tax base: tau_payroll applies to all labor income under every system.",
+        "notes": "Used when pension_system is 'Defined Benefits' or 'Notional Defined Contribution', and for the funded defined contribution pillar under any pension_system other than 'Hybrid DB-FDC'; the 'Hybrid DB-NDC' and 'Hybrid DB-FDC' systems always apply their cutoffs. These are the same cutoffs, set and indexed in the same way, that bound the defined benefit and notional defined contribution bands of the hybrid system. The cutoff that applies to any labor income is the one in effect in the period in which it was earned. The cap applies to the income that earns a benefit, not to the payroll tax base: tau_payroll applies to all labor income under every system unless payroll_earn_cap_factor is set. When the cap applies to FDC contributions, the household's first order condition for labor supply uses the effective (average) FDC contribution rate, contributions divided by labor income, in place of the marginal rate, which changes discretely at the floor and the cap of the FDC earnings band.",
         "type": "bool",
         "value": [
             {
@@ -4247,7 +4268,7 @@
     },
     "db_earn_cap_factor": {
         "title": "Cap on the labor income that earns a defined benefit, as a multiple of initial-period average labor income.",
-        "description": "Labor income up to db_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) earns a defined benefit (computed with the Defined Benefits parameters). Under the Defined Benefits system with pension_earn_cap true, labor income above this cap earns no benefit. Under the hybrid defined benefit and notional defined contribution system, this is the upper cutoff of the defined benefit band and the lower cutoff of the notional defined contribution band, and labor income up to it is subject to the payroll tax tau_payroll. Under the hybrid defined benefit and funded defined contribution system, it is the upper cutoff of the defined benefit band and the lower cutoff of the funded defined contribution (FDC) band.",
+        "description": "Labor income up to db_earn_cap_factor in period t times avg_labor_inc_t1_model_units (average labor income in the first model period) earns a defined benefit (computed with the Defined Benefits parameters). Under the Defined Benefits system with pension_earn_cap true, labor income above this cap earns no benefit. Under the hybrid defined benefit and notional defined contribution system, this is the upper cutoff of the defined benefit band and the lower cutoff of the notional defined contribution band. Under the hybrid defined benefit and funded defined contribution system, it is the upper cutoff of the defined benefit band and the lower cutoff of the funded defined contribution (FDC) band.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
         "notes": "Used when pension_system is 'Hybrid DB-NDC' or 'Hybrid DB-FDC', and when pension_earn_cap is true and pension_system is 'Defined Benefits'. Formerly factor1_db_ndc_hybrid, which is still accepted with a deprecation warning. May vary over time: set value for base year, click '+' to add value for next year. All future years not specified are set to last value entered. The cutoffs that apply to any labor income are those the earner's cohort faces in the period in which it was earned. Changes by birth cohort are entered through pension_regimes with a single number, indexed like a single value below. Under the hybrid systems, must be no greater than dc_earn_cap_factor in every period. A single value is the initial factor of a path indexed to remove trend growth, value / e^(g_y t) in model period t, so the cutoff is fixed in real terms; enter two or more values to supply your own path.",

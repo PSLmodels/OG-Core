@@ -774,3 +774,27 @@ def test_pension_regimes_validation_db_ndc(regimes, match):
     p = Specifications()
     with pytest.raises(ValueError, match=match):
         p.update_specifications({"pension_regimes": regimes})
+
+
+def test_payroll_earn_cap_factor():
+    """
+    payroll_earn_cap_factor is null by default, which gives no cap on
+    the labor income subject to the payroll tax. A single value is
+    indexed to remove trend growth and a list is used as given, both
+    times avg_labor_inc_t1_model_units.
+    """
+    p = Specifications()
+    assert p.payroll_earn_cap.shape == (p.T + p.S,)
+    assert np.all(np.isinf(p.payroll_earn_cap))
+    p.update_specifications(
+        {"payroll_earn_cap_factor": [2.0], "avg_labor_inc_t1_model_units": 0.5}
+    )
+    assert np.allclose(
+        p.payroll_earn_cap, 1.0 * np.exp(-p.g_y * np.arange(p.T + p.S))
+    )
+    p.update_specifications({"payroll_earn_cap_factor": [2.0, 3.0]})
+    assert np.isclose(p.payroll_earn_cap[0], 1.0)
+    assert np.allclose(p.payroll_earn_cap[1:], 1.5)
+    # an unrelated update keeps the cap
+    p.update_specifications({"frisch": 0.5})
+    assert np.allclose(p.payroll_earn_cap[1:], 1.5)

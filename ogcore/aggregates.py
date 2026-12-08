@@ -714,6 +714,10 @@ def get_payroll_tax_revenue(
         PR_{t} = \sum_{s=E}^{E+S}\sum_{j=0}^{J}\omega_{s,j,t}
         \tau^{p}_{j,t}w_{t}e_{j,s,t}n_{j,s,t}
 
+    If the labor income subject to the payroll tax is capped
+    (``payroll_earn_cap_factor``), labor income in this sum is the
+    lesser of household labor income and the cap.
+
     Otherwise, payroll taxes are assumed to be embedded in the estimated
     income and payroll tax functions (the default), and payroll tax
     revenue is separated out as a fraction ``frac_tax_payroll`` of the
@@ -744,6 +748,9 @@ def get_payroll_tax_revenue(
         # household labor income, summed over all households.
         if method == "SS":
             tau_payroll = p.tau_payroll[-1, :].reshape(1, p.J)
+            tau_payroll = tax.payroll_tax_rate(
+                w, e, n, tau_payroll, tax.payroll_earn_cap(p, None, "SS", None)
+            )
             labor_income = w * e * n
             payroll_tax_revenue = (
                 tau_payroll * labor_income * pop_weights
@@ -751,6 +758,13 @@ def get_payroll_tax_revenue(
         else:  # TPI
             tau_payroll = p.tau_payroll[: p.T, :].reshape(p.T, 1, p.J)
             w = w[: p.T].reshape(p.T, 1, 1)
+            tau_payroll = tax.payroll_tax_rate(
+                w,
+                e[: p.T, :, :],
+                n[: p.T, :, :],
+                tau_payroll,
+                tax.payroll_earn_cap(p, 0, "TPI", tau_payroll),
+            )
             labor_income = w * e[: p.T, :, :] * n[: p.T, :, :]
             payroll_tax_revenue = (
                 (tau_payroll * labor_income * pop_weights[: p.T, :, :])

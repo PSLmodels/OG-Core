@@ -1838,6 +1838,31 @@ def test_get_payroll_tax_revenue():
     assert pr_tpi.shape == (p.T,)
     assert np.allclose(pr_tpi, expected_tpi)
 
+    # A cap on the labor income subject to the payroll tax: revenue is
+    # the rate times the lesser of labor income and the cap
+    p.payroll_earn_cap = np.array([0.9, 0.8, 0.7, 0.6, 0.5])
+    pr_ss = aggr.get_payroll_tax_revenue(
+        w_ss, n_ss, e_ss, omega_ss, iit_payroll_ss, p, "SS"
+    )
+    y_ss = np.minimum(w_ss * e_ss * n_ss, 0.5)
+    assert np.any(w_ss * e_ss * n_ss > 0.5)
+    assert np.allclose(pr_ss, (np.array([[0.3, 0.6]]) * y_ss * omega_ss).sum())
+    pr_tpi = aggr.get_payroll_tax_revenue(
+        w_tpi, n_tpi, e_tpi, omega_tpi, iit_payroll_tpi, p, "TPI"
+    )
+    y_tpi = np.minimum(
+        w_tpi.reshape(p.T, 1, 1) * e_tpi[: p.T] * n_tpi[: p.T],
+        p.payroll_earn_cap[: p.T].reshape(p.T, 1, 1),
+    )
+    assert np.allclose(
+        pr_tpi,
+        (p.tau_payroll.reshape(p.T, 1, p.J) * y_tpi * omega_tpi[: p.T])
+        .sum(1)
+        .sum(1),
+    )
+    assert np.all(pr_tpi <= expected_tpi)
+    assert np.any(pr_tpi < expected_tpi)
+
 
 test_data = [
     (

@@ -302,6 +302,33 @@ When computing the role of compliance on the effective tax rate, we take a weigh
   We do not know the steady-state wage, interest rate, household labor supply, and savings *ex ante*. So the income $factor$ is an endogenous variable in the steady-state equilibrium computational solution. We hold the factor constant throughout the nonsteady-state equilibrium solution.
 
 
+(SecGovPayrollTax)=
+#### Payroll taxes
+
+  By default, payroll taxes are part of the estimated income tax functions described above. They can instead be modeled explicitly with the payroll tax rate $\tau^{p}_{j,t}$ (`tau_payroll`), which may vary over time and by lifetime income group. The payroll tax is then added to the household's income tax liability. With no cap, the tax is linear in labor income $y_{j,s,t} = w_t e_{j,s} n_{j,s,t}$, and $\tau^{p}_{j,t}$ is both the average and the marginal payroll tax rate.
+
+  The labor income subject to the payroll tax can be capped with the parameter `payroll_earn_cap_factor` (null, for no cap, by default). The cap is $\bar{y}^{p}_t = f^{p}_t\bar{y}$, where $f^{p}_t$ is `payroll_earn_cap_factor` in period $t$ and $\bar{y}$ is `avg_labor_inc_t1_model_units`, so the cap does not depend on any endogenous variable. The factor is entered and indexed in the same way as the earnings cutoffs of the [pension systems](#pensions): a single value $f$ is the path $f e^{-g_y t}$, fixed in real terms, and a list of values by year is used as entered (to hold the cap fixed in model units, so that it grows with wages, enter the same value twice). This cap is separate from the caps on the labor income that earns a pension benefit. The payroll tax liability is
+
+  ```{math}
+  :label: EqPayrollTaxLiab
+    tax^{p}_{j,s,t} = \tau^{p}_{j,t}\min\bigl\{y_{j,s,t},\, \bar{y}^{p}_t\bigr\} = \tau^{p,eff}_{j,s,t}\,y_{j,s,t}
+  ```
+
+  where the effective payroll tax rate is
+
+  ```{math}
+  :label: EqPayrollTaxEffRate
+    \tau^{p,eff}_{j,s,t} =
+    \begin{cases}
+      \tau^{p}_{j,t} & \text{if}\quad y_{j,s,t} \leq \bar{y}^{p}_t \\
+      \tau^{p}_{j,t}\,\dfrac{\bar{y}^{p}_t}{y_{j,s,t}} & \text{if}\quad y_{j,s,t} > \bar{y}^{p}_t
+    \end{cases}
+  ```
+
+  The true marginal payroll tax rate falls discretely from $\tau^{p}_{j,t}$ to zero at the cap. This puts a kink in the household's budget constraint and a jump in the first order condition for labor supply, so that the household's optimal labor supply need not be a point of tangency and the root finders used to solve the household problem can fail. `OG-Core` therefore uses the effective rate $\tau^{p,eff}_{j,s,t}$ in place of the marginal rate in the household's first order condition for labor supply: the net-of-tax share of the marginal unit of labor income is $1 - \tau^{mtrx}_{s,t} - \tau^{p,eff}_{j,s,t}$. The effective rate is continuous in labor supply. It equals the statutory rate up to the cap and declines toward zero as labor income rises above it.
+
+  This is an approximation of household behavior, not of the tax paid. Household budget constraints and government revenue use the exact liability {eq}`EqPayrollTaxLiab`. But households with labor income above the cap choose labor as if an additional unit of labor income were taxed at the rate $\tau^{p,eff}_{j,s,t}$, when it is in fact not subject to the payroll tax. Two implications follow. First, the labor supply of households above the cap is lower than it would be under the true marginal rate, most of all for households just above the cap; the difference vanishes as labor income grows relative to the cap. Second, a change in the cap changes the perceived marginal rate of every household above it, so reforms that raise or remove the cap have a substitution effect on these households that is smaller than under the true marginal rates for removing the cap (the perceived rate rises from $\tau^{p,eff}_{j,s,t}$, not from zero, to $\tau^{p}_{j,t}$) and that is present for raising the cap even for households that remain above it, for whom the true marginal rate does not change. With no cap, the effective rate is the statutory rate and the first order condition is exact.
+
 #### Consumption taxes
 
 Linear consumption taxes, $\tau^c_{i,t}$ can vary over time and by consumption good.
@@ -540,7 +567,7 @@ Labor income $y_{j,s,t} = w_t e_{j,s,t} n_{j,s,t}$ is split into the following p
   * Labor income between $f_{1,t} \bar{y}$ and $f_{2,t} \bar{y}$ earns a notional defined contribution benefit, paid in addition to the defined benefit. The household's notional account is credited with $\tau^{p} \max\{\min\{y_{j,s,t}, f_{2,t} \bar{y}\} - f_{1,t} \bar{y}, 0\}$, and the benefit is computed with the formula and parameters ($\tau^p$, the credited rate $g_{NDC}$ set by `ndc_growth_rate` and `ndc_growth_avg_years`, and the conversion coefficient $\delta_R$ with its discount rate `dir_growth_rate`) of the [notional defined contribution system](#notional-defined-contribution-system).
   * Labor income above $f_{2,t} \bar{y}$ earns no pension benefit.
 
-The cutoffs determine only which income earns which benefit. They do not change what the household pays: as under the other pension systems, the payroll tax `tau_payroll` applies to all labor income $y_{j,s,t}$, with no cap, and the notional rate `tau_p` is used only to credit the notional account, not deducted from household income.
+The cutoffs determine only which income earns which benefit. They do not change what the household pays: as under the other pension systems, the payroll tax `tau_payroll` applies to all labor income $y_{j,s,t}$ (or to labor income up to its own cap, if `payroll_earn_cap_factor` is set; see {ref}`SecGovPayrollTax`), and the notional rate `tau_p` is used only to credit the notional account, not deducted from household income.
 
 Define the labor income in each band as
 
@@ -578,7 +605,7 @@ The hybrid defined benefit and funded defined contribution (DB-FDC) system, sele
   * Labor income between $f_{1,t} \bar{y}$ and $f_{2,t} \bar{y}$ pays the FDC contribution rate $\tau^{fdc}_{s,t}$ (`fdc_tau`) into the household's individual account, so the contribution {eq}`eqn:fdc_contrib` is paid on the band $y^{NDC}_{j,s,t}$ of equation {eq}`eqn:hybrid_bands`, with $f^{lo}_{s,t} = f_{1,t}$ and $f^{hi}_{s,t} = f_{2,t}$ whatever the values of `fdc_earn_floor_factor` and `pension_earn_cap`. The account accumulates, is annuitized at the retirement age, and enters the household problem, the capital market, and bequests as described for the {ref}`funded defined contribution pillar <SecGovPensionsFDC>`.
   * Labor income above $f_{2,t} \bar{y}$ earns no pension benefit and pays no FDC contribution.
 
-As under the hybrid DB-NDC system, the payroll tax `tau_payroll` applies to all labor income and finances the defined benefit, which is scaled by `replacement_rate_adjust`. Unlike the notional rate `tau_p`, however, FDC contributions are paid out of the household's income into its account, and the annuity bought with the account is paid by the FDC fund, not the government, so it is not part of $pension_{j,s,t}$ or of government pension outlays. The labor supply decision values the FDC band as in equation {eq}`eqn:fdc_foc`, with or without the value of the annuity depending on `pension_FOC_linkage`; the defined benefit band adds no term to it, as under the other pay-as-you-go systems. The FDC contribution rate should be positive under this system: with $\tau^{fdc} = 0$ it is the defined benefit system with covered earnings capped at $f_{1,t}\bar{y}$, and `OG-Core` warns.
+As under the hybrid DB-NDC system, the payroll tax `tau_payroll` applies to all labor income (unless `payroll_earn_cap_factor` is set) and finances the defined benefit, which is scaled by `replacement_rate_adjust`. Unlike the notional rate `tau_p`, however, FDC contributions are paid out of the household's income into its account, and the annuity bought with the account is paid by the FDC fund, not the government, so it is not part of $pension_{j,s,t}$ or of government pension outlays. The labor supply decision values the FDC band as in equation {eq}`eqn:fdc_foc`, with or without the value of the annuity depending on `pension_FOC_linkage`; the defined benefit band adds no term to it, as under the other pay-as-you-go systems. The FDC contribution rate should be positive under this system: with $\tau^{fdc} = 0$ it is the defined benefit system with covered earnings capped at $f_{1,t}\bar{y}$, and `OG-Core` warns.
 
 The same economy can be specified without this system, by selecting the `Defined Benefits` system with `pension_earn_cap` true and setting the funded defined contribution floor `fdc_earn_floor_factor` equal to `db_earn_cap_factor`. The hybrid DB-FDC system ties the two bands together, so that the funded band always starts where the defined benefit band ends, including when the cutoffs are changed by cohort.
 
@@ -654,7 +681,16 @@ Households alive when the transition path begins start from the FDC holdings of 
 
 where $m_{j,s,t}$ is the benefit at age $R$ bought by a unit contributed at age $s$. Along a consumption path that satisfies the savings Euler equation, contributions before retirement are valued like private saving, and the annuity adds the value of its mortality credits. With `pension_FOC_linkage` set to false (the default), the household chooses labor as if its annuity did not depend on its contributions: only the first term of {eq}`eqn:fdc_foc`, the cost of the contribution, enters the first order condition, so the contribution acts on labor supply like a tax on the earnings in the FDC band, while the account and the annuity are still computed from actual contributions. This is how the pay-as-you-go systems are treated, none of which includes the value of the benefit an extra unit of labor earns in the labor first order condition.
 
-Where the FDC earnings band starts above zero, as under the hybrid DB-FDC system or with a positive `fdc_earn_floor_factor`, the marginal return to labor changes discretely at the floor of the band, whatever the value of `pension_FOC_linkage`. The default `hybr` root finder for the household problem may then fail to converge, and `FOC_root_method` set to `lm` can be used instead.
+The derivative $\partial C^{fdc}_{j,s,t}/\partial n_{j,s,t}$ is $\tau^{fdc}_{s,t}w_t e_{j,s}$ for labor income inside the FDC earnings band and zero outside it, so the marginal return to labor changes discretely at the floor and at the cap of the band, whatever the value of `pension_FOC_linkage`. When contributions are capped (when `pension_earn_cap` is true, and under the hybrid DB-FDC system), `OG-Core` therefore replaces this derivative in both terms of {eq}`eqn:fdc_foc` with the contribution per unit of labor supply, $C^{fdc}_{j,s,t}/n_{j,s,t} = \tau^{fdc,eff}_{j,s,t}w_t e_{j,s}$, where the effective contribution rate is
+
+  ```{math}
+  :label: eqn:fdc_eff_rate
+  \tau^{fdc,eff}_{j,s,t} = \frac{C^{fdc}_{j,s,t}}{y_{j,s,t}} = \tau^{fdc}_{s,t}\,\frac{\min\bigl\{\max\{y_{j,s,t}, f^{lo}_{s,t}\bar{y}\}, f^{hi}_{s,t}\bar{y}\bigr\} - f^{lo}_{s,t}\bar{y}}{y_{j,s,t}}
+  ```
+
+This rate is continuous in labor supply: it is zero up to the floor of the band, rises toward $\tau^{fdc}_{s,t}$ inside the band, and declines toward zero as labor income rises above the cap. As with the effective payroll tax rate in Section {ref}`SecGovPayrollTax`, it is an approximation of the household's labor supply decision and not of the accounts: contributions, balances, and annuities are computed exactly from {eq}`eqn:fdc_contrib`. Because the same rate multiplies the cost of the contribution and the value of the annuity it buys, the two remain consistent with each other. Relative to the true marginal rate, households inside the band act on a lower contribution rate and households above the cap on a positive one.
+
+Without a cap, the first order condition uses the exact derivative. If the FDC earnings band then starts above zero (a positive `fdc_earn_floor_factor` with `pension_earn_cap` false), the marginal return to labor changes discretely at the floor of the band. The default `hybr` root finder for the household problem may then fail to converge, and `FOC_root_method` set to `lm` can be used instead.
 
 **Aggregates.** The balances the fund owes households, $\hat{F}_t$, are the end-of-period holdings aggregated like household savings {eq}`EqMarkClr_Bt`, with immigrants arriving with the holdings per survivor of their age. The fund invests them in the same portfolio as household savings.
 

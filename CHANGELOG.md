@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.3] - 2026-12-07
+
+### Added
+- Adds the parameter `payroll_earn_cap_factor` (null by default, for no cap), which caps the labor income subject to the payroll tax `tau_payroll` at `payroll_earn_cap_factor` times `avg_labor_inc_t1_model_units`. It is entered and indexed like the pension earnings cutoff factors (a single value is fixed in real terms, a list of values by year is used as entered) and is separate from the caps on the labor income that earns a pension benefit. `Specifications` builds the cap in model units by period as `payroll_earn_cap`. The payroll tax liability (`tax.income_tax_liab`) and reported payroll tax revenue (`aggregates.get_payroll_tax_revenue`) are `tau_payroll` times the lesser of labor income and the cap.
+- Adds `tax.payroll_tax_rate`, the effective payroll tax rate: `tau_payroll` up to the cap and `tau_payroll` times the ratio of the cap to labor income above it. The household's first order condition for labor supply (`household.FOC_labor`) uses this effective rate in place of the marginal rate, which falls discretely from `tau_payroll` to zero at the cap and so puts a jump in the first order condition. The effective rate is continuous in labor supply, and the steady state with a binding cap solves with the default `hybr` root finder. This is an approximation of household behavior (households above the cap choose labor as if they faced a positive payroll tax rate that declines with their labor income), not of the tax paid. With no cap, results are unchanged.
+- Documents the payroll tax, its cap, and the effective rate in a new payroll taxes section of the government chapter, and adds tests of the effective rate, the capped liability and revenue, the labor first order condition with a cap and its continuity at the cap, the new parameter, and a steady state with a binding cap.
+
+### Changed
+- When funded defined contribution (FDC) contributions are capped (`pension_earn_cap` true, or `pension_system` set to `'Hybrid DB-FDC'`), the labor first order condition now uses the effective FDC contribution rate, the contribution divided by labor income, in place of the marginal rate, for both the cost of the contribution and, with `pension_FOC_linkage`, the value of the annuity it buys (`pensions.fdc_cap_active`, and the new `avg_rate` argument of `pensions.fdc_lifetime_loop`). The effective rate is zero up to the floor of the FDC earnings band, rises toward `fdc_tau` inside the band, and declines above the cap, so the first order condition no longer jumps at the floor or the cap. Contributions, balances, and annuities are unchanged for given labor supply. **This changes FDC results when contributions are capped;** results without a cap, including with a positive `fdc_earn_floor_factor`, are unchanged. The hybrid DB-FDC steady-state test now solves with the default `hybr` root finder rather than `lm`.
+
+### Fixed
+- The description of `db_earn_cap_factor` and the `pensions.DB_NDC_hybrid_amount` docstring said that only labor income up to the defined benefit cutoff is subject to `tau_payroll`; the payroll tax applies to all labor income unless `payroll_earn_cap_factor` is set.
+
 ## [0.25.2] - 2026-11-23
 
 ### Added
@@ -942,6 +955,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Any earlier versions of OG-USA can be found in the [`OG-Core`](https://github.com/PSLmodels/OG-Core) repository [release history](https://github.com/PSLmodels/OG-Core/releases) from [v.0.6.4](https://github.com/PSLmodels/OG-Core/releases/tag/v0.6.4) (Jul. 20, 2021) or earlier.
 
 
+[0.25.3]: https://github.com/PSLmodels/OG-Core/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/PSLmodels/OG-Core/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/PSLmodels/OG-Core/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/PSLmodels/OG-Core/compare/v0.24.6...v0.25.0
