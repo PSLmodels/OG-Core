@@ -3757,9 +3757,7 @@ def test_tau_eff_and_tau_marg():
     tm_s = pensions.tau_marg(tau, y, 0.0, c, 0.02)
     assert np.max(np.abs(np.diff(tm_s))) < 0.01 * tau
     assert np.max(np.abs(np.diff(te_s))) < 0.01 * tau
-    assert np.allclose(
-        tm_s[1:-1], np.gradient(te_s * y, y)[1:-1], atol=1e-4
-    )
+    assert np.allclose(tm_s[1:-1], np.gradient(te_s * y, y)[1:-1], atol=1e-4)
     assert np.isclose(pensions.tau_marg(tau, c, 0.0, c, 0.02), tau / 2)
 
 
@@ -3809,9 +3807,7 @@ def test_cutoff_like():
     ages = np.arange(S)[np.newaxis, :]
     cut = 100.0 * periods + ages
     # steady state: last row, ages by row
-    assert np.allclose(
-        pensions.cutoff_like(cut, (S,), 0, 1, "SS", S), cut[-1]
-    )
+    assert np.allclose(pensions.cutoff_like(cut, (S,), 0, 1, "SS", S), cut[-1])
     out = pensions.cutoff_like(cut, (S, J), 0, None, "SS", S)
     assert out.shape == (S, 1) and np.allclose(out[:, 0], cut[-1])
     # oldest household in period 0

@@ -3148,9 +3148,7 @@ def fdc_annuity_factor_loop(S, a, rho, r):
 
 
 @numba.jit(nopython=True)
-def fdc_lifetime_loop(
-    y, tau, lo, hi, r, rho, R, g_y, a0, A0, S, width=0.0
-):
+def fdc_lifetime_loop(y, tau, lo, hi, r, rho, R, g_y, a0, A0, S, width=0.0):
     r"""
     Funded defined contribution account of one household from age a0
     to the end of life, in detrended model units.
