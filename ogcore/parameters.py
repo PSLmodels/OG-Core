@@ -86,6 +86,38 @@ RENAMED_PARAMS = {
 }
 
 
+# Parameters that were single numbers and now vary over the time path;
+# a single number is still accepted for them, as the same value in every
+# year
+SCALARS_NOW_TIME_PATHS = ["delta_g_annual"]
+
+
+def _scalars_to_time_paths(revision):
+    """
+    Turn a single number given for a parameter that now varies over the
+    time path (``SCALARS_NOW_TIME_PATHS``) into a one-year path, which
+    is extended to the whole time path like any other.
+
+    Args:
+        revision (dict): `PARAM: VALUE` pairs
+
+    Returns:
+        revision (dict): the revision with those values as lists; the
+            caller's dict is left unchanged
+    """
+    names = [
+        name
+        for name in SCALARS_NOW_TIME_PATHS
+        if name in revision and np.ndim(revision[name]) == 0
+    ]
+    if not names:
+        return revision
+    revision = dict(revision)
+    for name in names:
+        revision[name] = [float(revision[name])]
+    return revision
+
+
 def _rename_deprecated_params(revision):
     """
     Replace deprecated parameter names in a revision with their new
@@ -278,7 +310,7 @@ class Specifications(paramtools.Parameters):
             -1 * self.delta_annual, self.starting_age, self.ending_age, self.S
         )
         self.delta_g = -1 * rate_conversion(
-            -1 * self.delta_g_annual,
+            -1 * np.asarray(self.delta_g_annual),
             self.starting_age,
             self.ending_age,
             self.S,
@@ -340,6 +372,7 @@ class Specifications(paramtools.Parameters):
             "r_gov_scale",
             "r_gov_shift",
             "g_RM",
+            "delta_g",
         ]
         for item in tp_param_list:
             param_in = getattr(self, item)
@@ -1080,6 +1113,7 @@ class Specifications(paramtools.Parameters):
             # a JSON string or a path to a JSON file
             revision = self.read_params(revision)
         revision = _rename_deprecated_params(revision)
+        revision = _scalars_to_time_paths(revision)
         # Pension regimes are a list of dicts, which paramtools cannot
         # validate, so set them aside and check them in
         # _build_cohort_pension_arrays (called by compute_default_params)

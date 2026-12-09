@@ -83,6 +83,34 @@ def test_alpha_FA_extended_over_time_path():
     assert specs.alpha_FA[-1] == 0.03
 
 
+@pytest.mark.parametrize(
+    "value", [0.05, [0.05], np.float64(0.05)], ids=["number", "list", "numpy"]
+)
+def test_delta_g_annual_single_number(value):
+    # delta_g_annual varies over the time path; a single number, as
+    # country calibrations set it, still loads, as the same rate in every
+    # period
+    specs = Specifications()
+    specs.update_specifications({"delta_g_annual": value})
+    assert specs.delta_g.shape == (specs.T + specs.S,)
+    expected = 1 - (1 - 0.05) ** (
+        (specs.ending_age - specs.starting_age) / specs.S
+    )
+    assert np.allclose(specs.delta_g, expected)
+
+
+def test_delta_g_annual_path():
+    # a path sets the rate by period, and its last value continues for
+    # the rest of the time path and in the steady state
+    specs = Specifications()
+    specs.update_specifications(
+        {"delta_g_annual": [0.02, 0.32, 0.02], "S": 80}
+    )
+    assert specs.delta_g.shape == (specs.T + specs.S,)
+    assert np.allclose(specs.delta_g[:3], [0.02, 0.32, 0.02])
+    assert np.allclose(specs.delta_g[3:], 0.02)
+
+
 def test_tau_payroll_extended_over_T_and_J():
     # tau_payroll may vary over the time path and across lifetime income
     # groups, so it should be extrapolated from a scalar, a vector of

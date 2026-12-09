@@ -597,16 +597,19 @@
     },
     "delta_g_annual": {
         "title": "Annual rate of economic depreciation of public capital",
-        "description": "Annual rate of economic depreciation of public capital.",
+        "description": "Annual rate of economic depreciation of public capital, by year of the time path.",
         "short_description": "Annual rate of economic depreciation of public capital",
-        "param_notation": "$\\delta_{g,ann}$",
+        "param_notation": "$\\delta_{g,ann,t}$",
         "section_1": "Government Parameters",
         "section_2": "",
-        "notes": "",
+        "notes": "A single number sets the same rate in every year. A list sets the rate by year from the first year of the time path, and the last value continues for the rest of the time path and in the steady state. Raising the rate in one year destroys that share of the public capital stock in that year, as war or disaster damage to infrastructure: for example [0.02, 0.32, 0.02] destroys an extra 30 percent of the stock in the second year.",
         "type": "float",
+        "number_dims": 1,
         "value": [
             {
-                "value": 0.02
+                "value": [
+                    0.02
+                ]
             }
         ],
         "validators": {
