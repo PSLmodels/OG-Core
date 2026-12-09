@@ -636,6 +636,43 @@
     <span class="k">return</span> <span class="n">terms</span> <span class="o">/</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">p</span><span class="o">.</span><span class="n">g_n_ss</span><span class="p">)</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">get_fdc_payroll_transfer</span><span class="p">(</span><span class="n">fdc</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">method</span><span class="p">):</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""</span>
+<span class="sd">    Contributions to funded defined contribution (FDC) accounts that</span>
+<span class="sd">    the government pays to the FDC fund, when ``p.fdc_from_payroll`` is</span>
+<span class="sd">    true. Households then pay only the payroll tax and the government</span>
+<span class="sd">    credits their accounts out of its revenue:</span>
+
+<span class="sd">    .. math::</span>
+<span class="sd">        \hat{X}^{fdc}_{t} = \sum_{s=E+1}^{E+S}\sum_{j=1}^{J}</span>
+<span class="sd">        \hat{\omega}_{j,s,t}\hat{C}_{j,s,t}</span>
+
+<span class="sd">    where $\hat{C}_{j,s,t}$ is the contribution credited to the</span>
+<span class="sd">    account of the household of group j and age s in period t.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        fdc (pensions.FDCLifetime, pensions.FDCPath, or None): the</span>
+<span class="sd">            accounts, None when the pillar is off</span>
+<span class="sd">        p (OG-Core Specifications object): model parameters</span>
+<span class="sd">        method (str): 'SS' (with ``fdc`` a ``pensions.FDCLifetime``</span>
+<span class="sd">            by age and group) or 'TPI' (with ``fdc`` a</span>
+<span class="sd">            ``pensions.FDCPath``)</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        X (scalar or Numpy array): the government's payment to the</span>
+<span class="sd">            fund, a scalar in the steady state and length T on the</span>
+<span class="sd">            time path; 0.0 when the pillar is off or households pay</span>
+<span class="sd">            the contributions</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">fdc</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="s2">"fdc_from_payroll"</span><span class="p">,</span> <span class="kc">False</span><span class="p">):</span>
+        <span class="k">return</span> <span class="mf">0.0</span>
+    <span class="k">if</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">"TPI"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">(</span><span class="n">fdc</span><span class="o">.</span><span class="n">contrib</span> <span class="o">*</span> <span class="n">p</span><span class="o">.</span><span class="n">omega</span><span class="p">[:</span> <span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:])</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">method</span> <span class="o">!=</span> <span class="s2">"SS"</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"method must be 'SS' or 'TPI', got </span><span class="si">{</span><span class="n">method</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">(</span><span class="n">fdc</span><span class="o">.</span><span class="n">contrib</span> <span class="o">*</span> <span class="n">p</span><span class="o">.</span><span class="n">omega_SS</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+
+
 <div class="viewcode-block" id="get_fdc_spread">
 <a class="viewcode-back" href="../../aggregates.html#ogcore.aggregates.get_fdc_spread">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">get_fdc_spread</span><span class="p">(</span><span class="n">fdc</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">method</span><span class="p">):</span>
@@ -1101,7 +1138,10 @@
 
 <span class="sd">    .. math::</span>
 <span class="sd">        PR_{t} = \sum_{s=E}^{E+S}\sum_{j=0}^{J}\omega_{s,j,t}</span>
-<span class="sd">        \tau^{p}_{j,t}w_{t}e_{j,s,t}n_{j,s,t}</span>
+<span class="sd">        \tau^{p}_{j,s,t}w_{t}e_{j,s,t}n_{j,s,t}</span>
+
+<span class="sd">    The rate varies by age only when ``pension_regimes`` set it by</span>
+<span class="sd">    birth cohort (see ``tax.payroll_tax_rate``).</span>
 
 <span class="sd">    Otherwise, payroll taxes are assumed to be embedded in the estimated</span>
 <span class="sd">    income and payroll tax functions (the default), and payroll tax</span>
@@ -1132,13 +1172,15 @@
         <span class="c1"># revenue is the (type-specific) payroll tax rate times</span>
         <span class="c1"># household labor income, summed over all households.</span>
         <span class="k">if</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">"SS"</span><span class="p">:</span>
-            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">tau_payroll</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="p">:]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">J</span><span class="p">)</span>
+            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">tax</span><span class="o">.</span><span class="n">payroll_tax_rate</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"SS"</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span>
+                <span class="mi">1</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">J</span>
+            <span class="p">)</span>
             <span class="n">labor_income</span> <span class="o">=</span> <span class="n">w</span> <span class="o">*</span> <span class="n">e</span> <span class="o">*</span> <span class="n">n</span>
             <span class="n">payroll_tax_revenue</span> <span class="o">=</span> <span class="p">(</span>
                 <span class="n">tau_payroll</span> <span class="o">*</span> <span class="n">labor_income</span> <span class="o">*</span> <span class="n">pop_weights</span>
             <span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
         <span class="k">else</span><span class="p">:</span>  <span class="c1"># TPI</span>
-            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">tau_payroll</span><span class="p">[:</span> <span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="p">:]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">J</span><span class="p">)</span>
+            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">tax</span><span class="o">.</span><span class="n">payroll_tax_rate</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"TPI"</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
             <span class="n">w</span> <span class="o">=</span> <span class="n">w</span><span class="p">[:</span> <span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
             <span class="n">labor_income</span> <span class="o">=</span> <span class="n">w</span> <span class="o">*</span> <span class="n">e</span><span class="p">[:</span> <span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:]</span> <span class="o">*</span> <span class="n">n</span><span class="p">[:</span> <span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:]</span>
             <span class="n">payroll_tax_revenue</span> <span class="o">=</span> <span class="p">(</span>

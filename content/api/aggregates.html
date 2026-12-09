@@ -785,7 +785,9 @@ revenue is the sum across households of the (type-specific) payroll
 tax rate times household labor income:</p>
 <div class="math notranslate nohighlight">
 \[PR_{t} = \sum_{s=E}^{E+S}\sum_{j=0}^{J}\omega_{s,j,t}
-\tau^{p}_{j,t}w_{t}e_{j,s,t}n_{j,s,t}\]</div>
+\tau^{p}_{j,s,t}w_{t}e_{j,s,t}n_{j,s,t}\]</div>
+<p>The rate varies by age only when <code class="docutils literal notranslate"><span class="pre">pension_regimes</span></code> set it by
+birth cohort (see <code class="docutils literal notranslate"><span class="pre">tax.payroll_tax_rate</span></code>).</p>
 <p>Otherwise, payroll taxes are assumed to be embedded in the estimated
 income and payroll tax functions (the default), and payroll tax
 revenue is separated out as a fraction <code class="docutils literal notranslate"><span class="pre">frac_tax_payroll</span></code> of the

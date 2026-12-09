@@ -642,16 +642,24 @@ age)</p>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="ogcore.household.fdc_net_flow">
-<span class="sig-prename descclassname"><span class="pre">ogcore.household.</span></span><span class="sig-name descname"><span class="pre">fdc_net_flow</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">fdc</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/ogcore/household.html#fdc_net_flow"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ogcore.household.fdc_net_flow" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">ogcore.household.</span></span><span class="sig-name descname"><span class="pre">fdc_net_flow</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">fdc</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">p</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/ogcore/household.html#fdc_net_flow"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ogcore.household.fdc_net_flow" title="Link to this definition">#</a></dt>
 <dd><p>Net payment of households into their funded defined contribution
 accounts, the contribution less the annuity benefit,
 <span class="math notranslate nohighlight">\(C_{j,s,t} - P_{j,s,t}\)</span>. It enters the budget constraint alongside
 net taxes but is neither government revenue nor a government
 outlay.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">p.fdc_from_payroll</span></code> true, the government pays the
+contributions to the fund (<code class="docutils literal notranslate"><span class="pre">aggregates.get_fdc_payroll_transfer</span></code>)
+and the household only receives the benefit, so the net payment is
+<span class="math notranslate nohighlight">\(-P_{j,s,t}\)</span>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>fdc</strong> (<a class="reference internal" href="pensions.html#ogcore.pensions.FDCLifetime" title="ogcore.pensions.FDCLifetime"><em>pensions.FDCLifetime</em></a><em> or </em><em>None</em>) – the accounts, None when the
-pillar is off</p>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>fdc</strong> (<a class="reference internal" href="pensions.html#ogcore.pensions.FDCLifetime" title="ogcore.pensions.FDCLifetime"><em>pensions.FDCLifetime</em></a><em>, </em><a class="reference internal" href="pensions.html#ogcore.pensions.FDCPath" title="ogcore.pensions.FDCPath"><em>pensions.FDCPath</em></a><em>, or </em><em>None</em>) – the
+accounts, None when the pillar is off</p></li>
+<li><p><strong>p</strong> (<em>OG-Core Specifications object</em>) – model parameters; None
+means households pay the contributions</p></li>
+</ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p><dl class="simple">
@@ -690,7 +698,10 @@ savings enter this period’s budget multiplied by <span class="math notranslate
 <p>The second (accrual) term is included only when
 <code class="docutils literal notranslate"><span class="pre">p.pension_FOC_linkage</span></code> is true; otherwise households choose labor
 as if the annuity did not depend on their contributions. The first
-term is always included.</p>
+term is included unless <code class="docutils literal notranslate"><span class="pre">p.fdc_from_payroll</span></code> is true: then the
+government pays the contribution, which costs the household
+nothing, so the pillar adds only the accrual term (or nothing, with
+<code class="docutils literal notranslate"><span class="pre">p.pension_FOC_linkage</span></code> false).</p>
 <p>Contributions of households that die before R go to bequests, which
 the household does not value here (its bequest motive is over
 private savings only).</p>

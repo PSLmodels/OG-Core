@@ -635,9 +635,10 @@ system.</p>
 <p>where the retirement age <span class="math notranslate nohighlight">\(R\)</span> and the conversion coefficient
 <span class="math notranslate nohighlight">\(\delta_{R,s,t}\)</span> (through <code class="docutils literal notranslate"><span class="pre">k_ret</span></code> and <code class="docutils literal notranslate"><span class="pre">indR</span></code>) are those of the
 household’s own birth cohort at the age and period the benefit is
-paid, and the contribution rate <span class="math notranslate nohighlight">\(\tau^{p}_{u,t-s+u}\)</span> is the one the
-cohort faced at each working age u, all read from the period-by-age
-arrays that <code class="docutils literal notranslate"><span class="pre">pension_regimes</span></code> builds. Each contribution earns
+paid, and the contribution rate <span class="math notranslate nohighlight">\(\tau^{p}_{j,u,t-s+u}\)</span> is the one the
+cohort faced at each working age u (it may also differ by lifetime
+income group), all read from the period-by-age arrays that
+<code class="docutils literal notranslate"><span class="pre">pension_regimes</span></code> builds. Each contribution earns
 the rate credited in each period from the one after the
 contribution through the retirement period, <span class="math notranslate nohighlight">\(g_{NDC,t}\)</span> (the
 balance is valued in the period of the first payment, as the
@@ -893,12 +894,12 @@ pension system selected</p>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="ogcore.pensions.deriv_NDC">
-<span class="sig-prename descclassname"><span class="pre">ogcore.pensions.</span></span><span class="sig-name descname"><span class="pre">deriv_NDC</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">r</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">w</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">e</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Y</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">per_rmn</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">p</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/ogcore/pensions.html#deriv_NDC"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ogcore.pensions.deriv_NDC" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">ogcore.pensions.</span></span><span class="sig-name descname"><span class="pre">deriv_NDC</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">r</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">w</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">e</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Y</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">per_rmn</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">p</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">j</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/ogcore/pensions.html#deriv_NDC"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ogcore.pensions.deriv_NDC" title="Link to this definition">#</a></dt>
 <dd><p>Change in NDC pension benefits for another unit of labor supply</p>
 <div class="math notranslate nohighlight">
 \[\begin{split}\frac{\partial \theta_{j,u,t+u-s}}{\partial n_{j,s,t}} =
     \begin{cases}
-    \tau^{p}_{t}w_{t}e_{j,s}(1+g_{NDC})^{R - s}\delta_{R},
+    \tau^{p}_{j,t}w_{t}e_{j,s}(1+g_{NDC})^{R - s}\delta_{R},
     &amp; \text{if}\ s&lt;R \\
     0, &amp; \text{if}\ s \geq R \\
     \end{cases}\end{split}\]</div>
@@ -911,6 +912,9 @@ pension system selected</p>
 <li><p><strong>Y</strong> (<em>array_like</em>) – GDP</p></li>
 <li><p><strong>per_rmn</strong> (<em>int</em>) – number of periods remaining in the model</p></li>
 <li><p><strong>p</strong> (<em>OG-Core Specifications object</em>) – model parameters</p></li>
+<li><p><strong>j</strong> (<em>int</em><em> or </em><em>None</em>) – index of lifetime income group, which sets
+the contribution rate (None, the default, for the
+lambda-weighted average rate)</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -1677,7 +1681,8 @@ each age u, length S</p></li>
 <li><p><strong>S</strong> (<em>int</em>) – number of periods in the model</p></li>
 <li><p><strong>g_y</strong> (<em>array_like</em>) – GDP growth rate</p></li>
 <li><p><strong>tau_p</strong> (<em>Numpy array</em>) – contribution rate of the household of each
-age s, length S</p></li>
+age s, length S (the same for every lifetime income group)
+or size S x J</p></li>
 <li><p><strong>g_ndc</strong> (<em>Numpy array</em>) – calendar path of the credited rate</p></li>
 <li><p><strong>t_cross</strong> (<em>int</em>) – model period of the cross section</p></li>
 <li><p><strong>delta_ret</strong> (<em>Numpy array</em>) – conversion coefficient for the NDC
@@ -1984,7 +1989,8 @@ periods before or after the time path read its first or last
 element. With t_birth None every calendar input reads its last
 element, which gives the steady state.</p>
 <p>The contribution rate <code class="docutils literal notranslate"><span class="pre">fdc_tau</span></code> and the retirement age are the
-household’s own cohort values (from <code class="docutils literal notranslate"><span class="pre">pension_regimes</span></code>), the
+household’s own cohort values (from <code class="docutils literal notranslate"><span class="pre">pension_regimes</span></code>; the rate
+may also differ by lifetime income group), the
 earnings band cutoffs are those the cohort faces in the period the
 income is earned, and the annuity is priced on the mortality of income
 group j along the cohort’s life and on the path of the FDC return
@@ -2007,8 +2013,8 @@ carried from t - 1; the account earns this less
 <li><p><strong>t_birth</strong> (<em>int</em><em> or </em><em>None</em>) – model period in which the household is
 age 0, None for the steady state</p></li>
 <li><p><strong>j</strong> (<em>int</em><em> or </em><em>None</em>) – lifetime income group, which sets the
-mortality rates that price the annuity (None for the
-lambda-weighted average)</p></li>
+contribution rate and the mortality rates that price the
+annuity (None for the lambda-weighted averages)</p></li>
 <li><p><strong>p</strong> (<em>OG-Core Specifications object</em>) – model parameters</p></li>
 <li><p><strong>a0</strong> (<em>int</em>) – first age computed, for a household already alive
 when the time path begins</p></li>

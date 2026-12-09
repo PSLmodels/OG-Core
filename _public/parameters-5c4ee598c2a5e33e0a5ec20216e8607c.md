@@ -328,15 +328,22 @@ _Valid Choices:_[True, False]
 
 
 ####  `pension_FOC_linkage`  
-_Description:_ Whether the household's first order condition for labor supply includes the value of the additional pension benefit that an extra unit of labor earns. When false, households choose labor as if their pension benefits did not depend on their earnings, although benefits are still computed from actual earnings. Pension contributions that come out of household income (the funded defined contribution pillar, fdc_tau) enter the labor first order condition regardless of this setting.  
+_Description:_ Whether the household's first order condition for labor supply includes the value of the additional pension benefit that an extra unit of labor earns. When false, households choose labor as if their pension benefits did not depend on their earnings, although benefits are still computed from actual earnings. Pension contributions that come out of household income (the funded defined contribution pillar, fdc_tau, unless fdc_from_payroll is true) enter the labor first order condition regardless of this setting.  
 _Notes:_ Currently affects only the funded defined contribution (FDC) pillar, whose accrual term (the value of the annuity bought by a marginal contribution) is included in the labor first order condition only when this is true. The pay-as-you-go systems (US Social Security, Defined Benefits, Notional Defined Contribution, Points System, and the hybrid systems) do not yet include an accrual term in the labor first order condition, so this setting does not affect them.  
+_Value Type:_ bool  
+_Valid Choices:_[True, False]  
+
+
+####  `fdc_from_payroll`  
+_Description:_ Whether contributions to funded defined contribution (FDC) accounts are paid by the government out of its revenue rather than by households out of their income. When false (the default), households pay fdc_tau of the labor income in the FDC earnings band on top of any payroll tax. When true, households pay only the payroll tax (tau_payroll); the government credits each account with fdc_tau of the household's labor income in the FDC earnings band and pays that amount to the FDC fund, so the contributions are a government outlay.  
+_Notes:_ Only used when fdc_tau is positive. When true, the contribution does not come out of the household budget and adds no cost to the labor first order condition; with pension_FOC_linkage true, the household still values the annuity that the contribution credited for an extra unit of labor buys. The accounts, their return, and their annuities are the same as when households pay the contributions. The model does not check that the payroll tax a household pays covers the contribution credited to its account.  
 _Value Type:_ bool  
 _Valid Choices:_[True, False]  
 
 
 ####  `tau_p`  
 _Description:_ Pension system contribution tax rate under a notional defined contribution system.  
-_Notes:_ A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are credited at the rate the household's cohort faced at the age they were made.  
+_Notes:_ A single base value, the same for every lifetime income group; changes by birth cohort or calendar year are entered through pension_regimes, where the rate may be a single number or a list with one value per lifetime income group. Internally expanded to an array by model period, age, and lifetime income group. Contributions are credited at the rate the household's cohort and income group faced at the age they were made.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 1.0  
 _Out-of-Range Action:_ error  
@@ -344,7 +351,7 @@ _Out-of-Range Action:_ error
 
 ####  `fdc_tau`  
 _Description:_ Share of labor income in the funded defined contribution (FDC) earnings band that households pay into individual FDC accounts before the retirement age. Accounts earn the FDC return r_fdc = r_p - r_fdc_wedge (the household portfolio return r_p less the wedge r_fdc_wedge) and, at the retirement age, buy an actuarially fair life annuity. The FDC pillar runs alongside whichever pension_system is selected; a rate of zero (the default) turns it off. Under the 'Hybrid DB-FDC' pension_system, the FDC earnings band is the labor income between db_earn_cap_factor and dc_earn_cap_factor times avg_labor_inc_t1_model_units, and fdc_tau should be positive.  
-_Notes:_ A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are not government revenue and benefits are not government outlays: the accounts are held by a fund outside the government budget.  
+_Notes:_ A single base value, the same for every lifetime income group; changes by birth cohort or calendar year are entered through pension_regimes, where the rate may be a single number or a list with one value per lifetime income group (a rate of zero keeps a group out of the pillar). Internally expanded to an array by model period, age, and lifetime income group. Contributions are not government revenue and benefits are not government outlays: the accounts are held by a fund outside the government budget. With fdc_from_payroll true, the government pays the contributions to the fund instead of households.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 1.0  
 _Out-of-Range Action:_ error  
@@ -757,7 +764,7 @@ _Out-of-Range Action:_ error
 
 ####  `tau_payroll`  
 _Description:_ Linear payroll tax rate. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.  
-_Notes:_ Set to zero as default since tax functions include income and payroll taxes. Can be specified to vary by type J and over year T.  
+_Notes:_ Set to zero as default since tax functions include income and payroll taxes. Can be specified to vary by type J and over year T. Changes by birth cohort are entered through pension_regimes, where the rate may be a single number or a list with one value per lifetime income group; this is how a change in the rate that exempts workers above some age is modeled. Internally expanded to an array by model period, age, and lifetime income group.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 0.99  
 _Out-of-Range Action:_ error  

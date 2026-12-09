@@ -691,6 +691,104 @@
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_tau_payroll_by_age</span><span class="p">(</span><span class="n">p</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    The payroll tax rate ``p.tau_payroll`` and whether it varies by age.</span>
+
+<span class="sd">    ``Specifications`` builds ``tau_payroll`` as a (T + S) x S x J</span>
+<span class="sd">    array by period, age, and lifetime income group, since</span>
+<span class="sd">    ``pension_regimes`` may set the rate by birth cohort. With no such</span>
+<span class="sd">    regime the rate is the same at every age in a period, and it is</span>
+<span class="sd">    then returned as an array by period and group, the form in which</span>
+<span class="sd">    it was stored before it could vary by age (and the form a caller</span>
+<span class="sd">    may still set by hand).</span>
+
+<span class="sd">    The result is cached on ``p`` and recomputed only when</span>
+<span class="sd">    ``tau_payroll`` is reassigned (compared by identity, so changing</span>
+<span class="sd">    the array's elements in place is not detected).</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        p (OG-Core Specifications object): model parameters</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        (tuple): the rates (by period, age, and group if they vary by</span>
+<span class="sd">            age; otherwise by period and group) and whether they vary</span>
+<span class="sd">            by age</span>
+<span class="sd">    """</span>
+    <span class="n">source</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">tau_payroll</span>
+    <span class="n">cached</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="s2">"_tau_payroll_cache"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">cached</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">cached</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">is</span> <span class="n">source</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">cached</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">cached</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span>
+    <span class="n">rates</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="n">by_age</span> <span class="o">=</span> <span class="n">rates</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">3</span>
+    <span class="k">if</span> <span class="n">by_age</span> <span class="ow">and</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">rates</span> <span class="o">==</span> <span class="n">rates</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">1</span><span class="p">,</span> <span class="p">:]):</span>
+        <span class="n">rates</span><span class="p">,</span> <span class="n">by_age</span> <span class="o">=</span> <span class="n">rates</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:],</span> <span class="kc">False</span>
+    <span class="n">p</span><span class="o">.</span><span class="n">_tau_payroll_cache</span> <span class="o">=</span> <span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">rates</span><span class="p">,</span> <span class="n">by_age</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">rates</span><span class="p">,</span> <span class="n">by_age</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">payroll_tax_rate</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">method</span><span class="p">,</span> <span class="n">length</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">hh_ndim</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    The payroll tax rate ``tau_payroll`` that applies to the households</span>
+<span class="sd">    a calculation covers.</span>
+
+<span class="sd">    The rate may vary by model period, age, and lifetime income group</span>
+<span class="sd">    (``pension_regimes`` can set it by birth cohort, so that, for</span>
+<span class="sd">    example, workers above some age when a reform begins keep the old</span>
+<span class="sd">    rate). The households covered are identified in the same way as</span>
+<span class="sd">    in ``income_tax_liab`` and ``household.FOC_labor``:</span>
+
+<span class="sd">    * ``method`` 'SS': the steady state, which has a single rate for</span>
+<span class="sd">      each income group (the final period of the time path)</span>
+<span class="sd">    * ``method`` 'TPI_scalar': the household in its last period of</span>
+<span class="sd">      life in model period 0</span>
+<span class="sd">    * ``method`` 'TPI' and ``hh_ndim`` 1: one household over the</span>
+<span class="sd">      ``length`` remaining periods of its life starting in period</span>
+<span class="sd">      ``t``, so that it is age S - length in period ``t``; its rates</span>
+<span class="sd">      run down a diagonal of the period-by-age array</span>
+<span class="sd">    * ``method`` 'TPI' and ``hh_ndim`` 2 or 3: households of every age</span>
+<span class="sd">      in each of the ``length`` periods from ``t``</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        p (OG-Core Specifications object): model parameters</span>
+<span class="sd">        t (int): first model period (used with method 'TPI')</span>
+<span class="sd">        j (int or None): index of lifetime income group, None for all</span>
+<span class="sd">        method (str): 'SS', 'TPI', or 'TPI_scalar'</span>
+<span class="sd">        length (int): number of periods (used with method 'TPI')</span>
+<span class="sd">        hh_ndim (int): number of dimensions of the household arrays</span>
+<span class="sd">            (savings, labor supply) the rate will multiply</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        tau_payroll (scalar or Numpy array): the rate, shaped to</span>
+<span class="sd">            broadcast against the household arrays: for method 'TPI',</span>
+<span class="sd">            length ``length`` (one household), ``length`` x 1 or</span>
+<span class="sd">            ``length`` x S (one group, every age), or ``length`` x 1 x J</span>
+<span class="sd">            or ``length`` x S x J (every group and age); for the other</span>
+<span class="sd">            methods, a scalar (one group) or length J</span>
+<span class="sd">    """</span>
+    <span class="n">rates</span><span class="p">,</span> <span class="n">by_age</span> <span class="o">=</span> <span class="n">_tau_payroll_by_age</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
+    <span class="n">js</span> <span class="o">=</span> <span class="nb">slice</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span> <span class="k">if</span> <span class="n">j</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">j</span>
+    <span class="k">if</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">"SS"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">rates</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">js</span><span class="p">]</span> <span class="k">if</span> <span class="n">by_age</span> <span class="k">else</span> <span class="n">rates</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">js</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">"TPI_scalar"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">rates</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">js</span><span class="p">]</span> <span class="k">if</span> <span class="n">by_age</span> <span class="k">else</span> <span class="n">rates</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="n">js</span><span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">by_age</span><span class="p">:</span>
+        <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">rates</span><span class="p">[</span><span class="n">t</span> <span class="p">:</span> <span class="n">t</span> <span class="o">+</span> <span class="n">length</span><span class="p">,</span> <span class="n">js</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">hh_ndim</span> <span class="o">==</span> <span class="mi">3</span> <span class="ow">and</span> <span class="n">j</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">tau_payroll</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">length</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">J</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="n">hh_ndim</span> <span class="o">==</span> <span class="mi">2</span><span class="p">:</span>
+            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">tau_payroll</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">tau_payroll</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">tau_payroll</span>
+    <span class="k">if</span> <span class="n">hh_ndim</span> <span class="o">==</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">j</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># one household: age S - length in period t, and a period</span>
+        <span class="c1"># older in each period after it; periods beyond the end of the</span>
+        <span class="c1"># path read the final (steady-state) period</span>
+        <span class="n">steps</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">length</span><span class="p">)</span>
+        <span class="n">periods</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">t</span> <span class="o">+</span> <span class="n">steps</span><span class="p">,</span> <span class="n">rates</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">rates</span><span class="p">[</span><span class="n">periods</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">S</span> <span class="o">-</span> <span class="n">length</span> <span class="o">+</span> <span class="n">steps</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">rates</span><span class="p">[</span><span class="n">t</span> <span class="p">:</span> <span class="n">t</span> <span class="o">+</span> <span class="n">length</span><span class="p">,</span> <span class="p">:,</span> <span class="n">js</span><span class="p">]</span>
+
+
 <div class="viewcode-block" id="income_tax_liab">
 <a class="viewcode-back" href="../../tax.html#ogcore.tax.income_tax_liab">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">income_tax_liab</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">factor</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">method</span><span class="p">,</span> <span class="n">e</span><span class="p">,</span> <span class="n">etr_params</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
@@ -736,9 +834,6 @@
                 <span class="n">tax_filer</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">income_tax_filer</span><span class="p">[</span><span class="n">t</span> <span class="p">:</span> <span class="n">t</span> <span class="o">+</span> <span class="n">length</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span>
                     <span class="n">length</span><span class="p">,</span> <span class="mi">1</span>
                 <span class="p">)</span>
-                <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">tau_payroll</span><span class="p">[</span><span class="n">t</span> <span class="p">:</span> <span class="n">t</span> <span class="o">+</span> <span class="n">length</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span>
-                    <span class="n">length</span><span class="p">,</span> <span class="mi">1</span>
-                <span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">labor_income_tax_compliance_rate</span> <span class="o">=</span> <span class="p">(</span>
                     <span class="n">p</span><span class="o">.</span><span class="n">labor_income_tax_noncompliance_rate</span><span class="p">[</span><span class="n">t</span> <span class="p">:</span> <span class="n">t</span> <span class="o">+</span> <span class="n">length</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
@@ -747,7 +842,7 @@
                     <span class="n">p</span><span class="o">.</span><span class="n">capital_income_tax_noncompliance_rate</span><span class="p">[</span><span class="n">t</span> <span class="p">:</span> <span class="n">t</span> <span class="o">+</span> <span class="n">length</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
                 <span class="p">)</span>
                 <span class="n">tax_filer</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">income_tax_filer</span><span class="p">[</span><span class="n">t</span> <span class="p">:</span> <span class="n">t</span> <span class="o">+</span> <span class="n">length</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
-                <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">tau_payroll</span><span class="p">[</span><span class="n">t</span> <span class="p">:</span> <span class="n">t</span> <span class="o">+</span> <span class="n">length</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
+            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">payroll_tax_rate</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">method</span><span class="p">,</span> <span class="n">length</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">ndim</span><span class="p">)</span>
         <span class="k">elif</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">"TPI_scalar"</span><span class="p">:</span>
             <span class="n">labor_income_tax_compliance_rate</span> <span class="o">=</span> <span class="p">(</span>
                 <span class="n">p</span><span class="o">.</span><span class="n">labor_income_tax_noncompliance_rate</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
@@ -756,7 +851,7 @@
                 <span class="n">p</span><span class="o">.</span><span class="n">capital_income_tax_noncompliance_rate</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
             <span class="p">)</span>
             <span class="n">tax_filer</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">income_tax_filer</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
-            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">tau_payroll</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
+            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">payroll_tax_rate</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">method</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">labor_income_tax_compliance_rate</span> <span class="o">=</span> <span class="p">(</span>
                 <span class="n">p</span><span class="o">.</span><span class="n">labor_income_tax_noncompliance_rate</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
@@ -765,7 +860,7 @@
                 <span class="n">p</span><span class="o">.</span><span class="n">capital_income_tax_noncompliance_rate</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
             <span class="p">)</span>
             <span class="n">tax_filer</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">income_tax_filer</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
-            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">tau_payroll</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
+            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">payroll_tax_rate</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">method</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">"TPI"</span><span class="p">:</span>
             <span class="n">r</span> <span class="o">=</span> <span class="n">utils</span><span class="o">.</span><span class="n">to_timepath_shape</span><span class="p">(</span><span class="n">r</span><span class="p">)</span>
@@ -784,9 +879,7 @@
             <span class="n">tax_filer</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">income_tax_filer</span><span class="p">[</span><span class="n">t</span> <span class="p">:</span> <span class="n">t</span> <span class="o">+</span> <span class="n">length</span><span class="p">,</span> <span class="p">:]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span>
                 <span class="n">length</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">J</span>
             <span class="p">)</span>
-            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">tau_payroll</span><span class="p">[</span><span class="n">t</span> <span class="p">:</span> <span class="n">t</span> <span class="o">+</span> <span class="n">length</span><span class="p">,</span> <span class="p">:]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span>
-                <span class="n">length</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">J</span>
-            <span class="p">)</span>
+            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">payroll_tax_rate</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="p">,</span> <span class="n">length</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
         <span class="k">elif</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">"TPI_scalar"</span><span class="p">:</span>
             <span class="n">labor_income_tax_compliance_rate</span> <span class="o">=</span> <span class="p">(</span>
                 <span class="n">p</span><span class="o">.</span><span class="n">labor_income_tax_noncompliance_rate</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="p">:]</span>
@@ -795,7 +888,7 @@
                 <span class="n">p</span><span class="o">.</span><span class="n">capital_income_tax_noncompliance_rate</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="p">:]</span>
             <span class="p">)</span>
             <span class="n">tax_filer</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">income_tax_filer</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="p">:]</span>
-            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">tau_payroll</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="p">:]</span>
+            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">payroll_tax_rate</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">labor_income_tax_compliance_rate</span> <span class="o">=</span> <span class="p">(</span>
                 <span class="n">p</span><span class="o">.</span><span class="n">labor_income_tax_noncompliance_rate</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="p">:]</span>
@@ -804,7 +897,7 @@
                 <span class="n">p</span><span class="o">.</span><span class="n">capital_income_tax_noncompliance_rate</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="p">:]</span>
             <span class="p">)</span>
             <span class="n">tax_filer</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">income_tax_filer</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="p">:]</span>
-            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">tau_payroll</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="p">:]</span>
+            <span class="n">tau_payroll</span> <span class="o">=</span> <span class="n">payroll_tax_rate</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="p">)</span>
     <span class="n">income</span> <span class="o">=</span> <span class="n">r</span> <span class="o">*</span> <span class="n">b</span> <span class="o">+</span> <span class="n">w</span> <span class="o">*</span> <span class="n">e</span> <span class="o">*</span> <span class="n">n</span>
     <span class="n">labor_income</span> <span class="o">=</span> <span class="n">w</span> <span class="o">*</span> <span class="n">e</span> <span class="o">*</span> <span class="n">n</span>
 
@@ -825,8 +918,9 @@
         <span class="o">*</span> <span class="n">income</span>
     <span class="p">)</span>
 
-    <span class="c1"># Linear payroll tax, with a rate that may vary over time and by</span>
-    <span class="c1"># lifetime income group j (tau_payroll is T+S x J)</span>
+    <span class="c1"># Linear payroll tax, with a rate that may vary over time, by age</span>
+    <span class="c1"># (when pension_regimes set it by birth cohort), and by lifetime</span>
+    <span class="c1"># income group j (see payroll_tax_rate)</span>
     <span class="n">T_P</span> <span class="o">=</span> <span class="n">tau_payroll</span> <span class="o">*</span> <span class="n">labor_income</span>
 
     <span class="n">income_payroll_tax_liab</span> <span class="o">=</span> <span class="n">T_I</span> <span class="o">+</span> <span class="n">T_P</span>

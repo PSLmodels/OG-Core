@@ -1581,6 +1581,7 @@
     <span class="n">fdc_fund_payment</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
     <span class="n">fdc_fund_transfer</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
     <span class="n">fdc_fund_revenue</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
+    <span class="n">fdc_payroll_transfer</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">fdc_on</span><span class="p">:</span>
         <span class="n">F_ss</span> <span class="o">=</span> <span class="n">ss_vars</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"F"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
         <span class="n">Z_ss</span> <span class="o">=</span> <span class="n">ss_vars</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"fdc_fund_reserves"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
@@ -1893,9 +1894,7 @@
             <span class="n">euler_errors</span><span class="p">[:,</span> <span class="p">:,</span> <span class="n">j</span><span class="p">],</span> <span class="n">b_mat</span><span class="p">[:,</span> <span class="p">:,</span> <span class="n">j</span><span class="p">],</span> <span class="n">n_mat</span><span class="p">[:,</span> <span class="p">:,</span> <span class="n">j</span><span class="p">]</span> <span class="o">=</span> <span class="n">result</span>
         <span class="c1"># FDC accounts along the path (None when the pillar is off)</span>
         <span class="n">fdc_path</span> <span class="o">=</span> <span class="n">pensions</span><span class="o">.</span><span class="n">fdc_tpi</span><span class="p">(</span><span class="n">r_p</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">n_mat</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span> <span class="k">if</span> <span class="n">fdc_on</span> <span class="k">else</span> <span class="kc">None</span>
-        <span class="n">fdc_net</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="mf">0.0</span> <span class="k">if</span> <span class="n">fdc_path</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">fdc_path</span><span class="o">.</span><span class="n">contrib</span> <span class="o">-</span> <span class="n">fdc_path</span><span class="o">.</span><span class="n">benefit</span>
-        <span class="p">)</span>
+        <span class="n">fdc_net</span> <span class="o">=</span> <span class="n">household</span><span class="o">.</span><span class="n">fdc_net_flow</span><span class="p">(</span><span class="n">fdc_path</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
 
         <span class="n">bmat_s</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">S</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">J</span><span class="p">))</span>
         <span class="n">bmat_s</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">:,</span> <span class="p">:]</span> <span class="o">=</span> <span class="n">b_splus1init</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="p">:]</span>
@@ -2048,7 +2047,14 @@
             <span class="c1"># balance paid at tG1, and the spread after it, less the</span>
             <span class="c1"># government's transfers (a deficit at tG1, or a negative</span>
             <span class="c1"># spread after it)</span>
-            <span class="n">fdc_fund_revenue</span> <span class="o">=</span> <span class="n">fdc_fund_payment</span> <span class="o">-</span> <span class="n">fdc_fund_transfer</span>
+            <span class="c1"># and less the contributions the government pays to the</span>
+            <span class="c1"># fund when fdc_from_payroll is true</span>
+            <span class="n">fdc_payroll_transfer</span> <span class="o">=</span> <span class="n">aggr</span><span class="o">.</span><span class="n">get_fdc_payroll_transfer</span><span class="p">(</span>
+                <span class="n">fdc_path</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="s2">"TPI"</span>
+            <span class="p">)</span>
+            <span class="n">fdc_fund_revenue</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">fdc_fund_payment</span> <span class="o">-</span> <span class="n">fdc_fund_transfer</span> <span class="o">-</span> <span class="n">fdc_payroll_transfer</span>
+            <span class="p">)</span>
         <span class="n">w_open</span> <span class="o">=</span> <span class="n">firm</span><span class="o">.</span><span class="n">get_w_from_r</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">world_int_rate</span><span class="p">[:</span> <span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">],</span> <span class="n">p</span><span class="p">,</span> <span class="s2">"TPI"</span><span class="p">)</span>
 
         <span class="c1"># Find output, labor demand, capital demand for M-1 industries</span>
@@ -2747,6 +2753,7 @@
         <span class="s2">"fdc_fund_reserves"</span><span class="p">:</span> <span class="n">Z_fdc</span><span class="p">[:</span> <span class="n">p</span><span class="o">.</span><span class="n">T</span><span class="p">],</span>
         <span class="s2">"fdc_fund_revenue"</span><span class="p">:</span> <span class="n">fdc_fund_payment</span><span class="p">,</span>
         <span class="s2">"fdc_fund_transfer"</span><span class="p">:</span> <span class="n">fdc_fund_transfer</span><span class="p">,</span>
+        <span class="s2">"fdc_payroll_transfer"</span><span class="p">:</span> <span class="n">fdc_payroll_transfer</span><span class="p">,</span>
         <span class="s2">"fdc_contrib"</span><span class="p">:</span> <span class="n">fdc_contrib_path</span><span class="p">,</span>
         <span class="s2">"fdc_benefits"</span><span class="p">:</span> <span class="n">fdc_benefits_path</span><span class="p">,</span>
         <span class="s2">"fdc_holdings"</span><span class="p">:</span> <span class="n">fdc_holdings_path</span><span class="p">,</span>

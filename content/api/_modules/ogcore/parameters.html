@@ -389,8 +389,13 @@
     <span class="s2">"dc_earn_cap_factor"</span><span class="p">,</span>
     <span class="s2">"fdc_earn_floor_factor"</span><span class="p">,</span>
     <span class="s2">"r_fdc_wedge"</span><span class="p">,</span>
+    <span class="s2">"tau_payroll"</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="n">COHORT_PENSION_PARAMS_J</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"alpha_db"</span><span class="p">,)</span>
+<span class="n">COHORT_PENSION_PARAMS_J</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"alpha_db"</span><span class="p">,</span> <span class="s2">"tau_p"</span><span class="p">,</span> <span class="s2">"fdc_tau"</span><span class="p">,</span> <span class="s2">"tau_payroll"</span><span class="p">)</span>
+<span class="c1"># Parameters in COHORT_PENSION_PARAMS_J whose base value is a single</span>
+<span class="c1"># number, shared by every lifetime income group; they vary by group</span>
+<span class="c1"># only through pension_regimes.</span>
+<span class="n">COHORT_PENSION_PARAMS_J_SCALAR_BASE</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"tau_p"</span><span class="p">,</span> <span class="s2">"fdc_tau"</span><span class="p">)</span>
 <span class="c1"># Cohort pension parameters whose base value is a path by model period.</span>
 <span class="c1"># A list of two or more values is used as given; a single value is held</span>
 <span class="c1"># constant over the path, except for those in</span>
@@ -737,7 +742,6 @@
             <span class="s2">"replacement_rate_adjust"</span><span class="p">,</span>
             <span class="s2">"income_tax_filer"</span><span class="p">,</span>
             <span class="s2">"wealth_tax_filer"</span><span class="p">,</span>
-            <span class="s2">"tau_payroll"</span><span class="p">,</span>
         <span class="p">]</span>
         <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">tp_param_list3</span><span class="p">:</span>
             <span class="n">param_in</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">))</span>
@@ -1078,8 +1082,9 @@
 <span class="sd">        Returns:</span>
 <span class="sd">            base (Numpy array): a 1-element array for the scalar</span>
 <span class="sd">                parameters, a (T + S) x J array for those that vary by</span>
-<span class="sd">                lifetime income group, and a length T + S path for those</span>
-<span class="sd">                in COHORT_PENSION_PARAMS_PATH</span>
+<span class="sd">                lifetime income group (for ``tau_p`` and ``fdc_tau``,</span>
+<span class="sd">                the single base value in every element), and a length</span>
+<span class="sd">                T + S path for those in COHORT_PENSION_PARAMS_PATH</span>
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: for a year-varying ``retirement_age`` (changes</span>
@@ -1087,6 +1092,9 @@
 
 <span class="sd">        """</span>
         <span class="n">base</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">to_array</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">COHORT_PENSION_PARAMS_J_SCALAR_BASE</span><span class="p">:</span>
+            <span class="c1"># a single base value, the same for every group</span>
+            <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">((</span><span class="bp">self</span><span class="o">.</span><span class="n">T</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">S</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">J</span><span class="p">),</span> <span class="n">base</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span>
         <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">COHORT_PENSION_PARAMS_J</span><span class="p">:</span>
             <span class="n">base</span> <span class="o">=</span> <span class="n">base</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">base</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">base</span><span class="o">.</span><span class="n">ndim</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="k">else</span> <span class="n">base</span>
             <span class="c1"># as in compute_default_params for the J x time parameters:</span>
@@ -1136,7 +1144,8 @@
 <span class="sd">        as entered: a single number for ``retirement_age``,</span>
 <span class="sd">        ``avg_earn_num_years``, ``yr_contrib``, ``tau_p``, ``k_ret``,</span>
 <span class="sd">        ``indR``, and ``fdc_tau``, a path by calendar year of payment and</span>
-<span class="sd">        lifetime income group for ``alpha_db``, and a path by calendar</span>
+<span class="sd">        lifetime income group for ``alpha_db``, a path by calendar year</span>
+<span class="sd">        and lifetime income group for ``tau_payroll``, and a path by calendar</span>
 <span class="sd">        year for ``db_earn_cap_factor``, ``dc_earn_cap_factor``,</span>
 <span class="sd">        ``fdc_earn_floor_factor`` (a single value giving the path</span>
 <span class="sd">        value / e^{g_y t}), and ``r_fdc_wedge`` (a single value held</span>
@@ -1146,8 +1155,9 @@
 <span class="sd">        it applies, an optional ``max_age_at_start`` (the oldest age,</span>
 <span class="sd">        in years, at that calendar year to which it applies; None means</span>
 <span class="sd">        everyone, including those already retired), and the new values</span>
-<span class="sd">        of the parameters it sets (for ``alpha_db``, a single number or</span>
-<span class="sd">        a list with one value per lifetime income group; for the</span>
+<span class="sd">        of the parameters it sets (for ``alpha_db``, ``tau_p``,</span>
+<span class="sd">        ``fdc_tau``, and ``tau_payroll``, a single number or a list with</span>
+<span class="sd">        one value per lifetime income group; for the</span>
 <span class="sd">        earnings cap factors, a single number indexed like a single base</span>
 <span class="sd">        value, value / e^{g_y t}; for ``r_fdc_wedge``, a single number</span>
 <span class="sd">        held constant). A regime that</span>
@@ -1167,10 +1177,10 @@
 
 <span class="sd">        After this method runs, ``retire`` is the (T + S) x S integer</span>
 <span class="sd">        array of the model period at which each household becomes</span>
-<span class="sd">        eligible for the public pension, ``alpha_db`` is a</span>
-<span class="sd">        (T + S) x S x J array, and ``avg_earn_num_years``,</span>
-<span class="sd">        ``yr_contrib`` (both still in years), ``tau_p``, ``k_ret``,</span>
-<span class="sd">        ``indR``, ``fdc_tau``, ``db_earn_cap_factor``,</span>
+<span class="sd">        eligible for the public pension, ``alpha_db``, ``tau_p``,</span>
+<span class="sd">        ``fdc_tau``, and ``tau_payroll`` are (T + S) x S x J arrays, and</span>
+<span class="sd">        ``avg_earn_num_years``, ``yr_contrib`` (both still in years),</span>
+<span class="sd">        ``k_ret``, ``indR``, ``db_earn_cap_factor``,</span>
 <span class="sd">        ``dc_earn_cap_factor``, ``fdc_earn_floor_factor``, and</span>
 <span class="sd">        ``r_fdc_wedge`` are (T + S) x S arrays.</span>
 <span class="sd">        ``retirement_age`` keeps its single base value. The pension</span>
@@ -1271,6 +1281,10 @@
 
 <span class="sd">        """</span>
         <span class="n">checks</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="c1"># fdc_tau is by period, age, and lifetime income group</span>
+        <span class="n">fdc_on</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">fdc_tau</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span>
+        <span class="k">if</span> <span class="n">fdc_on</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">3</span><span class="p">:</span>
+            <span class="n">fdc_on</span> <span class="o">=</span> <span class="n">fdc_on</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
         <span class="n">hybrid</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">pension_system</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"Hybrid DB-NDC"</span><span class="p">,</span> <span class="s2">"Hybrid DB-FDC"</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">hybrid</span><span class="p">:</span>
             <span class="n">checks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
@@ -1283,7 +1297,7 @@
             <span class="n">checks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
                 <span class="p">(</span>
                     <span class="s2">"fdc_earn_floor_factor"</span><span class="p">,</span>
-                    <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">fdc_tau</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span>
+                    <span class="n">fdc_on</span>
                     <span class="o">&amp;</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dc_earn_cap_factor</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">fdc_earn_floor_factor</span><span class="p">),</span>
                 <span class="p">)</span>
             <span class="p">)</span>

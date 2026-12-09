@@ -498,10 +498,10 @@
 
 <span class="sd">    After ``Specifications.compute_default_params`` the cohort pension</span>
 <span class="sd">    parameters (``retire``, ``avg_earn_num_years``, ``yr_contrib``,</span>
-<span class="sd">    ``tau_p``, ``k_ret``, ``indR``, ``fdc_tau``, ``r_fdc_wedge``) are</span>
+<span class="sd">    ``k_ret``, ``indR``, ``r_fdc_wedge``) are</span>
 <span class="sd">    (T + S) x S arrays holding, for the household of age s in period t,</span>
-<span class="sd">    the value that applies to its birth cohort, and ``alpha_db`` is</span>
-<span class="sd">    (T + S) x S x J.</span>
+<span class="sd">    the value that applies to its birth cohort, and ``alpha_db``,</span>
+<span class="sd">    ``tau_p``, and ``fdc_tau`` are (T + S) x S x J.</span>
 <span class="sd">    This helper also accepts the forms a caller may set by hand: a</span>
 <span class="sd">    single number is broadcast to the full shape, and an array without</span>
 <span class="sd">    the age dimension (a path by period, or by period and lifetime</span>
@@ -535,6 +535,85 @@
         <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be a number or an array of shape </span><span class="si">{</span><span class="n">shape</span><span class="si">}</span><span class="s2"> (or the "</span>
         <span class="sa">f</span><span class="s2">"same without the age dimension), got shape </span><span class="si">{</span><span class="n">arr</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">"</span>
     <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_rate_array_by_j</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    A contribution rate (``tau_p`` or ``fdc_tau``) by period, age, and</span>
+<span class="sd">    lifetime income group.</span>
+
+<span class="sd">    ``Specifications`` builds these rates as (T + S) x S x J arrays.</span>
+<span class="sd">    This helper also accepts the forms a caller may set by hand or that</span>
+<span class="sd">    an object pickled before the rate varied by income group holds: a</span>
+<span class="sd">    single number, a (T + S) x S array by period and age (the same rate</span>
+<span class="sd">    for every group), and a (T + S) x J array by period and group (the</span>
+<span class="sd">    same rate at every age). When S equals J, a two-dimensional array</span>
+<span class="sd">    is read as by period and age.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        name (str): attribute name on ``p``</span>
+<span class="sd">        p (OG-Core Specifications object): model parameters</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        arr (Numpy array): (T + S) x S x J contribution rates</span>
+<span class="sd">    """</span>
+    <span class="n">arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">name</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">arr</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">T</span> <span class="o">+</span> <span class="n">p</span><span class="o">.</span><span class="n">S</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">S</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">broadcast_to</span><span class="p">(</span><span class="n">arr</span><span class="p">[:,</span> <span class="p">:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">],</span> <span class="n">arr</span><span class="o">.</span><span class="n">shape</span> <span class="o">+</span> <span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">J</span><span class="p">,))</span>
+    <span class="k">return</span> <span class="n">cohort_array</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">by_j</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">fdc_tau_array</span><span class="p">(</span><span class="n">p</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    The funded defined contribution rate ``fdc_tau`` by period, age,</span>
+<span class="sd">    and lifetime income group, from any of the forms</span>
+<span class="sd">    ``_rate_array_by_j`` accepts.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        p (OG-Core Specifications object): model parameters</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        arr (Numpy array): (T + S) x S x J contribution rates</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">_rate_array_by_j</span><span class="p">(</span><span class="s2">"fdc_tau"</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">tau_p_array</span><span class="p">(</span><span class="n">p</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    The notional defined contribution rate ``tau_p`` by period, age,</span>
+<span class="sd">    and lifetime income group, from any of the forms</span>
+<span class="sd">    ``_rate_array_by_j`` accepts.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        p (OG-Core Specifications object): model parameters</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        arr (Numpy array): (T + S) x S x J contribution rates</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">_rate_array_by_j</span><span class="p">(</span><span class="s2">"tau_p"</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_rate_of_group</span><span class="p">(</span><span class="n">rates</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Select lifetime income group ``j`` from the last dimension of an</span>
+<span class="sd">    array of contribution rates.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        rates (Numpy array): rates, with lifetime income group as the</span>
+<span class="sd">            last dimension</span>
+<span class="sd">        j (int or None): lifetime income group, None for the</span>
+<span class="sd">            lambda-weighted average over groups</span>
+<span class="sd">        p (OG-Core Specifications object): model parameters</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        rates_j (Numpy array): contiguous array of rates without the</span>
+<span class="sd">            income group dimension</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">j</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">rates_j</span> <span class="o">=</span> <span class="n">rates</span> <span class="o">@</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">lambdas</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span><span class="o">.</span><span class="n">ravel</span><span class="p">()</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">rates_j</span> <span class="o">=</span> <span class="n">rates</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">rates_j</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">cohort_path</span><span class="p">(</span><span class="n">arr</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">per_rmn</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
@@ -1253,9 +1332,10 @@
 <span class="sd">    where the retirement age $R$ and the conversion coefficient</span>
 <span class="sd">    $\delta_{R,s,t}$ (through ``k_ret`` and ``indR``) are those of the</span>
 <span class="sd">    household's own birth cohort at the age and period the benefit is</span>
-<span class="sd">    paid, and the contribution rate $\tau^{p}_{u,t-s+u}$ is the one the</span>
-<span class="sd">    cohort faced at each working age u, all read from the period-by-age</span>
-<span class="sd">    arrays that ``pension_regimes`` builds. Each contribution earns</span>
+<span class="sd">    paid, and the contribution rate $\tau^{p}_{j,u,t-s+u}$ is the one the</span>
+<span class="sd">    cohort faced at each working age u (it may also differ by lifetime</span>
+<span class="sd">    income group), all read from the period-by-age arrays that</span>
+<span class="sd">    ``pension_regimes`` builds. Each contribution earns</span>
 <span class="sd">    the rate credited in each period from the one after the</span>
 <span class="sd">    contribution through the retirement period, $g_{NDC,t}$ (the</span>
 <span class="sd">    balance is valued in the period of the first payment, as the</span>
@@ -1304,7 +1384,8 @@
     <span class="n">credit</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">ndc_rates</span><span class="o">.</span><span class="n">credit</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
     <span class="n">discount</span> <span class="o">=</span> <span class="n">ndc_rates</span><span class="o">.</span><span class="n">discount</span>
     <span class="n">S_ret</span> <span class="o">=</span> <span class="n">cohort_array</span><span class="p">(</span><span class="s2">"retire"</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span>
-    <span class="n">tau_p</span> <span class="o">=</span> <span class="n">cohort_array</span><span class="p">(</span><span class="s2">"tau_p"</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
+    <span class="c1"># by period, age, and lifetime income group</span>
+    <span class="n">tau_p</span> <span class="o">=</span> <span class="n">tau_p_array</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
     <span class="n">indR</span> <span class="o">=</span> <span class="n">cohort_array</span><span class="p">(</span><span class="s2">"indR"</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
     <span class="n">k_ret</span> <span class="o">=</span> <span class="n">cohort_array</span><span class="p">(</span><span class="s2">"k_ret"</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
     <span class="c1"># g_y is a scalar but the numba loops index it; the steady-state</span>
@@ -1329,7 +1410,7 @@
             <span class="n">t</span> <span class="o">=</span> <span class="mi">0</span>
         <span class="c1"># this household's own cohort parameters, by age</span>
         <span class="n">S_ret_u</span> <span class="o">=</span> <span class="n">cohort_path</span><span class="p">(</span><span class="n">S_ret</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">per_rmn</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
-        <span class="n">tau_p_u</span> <span class="o">=</span> <span class="n">cohort_path</span><span class="p">(</span><span class="n">tau_p</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">per_rmn</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
+        <span class="n">tau_p_u</span> <span class="o">=</span> <span class="n">_rate_of_group</span><span class="p">(</span><span class="n">cohort_path</span><span class="p">(</span><span class="n">tau_p</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">per_rmn</span><span class="p">,</span> <span class="n">p</span><span class="p">),</span> <span class="n">j</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
         <span class="c1"># the household is age S - per_rmn in period t, so it reaches</span>
         <span class="c1"># retirement age R in period t - (S - per_rmn) + R</span>
         <span class="n">t_birth</span> <span class="o">=</span> <span class="n">t</span> <span class="o">-</span> <span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">S</span> <span class="o">-</span> <span class="n">per_rmn</span><span class="p">)</span>
@@ -1382,6 +1463,7 @@
                 <span class="c1"># the steady state (rates do not vary), or a household</span>
                 <span class="c1"># born in period 0</span>
                 <span class="n">t_birth</span> <span class="o">=</span> <span class="mi">0</span>
+            <span class="n">tau_p_u</span> <span class="o">=</span> <span class="n">_rate_of_group</span><span class="p">(</span><span class="n">tau_p_u</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
             <span class="n">t_ret_u</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">row</span> <span class="o">==</span> <span class="o">-</span><span class="mi">1</span> <span class="k">else</span> <span class="n">t_birth</span> <span class="o">+</span> <span class="n">S_ret_u</span>
             <span class="n">NDC</span> <span class="o">=</span> <span class="n">NDC_1dim_loop</span><span class="p">(</span>
                 <span class="n">w</span><span class="p">,</span>
@@ -1425,7 +1507,7 @@
                 <span class="n">S_ret</span><span class="p">[</span><span class="n">row</span><span class="p">],</span>
                 <span class="n">p</span><span class="o">.</span><span class="n">S</span><span class="p">,</span>
                 <span class="n">g_y_arr</span><span class="p">,</span>
-                <span class="n">tau_p</span><span class="p">[</span><span class="n">row</span><span class="p">],</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">tau_p</span><span class="p">[</span><span class="n">row</span><span class="p">]),</span>
                 <span class="n">credit</span><span class="p">,</span>
                 <span class="mi">0</span> <span class="k">if</span> <span class="n">row</span> <span class="o">==</span> <span class="o">-</span><span class="mi">1</span> <span class="k">else</span> <span class="n">row</span><span class="p">,</span>
                 <span class="n">delta_ret</span><span class="p">(</span>
@@ -1779,7 +1861,7 @@
         <span class="n">d_theta</span> <span class="o">=</span> <span class="n">deriv_DB</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">e</span><span class="p">,</span> <span class="n">per_rmn</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
         <span class="n">d_theta</span> <span class="o">=</span> <span class="n">d_theta</span><span class="p">[</span><span class="o">-</span><span class="n">per_rmn</span><span class="p">:]</span>
     <span class="k">elif</span> <span class="n">p</span><span class="o">.</span><span class="n">pension_system</span> <span class="o">==</span> <span class="s2">"Notional Defined Contribution"</span><span class="p">:</span>
-        <span class="n">d_theta</span> <span class="o">=</span> <span class="n">deriv_NDC</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">e</span><span class="p">,</span> <span class="n">Y</span><span class="p">,</span> <span class="n">per_rmn</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
+        <span class="n">d_theta</span> <span class="o">=</span> <span class="n">deriv_NDC</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">e</span><span class="p">,</span> <span class="n">Y</span><span class="p">,</span> <span class="n">per_rmn</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">j</span><span class="p">)</span>
     <span class="k">elif</span> <span class="n">p</span><span class="o">.</span><span class="n">pension_system</span> <span class="o">==</span> <span class="s2">"Points System"</span><span class="p">:</span>
         <span class="n">d_theta</span> <span class="o">=</span> <span class="n">deriv_PS</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">e</span><span class="p">,</span> <span class="n">per_rmn</span><span class="p">,</span> <span class="n">factor</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
@@ -1795,14 +1877,14 @@
 
 <div class="viewcode-block" id="deriv_NDC">
 <a class="viewcode-back" href="../../pensions.html#ogcore.pensions.deriv_NDC">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">deriv_NDC</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">e</span><span class="p">,</span> <span class="n">Y</span><span class="p">,</span> <span class="n">per_rmn</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">deriv_NDC</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">e</span><span class="p">,</span> <span class="n">Y</span><span class="p">,</span> <span class="n">per_rmn</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">j</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sa">r</span><span class="sd">"""</span>
 <span class="sd">    Change in NDC pension benefits for another unit of labor supply</span>
 
 <span class="sd">    .. math::</span>
 <span class="sd">        \frac{\partial \theta_{j,u,t+u-s}}{\partial n_{j,s,t}} =</span>
 <span class="sd">            \begin{cases}</span>
-<span class="sd">            \tau^{p}_{t}w_{t}e_{j,s}(1+g_{NDC})^{R - s}\delta_{R},</span>
+<span class="sd">            \tau^{p}_{j,t}w_{t}e_{j,s}(1+g_{NDC})^{R - s}\delta_{R},</span>
 <span class="sd">            &amp; \text{if}\ s&lt;R \\</span>
 <span class="sd">            0, &amp; \text{if}\ s \geq R \\</span>
 <span class="sd">            \end{cases}</span>
@@ -1814,6 +1896,9 @@
 <span class="sd">        Y (array_like): GDP</span>
 <span class="sd">        per_rmn (int): number of periods remaining in the model</span>
 <span class="sd">        p (OG-Core Specifications object): model parameters</span>
+<span class="sd">        j (int or None): index of lifetime income group, which sets</span>
+<span class="sd">            the contribution rate (None, the default, for the</span>
+<span class="sd">            lambda-weighted average rate)</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        d_theta (Numpy array): change in NDC pension benefits for</span>
@@ -1821,7 +1906,7 @@
 <span class="sd">    """</span>
     <span class="c1"># steady-state retirement age and contribution rate</span>
     <span class="n">S_ret</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">cohort_array</span><span class="p">(</span><span class="s2">"retire"</span><span class="p">,</span> <span class="n">p</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">])</span>
-    <span class="n">tau_p</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">cohort_array</span><span class="p">(</span><span class="s2">"tau_p"</span><span class="p">,</span> <span class="n">p</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+    <span class="n">tau_p</span> <span class="o">=</span> <span class="n">_rate_of_group</span><span class="p">(</span><span class="n">tau_p_array</span><span class="p">(</span><span class="n">p</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">j</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span><span class="o">.</span><span class="n">item</span><span class="p">()</span>
     <span class="k">if</span> <span class="n">per_rmn</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
         <span class="n">d_theta</span> <span class="o">=</span> <span class="mi">0</span>
     <span class="k">elif</span> <span class="n">per_rmn</span> <span class="o">&lt;</span> <span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">S</span> <span class="o">-</span> <span class="n">S_ret</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
@@ -3011,7 +3096,8 @@
 <span class="sd">        S (int): number of periods in the model</span>
 <span class="sd">        g_y (array_like): GDP growth rate</span>
 <span class="sd">        tau_p (Numpy array): contribution rate of the household of each</span>
-<span class="sd">            age s, length S</span>
+<span class="sd">            age s, length S (the same for every lifetime income group)</span>
+<span class="sd">            or size S x J</span>
 <span class="sd">        g_ndc (Numpy array): calendar path of the credited rate</span>
 <span class="sd">        t_cross (int): model period of the cross section</span>
 <span class="sd">        delta_ret (Numpy array): conversion coefficient for the NDC</span>
@@ -3101,8 +3187,8 @@
 <span class="sd">        S (int): number of periods in the model</span>
 <span class="sd">        J (int): number of lifetime income groups</span>
 <span class="sd">        g_y (scalar): growth rate of technology</span>
-<span class="sd">        tau_p (Numpy array): contribution rate by period and age,</span>
-<span class="sd">            size T x S</span>
+<span class="sd">        tau_p (Numpy array): contribution rate by period, age, and</span>
+<span class="sd">            lifetime income group, size T x S x J</span>
 <span class="sd">        g_ndc (Numpy array): calendar path of the credited rate</span>
 <span class="sd">        delta_ret (Numpy array): conversion coefficient for the NDC</span>
 <span class="sd">            pension amount by period and age, size T x S</span>
@@ -3141,17 +3227,10 @@
             <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">R</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">):</span>
                 <span class="n">s</span> <span class="o">=</span> <span class="n">s_idx</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
                 <span class="k">if</span> <span class="n">earn_lo</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                    <span class="n">contrib</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
-                        <span class="n">tau_p</span><span class="p">[</span><span class="n">rows</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">s</span><span class="p">]</span>
-                        <span class="o">*</span> <span class="n">w_hist</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
-                        <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="n">g_y</span> <span class="o">*</span> <span class="p">(</span><span class="n">u</span> <span class="o">-</span> <span class="n">s</span><span class="p">))</span>
-                        <span class="o">*</span> <span class="n">growth</span>
-                    <span class="p">)</span>
+                    <span class="n">contrib</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="n">w_hist</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="n">g_y</span> <span class="o">*</span> <span class="p">(</span><span class="n">u</span> <span class="o">-</span> <span class="n">s</span><span class="p">))</span> <span class="o">*</span> <span class="n">growth</span>
                 <span class="k">else</span><span class="p">:</span>
                     <span class="c1"># the wage enters through the band of labor income</span>
-                    <span class="n">contrib</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
-                        <span class="n">tau_p</span><span class="p">[</span><span class="n">rows</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">s</span><span class="p">]</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="n">g_y</span> <span class="o">*</span> <span class="p">(</span><span class="n">u</span> <span class="o">-</span> <span class="n">s</span><span class="p">))</span> <span class="o">*</span> <span class="n">growth</span>
-                    <span class="p">)</span>
+                    <span class="n">contrib</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="n">growth</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="n">g_y</span> <span class="o">*</span> <span class="p">(</span><span class="n">u</span> <span class="o">-</span> <span class="n">s</span><span class="p">))</span>
                 <span class="n">idx</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">tau</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="mi">0</span><span class="p">),</span> <span class="n">n_g</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
                 <span class="n">growth</span> <span class="o">*=</span> <span class="mf">1.0</span> <span class="o">+</span> <span class="n">g_ndc</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span>
             <span class="n">x</span> <span class="o">=</span> <span class="n">e_ss</span><span class="p">[</span><span class="n">s_idx</span><span class="p">,</span> <span class="p">:]</span> <span class="o">*</span> <span class="n">n_hist</span>
@@ -3163,6 +3242,10 @@
                     <span class="n">x</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:]</span> <span class="o">=</span> <span class="n">earnings_band_at</span><span class="p">(</span>
                         <span class="n">x</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:],</span> <span class="n">earn_lo</span><span class="p">,</span> <span class="n">earn_hi</span><span class="p">,</span> <span class="n">tau</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">s_idx</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
                     <span class="p">)</span>
+            <span class="c1"># each group's contribution rate in the period and at the</span>
+            <span class="c1"># age of each contribution</span>
+            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">R</span><span class="p">):</span>
+                <span class="n">x</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:]</span> <span class="o">=</span> <span class="n">tau_p</span><span class="p">[</span><span class="n">rows</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">s_idx</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="p">:]</span> <span class="o">*</span> <span class="n">x</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:]</span>
             <span class="n">L</span> <span class="o">=</span> <span class="n">contrib</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">x</span>
             <span class="n">NDC</span><span class="p">[</span><span class="n">t</span><span class="p">,</span> <span class="n">u</span><span class="p">,</span> <span class="p">:]</span> <span class="o">=</span> <span class="n">delta_ret</span><span class="p">[</span><span class="n">t</span><span class="p">,</span> <span class="n">u</span><span class="p">]</span> <span class="o">*</span> <span class="n">L</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
 
@@ -3474,7 +3557,8 @@
 <span class="sd">    element, which gives the steady state.</span>
 
 <span class="sd">    The contribution rate ``fdc_tau`` and the retirement age are the</span>
-<span class="sd">    household's own cohort values (from ``pension_regimes``), the</span>
+<span class="sd">    household's own cohort values (from ``pension_regimes``; the rate</span>
+<span class="sd">    may also differ by lifetime income group), the</span>
 <span class="sd">    earnings band cutoffs are those the cohort faces in the period the</span>
 <span class="sd">    income is earned, and the annuity is priced on the mortality of income</span>
 <span class="sd">    group j along the cohort's life and on the path of the FDC return</span>
@@ -3496,8 +3580,8 @@
 <span class="sd">        t_birth (int or None): model period in which the household is</span>
 <span class="sd">            age 0, None for the steady state</span>
 <span class="sd">        j (int or None): lifetime income group, which sets the</span>
-<span class="sd">            mortality rates that price the annuity (None for the</span>
-<span class="sd">            lambda-weighted average)</span>
+<span class="sd">            contribution rate and the mortality rates that price the</span>
+<span class="sd">            annuity (None for the lambda-weighted averages)</span>
 <span class="sd">        p (OG-Core Specifications object): model parameters</span>
 <span class="sd">        a0 (int): first age computed, for a household already alive</span>
 <span class="sd">            when the time path begins</span>
@@ -3531,9 +3615,9 @@
     <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span> <span class="o">=</span> <span class="n">fdc_earn_bands</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
     <span class="n">lo_age</span> <span class="o">=</span> <span class="n">_cohort_diag</span><span class="p">(</span><span class="n">lo</span><span class="p">,</span> <span class="n">t_birth</span><span class="p">,</span> <span class="n">S</span><span class="p">)</span>
     <span class="n">hi_age</span> <span class="o">=</span> <span class="n">_cohort_diag</span><span class="p">(</span><span class="n">hi</span><span class="p">,</span> <span class="n">t_birth</span><span class="p">,</span> <span class="n">S</span><span class="p">)</span>
-    <span class="n">tau_arr</span> <span class="o">=</span> <span class="n">cohort_array</span><span class="p">(</span><span class="s2">"fdc_tau"</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
+    <span class="n">tau_arr</span> <span class="o">=</span> <span class="n">fdc_tau_array</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
     <span class="n">rows</span> <span class="o">=</span> <span class="n">_cohort_rows</span><span class="p">(</span><span class="n">t_birth</span><span class="p">,</span> <span class="n">tau_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">S</span><span class="p">)</span>
-    <span class="n">tau_age</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">tau_arr</span><span class="p">[</span><span class="n">rows</span><span class="p">,</span> <span class="n">ages</span><span class="p">])</span>
+    <span class="n">tau_age</span> <span class="o">=</span> <span class="n">_rate_of_group</span><span class="p">(</span><span class="n">tau_arr</span><span class="p">[</span><span class="n">rows</span><span class="p">,</span> <span class="n">ages</span><span class="p">,</span> <span class="p">:],</span> <span class="n">j</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
     <span class="n">retire_arr</span> <span class="o">=</span> <span class="n">cohort_array</span><span class="p">(</span><span class="s2">"retire"</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
     <span class="n">retire_age</span> <span class="o">=</span> <span class="n">retire_arr</span><span class="p">[</span>
         <span class="n">_cohort_rows</span><span class="p">(</span><span class="n">t_birth</span><span class="p">,</span> <span class="n">retire_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">S</span><span class="p">),</span> <span class="n">ages</span>
