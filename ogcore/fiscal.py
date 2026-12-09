@@ -553,7 +553,8 @@ def get_K_g(K_g0, I_g, p, method):
 
     where :math:`\delta_{g,t}` (``delta_g``) is the depreciation rate of
     public capital in period :math:`t`, which may vary over the time path
-    (for example to destroy part of the stock in one period), and
+    (raising it in one period destroys that share of the stock during the
+    period, so the stock is lower from the next period), and
     :math:`\phi_g` (``infra_investment_leakage_rate``) is the fraction
     of infrastructure investment lost to leakage. When :math:`\phi_g = 0`,
     there is no leakage and the formula reduces to the baseline. The

@@ -254,7 +254,7 @@ _Out-of-Range Action:_ error
 
 ####  `delta_g_annual`  
 _Description:_ Annual rate of economic depreciation of public capital, by year of the time path.  
-_Notes:_ A single number sets the same rate in every year. A list sets the rate by year from the first year of the time path, and the last value continues for the rest of the time path and in the steady state. Raising the rate in one year destroys that share of the public capital stock in that year, as war or disaster damage to infrastructure: for example [0.02, 0.32, 0.02] destroys an extra 30 percent of the stock in the second year.  
+_Notes:_ A single number sets the same rate in every year. A list sets the rate by year from the first year of the time path, and the last value continues for the rest of the time path and in the steady state. Raising the rate in one year destroys that share of the public capital stock during that year, as war or disaster damage to infrastructure, so the stock is lower from the next year: for example [0.02, 0.32, 0.02] destroys an extra 30 percent of the stock during the second year of the time path. Rates are annual and converted to the model period; with model periods longer than a year, a one-time loss is better set on the model-period rate.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 1.0  
 _Out-of-Range Action:_ error  
