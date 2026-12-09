@@ -336,7 +336,7 @@ _Valid Choices:_[True, False]
 
 ####  `tau_p`  
 _Description:_ Pension system contribution tax rate under a notional defined contribution system.  
-_Notes:_ A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are credited at the rate the household's cohort faced at the age they were made.  
+_Notes:_ A single base value, the same for every lifetime income group; changes by birth cohort or calendar year are entered through pension_regimes, where the rate may be a single number or a list with one value per lifetime income group. Internally expanded to an array by model period, age, and lifetime income group. Contributions are credited at the rate the household's cohort and income group faced at the age they were made.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 1.0  
 _Out-of-Range Action:_ error  

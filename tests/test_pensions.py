@@ -3776,3 +3776,106 @@ def test_fdc_tau_array_forms():
     out = pensions.fdc_tau_array(p)
     assert out.shape == shape
     assert np.all(out == by_group[:, np.newaxis, :])
+
+
+def test_tau_p_by_income_group():
+    """
+    A regime may give tau_p as a list with one rate per lifetime income
+    group: tau_p is then by period, age, and group, and each group's
+    NDC benefit is built from contributions credited at its own rate,
+    in the steady state, for a cohort on the time path, and over the
+    full time path.
+    """
+    p = Specifications()
+    rates = np.linspace(0.1, 0.2, p.J)
+    rates[-1] = 0.0
+    p.update_specifications(
+        {
+            "pension_system": "Notional Defined Contribution",
+            "pension_regimes": [{"year": p.start_year, "tau_p": list(rates)}],
+        }
+    )
+    assert p.tau_p.shape == (p.T + p.S, p.S, p.J)
+    assert np.allclose(p.tau_p, rates)
+    # the same rate for every group, for comparison
+    p1 = Specifications()
+    p1.update_specifications(
+        {"pension_system": "Notional Defined Contribution", "tau_p": 0.1}
+    )
+    assert p1.tau_p.shape == (p.T + p.S, p.S, p.J)
+    assert np.all(p1.tau_p == 0.1)
+    for q in (p, p1):
+        q.e = np.ones((q.S, q.J))
+        q.n_preTP = np.full((q.S, q.J), 0.5)
+    e, n = np.ones((p.S, p.J)), np.full((p.S, p.J), 0.5)
+    w, r = np.ones(p.S), 0.04
+    # every group has the same labor income, so benefits are in
+    # proportion to the contribution rates
+    scale = rates / 0.1
+    ss = pensions.NDC_amount(w, e, n, r, None, None, None, "SS", p)
+    ss1 = pensions.NDC_amount(w, e, n, r, None, None, None, "SS", p1)
+    R = p.retire[-1, -1]
+    assert np.all(ss1[R:] > 0)
+    assert np.allclose(ss, ss1 * scale)
+    assert np.all(ss[:, -1] == 0)
+    for j in range(p.J):
+        # one household in the steady state
+        one = pensions.NDC_amount(
+            w, e[:, j], n[:, j], r, None, None, j, "SS", p
+        )
+        assert np.allclose(one, ss[:, j])
+        # a cohort born on the time path and one alive when it begins
+        for n_j in (n[:, j], n[-10:, j]):
+            w_j = np.ones(n_j.size)
+            out = pensions.NDC_amount(
+                w_j, e[:, j], n_j, r, None, 3, j, "TPI", p
+            )
+            out1 = pensions.NDC_amount(
+                w_j, e[:, j], n_j, r, None, 3, j, "TPI", p1
+            )
+            assert np.allclose(out, out1 * scale[j])
+    # the full time path
+    n_path = np.full((p.T, p.S, p.J), 0.5)
+    w_path = np.ones(p.T)
+    tp = pensions.NDC_amount(w_path, e, n_path, r, None, 0, None, "TPI", p)
+    tp1 = pensions.NDC_amount(w_path, e, n_path, r, None, 0, None, "TPI", p1)
+    assert np.any(tp1 > 0)
+    assert np.allclose(tp, tp1 * scale)
+    # the marginal benefit of labor uses the group's rate, or the
+    # lambda-weighted average with no group given
+    d1 = pensions.deriv_NDC(r, w, e[:, 0], None, p.S, p1)
+    for j in range(p.J):
+        d = pensions.deriv_NDC(r, w, e[:, j], None, p.S, p, j)
+        assert np.allclose(d, d1 * scale[j])
+    d_avg = pensions.deriv_NDC(r, w, e[:, 0], None, p.S, p)
+    assert np.allclose(d_avg, d1 * np.dot(scale, p.lambdas.ravel()))
+
+
+def test_tau_p_by_income_group_wrong_length_raises():
+    p = Specifications()
+    with pytest.raises(ValueError, match="a single number or a list of J"):
+        p.update_specifications(
+            {"pension_regimes": [{"year": p.start_year, "tau_p": [0.1, 0.0]}]}
+        )
+
+
+def test_tau_p_array_forms():
+    """
+    tau_p_array accepts a single number, an array by period and age (as
+    in objects saved before the rate varied by income group), and an
+    array by period and group.
+    """
+    p = Specifications()
+    shape = (p.T + p.S, p.S, p.J)
+    p.tau_p = 0.1
+    assert pensions.tau_p_array(p).shape == shape
+    by_age = np.tile(np.linspace(0.0, 0.1, p.S), (p.T + p.S, 1))
+    p.tau_p = by_age
+    out = pensions.tau_p_array(p)
+    assert out.shape == shape
+    assert np.all(out == by_age[:, :, np.newaxis])
+    by_group = np.tile(np.linspace(0.0, 0.1, p.J), (p.T + p.S, 1))
+    p.tau_p = by_group
+    out = pensions.tau_p_array(p)
+    assert out.shape == shape
+    assert np.all(out == by_group[:, np.newaxis, :])

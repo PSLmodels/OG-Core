@@ -441,12 +441,12 @@ The pension amount under a notional defined contribution system is given as:
 
   ```{math}
   :label: eqn:ndc_pension
-   pension_{j,s,t} = \biggl[\sum_{u=E}^{R-1}\tau^{p}_{u,t-s+u}w_{t-s+u}e_{j,u,t-s+u}n_{j,u,t-s+u}\prod_{a=u+1}^{R}(1 + g_{NDC,t-s+a})\biggr]\delta_{R,s,t} \quad \forall s \geq R
+   pension_{j,s,t} = \biggl[\sum_{u=E}^{R-1}\tau^{p}_{j,u,t-s+u}w_{t-s+u}e_{j,u,t-s+u}n_{j,u,t-s+u}\prod_{a=u+1}^{R}(1 + g_{NDC,t-s+a})\biggr]\delta_{R,s,t} \quad \forall s \geq R
   ```
 
 where the sum runs over the household's own contribution history, quantities are in real, non-stationarized units, and:
 
-  * $\tau^{p}_{u,t-s+u}$ is the notional contribution rate (`tau_p`) that the household's cohort faced at working age $u$, in period $t-s+u$. It sets the share of labor income credited to the household's notional account. It is not a tax: it is not deducted from household income or counted as government revenue. The only payroll tax households pay is `tau_payroll`, which applies to all labor income under every pension system
+  * $\tau^{p}_{j,u,t-s+u}$ is the notional contribution rate (`tau_p`) that the household's cohort faced at working age $u$, in period $t-s+u$. It sets the share of labor income credited to the household's notional account. The rate can differ by lifetime income group $j$: its base value is a single number shared by all groups, and a pension regime sets it with either a single number, applied to every group, or a list with one rate per group. For example, with three lifetime income groups, `"tau_p": [0.15, 0.12, 0.10]` in a regime credits a larger share of labor income to the accounts of the first group. It is not a tax: it is not deducted from household income or counted as government revenue. The only payroll tax households pay is `tau_payroll`, which applies to all labor income under every pension system
   * $g_{NDC,t}$ is the rate credited to notional balances in period $t$. A contribution made at age $u$ earns the rates credited in each period from the next one through the retirement period $R$, in which the first benefit is paid. This is the timing of private savings in the household's problem, where a stock carried into a period earns that period's return, and it is the timing the conversion coefficient $\delta_{R}$ assumes: its annuity factor $dir_{R}$ values the balance in period $R$ and does not discount the first payment. With the discount rate equal to the credited rate, $k = 0$, and $ind_R = 0$, the expected present value of the benefits in period $R$ therefore equals the notional balance. The credited rate is the growth realized from period $t-1$ to period $t$ of the measure chosen with `ndc_growth_rate`. Because model aggregates are stationarized by $e^{g_y t}$ and by population, the growth of an aggregate $X$ is recovered from its stationarized value $\hat{X}$ as
 
     ```{math}
@@ -488,7 +488,7 @@ Given this pension system, the partial derivatives from the household section ar
   :label: eqn:ndc_deriv
   \frac{\partial \theta_{j,u,t+u-s}}{\partial n_{j,s,t}} =
     \begin{cases}
-      \tau^{p}_{t}w_{t}e_{j,s}(1+g_{NDC})^{R - s}\delta_{R}, & \text{if}\ s<R \\
+      \tau^{p}_{j,t}w_{t}e_{j,s}(1+g_{NDC})^{R - s}\delta_{R}, & \text{if}\ s<R \\
       0, & \text{if}\ s \geq R \\
     \end{cases}
   ```
@@ -555,7 +555,7 @@ The pension amount under the hybrid system is then the sum of the two benefits:
   :label: eqn:hybrid_pension
   \begin{split}
    pension_{j,s,t} = &\biggl[\frac{\sum_{u=R-ny}^{R-1}y^{DB}_{j,u,t-s+u}}{ny}\biggr]\times Cy \times \alpha^{DB}_{j,s,t} \\
-   &+ \biggl[\sum_{u=E}^{R-1}\tau^{p}_{u,t-s+u}y^{NDC}_{j,u,t-s+u}\prod_{a=u+1}^{R}(1 + g_{NDC,t-s+a})\biggr]\delta_{R,s,t} \quad \forall s \geq R
+   &+ \biggl[\sum_{u=E}^{R-1}\tau^{p}_{j,u,t-s+u}y^{NDC}_{j,u,t-s+u}\prod_{a=u+1}^{R}(1 + g_{NDC,t-s+a})\biggr]\delta_{R,s,t} \quad \forall s \geq R
   \end{split}
   ```
 

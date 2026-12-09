@@ -4165,7 +4165,7 @@
         "description": "Pension system contribution tax rate under a notional defined contribution system.",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are credited at the rate the household's cohort faced at the age they were made.",
+        "notes": "A single base value, the same for every lifetime income group; changes by birth cohort or calendar year are entered through pension_regimes, where the rate may be a single number or a list with one value per lifetime income group. Internally expanded to an array by model period, age, and lifetime income group. Contributions are credited at the rate the household's cohort and income group faced at the age they were made.",
         "type": "float",
         "value": [
             {

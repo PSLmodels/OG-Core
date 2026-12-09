@@ -588,14 +588,18 @@ def test_pension_regimes_expand_db_and_ndc_parameters():
         }
     )
     n_rows = p.T + p.S
-    for name in ["avg_earn_num_years", "yr_contrib", "tau_p", "k_ret", "indR"]:
+    for name in ["avg_earn_num_years", "yr_contrib", "k_ret", "indR"]:
         assert np.asarray(getattr(p, name)).shape == (n_rows, p.S), name
     assert p.alpha_db.shape == (n_rows, p.S, p.J)
+    # tau_p is also by lifetime income group; the regime sets one rate
+    # for every group
+    assert p.tau_p.shape == (n_rows, p.S, p.J)
+    assert np.all(p.tau_p == p.tau_p[:, :, :1])
     assert p.retire.shape == (n_rows, p.S)
     # the regime covers the same cells for every parameter it sets, so
     # one mask describes them all; it is False before 2030 and True in
     # the steady state
-    covered = p.tau_p == 0.12
+    covered = p.tau_p[:, :, 0] == 0.12
     assert not covered[: 2030 - p.start_year].any()
     assert covered[-1].all()
     assert np.array_equal(p.alpha_db[:, :, 0] == 0.015, covered)
@@ -611,14 +615,15 @@ def test_pension_regimes_expand_db_and_ndc_parameters():
     # the cutoff in 2030 is age 54: cohorts aged 40 in 2030 switch that
     # year and never switch back, cohorts aged 60 never switch
     E = p.starting_age
-    forty = np.diagonal(p.tau_p, offset=35 - E)
+    tau_p_0 = p.tau_p[:, :, 0]
+    forty = np.diagonal(tau_p_0, offset=35 - E)
     assert np.all(forty[:5] == 0.1) and np.all(forty[5:] == 0.12)
-    assert np.all(np.diagonal(p.tau_p, offset=55 - E) == 0.1)
+    assert np.all(np.diagonal(tau_p_0, offset=55 - E) == 0.1)
     # a second update that does not mention the regimes rebuilds the
     # same arrays from the base values rather than layering on the
     # expanded ones
     p.update_specifications({"frisch": 0.5})
-    assert np.array_equal(p.tau_p == 0.12, covered)
+    assert np.array_equal(p.tau_p[:, :, 0] == 0.12, covered)
     assert np.all(p.tau_p[~covered] == 0.1)
     # and dropping the regimes restores the base values
     p.update_specifications({"pension_regimes": []})
