@@ -477,3 +477,50 @@ def test_get_K_g(K_g0, I_g, method, leakage, expected):
     test_val = fiscal.get_K_g(K_g0, I_g, p, method)
 
     assert np.allclose(test_val, expected)
+
+
+def test_get_K_g_destroyed_in_one_period():
+    """
+    Raising the depreciation rate in one period destroys that share of
+    the public capital stock in that period; the other periods follow
+    the usual law of motion, and the steady state uses the last rate
+    """
+    p = Specifications()
+    p.update_specifications({"T": 4, "S": 80, "delta_g_annual": [0.02]})
+    p.g_n = np.zeros(4)
+    p.g_n_ss = 0.0
+    growth = np.exp(p.g_y)
+    I_g = np.array([0.1, 0.1, 0.4, 0.1])
+    K_base = fiscal.get_K_g(1.0, I_g, p, "TPI")
+    K_ss = fiscal.get_K_g(None, 0.1, p, "SS")
+    # destroy an extra 30 percent of the stock in period 1
+    p.update_specifications({"delta_g_annual": [0.02, 0.32, 0.02]})
+    K_war = fiscal.get_K_g(1.0, I_g, p, "TPI")
+    expected = [1.0]
+    for t, d in enumerate([0.02, 0.32, 0.02]):
+        expected.append(((1 - d) * expected[-1] + I_g[t]) / growth)
+    assert np.allclose(K_war, expected)
+    # the stock is the same up to the period of the loss
+    assert np.allclose(K_war[:2], K_base[:2])
+    # and 30 percent of the period 1 stock lower after it
+    assert np.isclose(K_base[2] - K_war[2], 0.30 * K_base[1] / growth)
+    # the steady state is unchanged, since the path ends at the usual rate
+    assert np.isclose(fiscal.get_K_g(None, 0.1, p, "SS"), K_ss)
+
+
+def test_get_K_g_single_number():
+    """
+    A depreciation rate held as a single number (for example in a
+    parameters object saved before it could vary over time) applies in
+    every period
+    """
+    p = Specifications()
+    p.update_specifications({"T": 3})
+    p.g_n = np.array([0.02, 0.02, 0.02])
+    p.g_n_ss = 0.01
+    I_g = np.array([0.2, 0.3, 0.01])
+    path = fiscal.get_K_g(0.0, I_g, p, "TPI")
+    ss = fiscal.get_K_g(None, 0.2, p, "SS")
+    p.delta_g = float(p.delta_g[0])
+    assert np.allclose(fiscal.get_K_g(0.0, I_g, p, "TPI"), path)
+    assert np.isclose(fiscal.get_K_g(None, 0.2, p, "SS"), ss)

@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- The depreciation rate of public capital (`delta_g_annual`) may vary over the time path, like `alpha_G` and `alpha_I`, so a scenario can destroy part of the public capital stock in a given year, as war or disaster damage to infrastructure, and rebuild it through public investment (`alpha_I`). For example `[0.02, 0.32, 0.02]` destroys an extra 30 percent of the stock during the second year; the last value continues for the rest of the time path and in the steady state. A single number still loads, as the same rate in every year, so existing parameter files and results are unchanged. Adds tests and documents the use and its limits (timing of the loss, foresight, model periods longer than a year) in the parameter and government chapters.
+
 ## [0.25.3] - 2026-12-08
 
 ### Added
