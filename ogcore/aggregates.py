@@ -267,6 +267,43 @@ def _fdc_owed_terms(fdc, p, method):
     return terms / (1.0 + p.g_n_ss)
 
 
+def get_fdc_payroll_transfer(fdc, p, method):
+    r"""
+    Contributions to funded defined contribution (FDC) accounts that
+    the government pays to the FDC fund, when ``p.fdc_from_payroll`` is
+    true. Households then pay only the payroll tax and the government
+    credits their accounts out of its revenue:
+
+    .. math::
+        \hat{X}^{fdc}_{t} = \sum_{s=E+1}^{E+S}\sum_{j=1}^{J}
+        \hat{\omega}_{j,s,t}\hat{C}_{j,s,t}
+
+    where $\hat{C}_{j,s,t}$ is the contribution credited to the
+    account of the household of group j and age s in period t.
+
+    Args:
+        fdc (pensions.FDCLifetime, pensions.FDCPath, or None): the
+            accounts, None when the pillar is off
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' (with ``fdc`` a ``pensions.FDCLifetime``
+            by age and group) or 'TPI' (with ``fdc`` a
+            ``pensions.FDCPath``)
+
+    Returns:
+        X (scalar or Numpy array): the government's payment to the
+            fund, a scalar in the steady state and length T on the
+            time path; 0.0 when the pillar is off or households pay
+            the contributions
+    """
+    if fdc is None or not getattr(p, "fdc_from_payroll", False):
+        return 0.0
+    if method == "TPI":
+        return (fdc.contrib * p.omega[: p.T, :, :]).sum(axis=(1, 2))
+    if method != "SS":
+        raise ValueError(f"method must be 'SS' or 'TPI', got {method!r}")
+    return (fdc.contrib * p.omega_SS).sum()
+
+
 def get_fdc_spread(fdc, p, method):
     r"""
     Spread the funded defined contribution (FDC) fund earns on the
@@ -712,7 +749,10 @@ def get_payroll_tax_revenue(
 
     .. math::
         PR_{t} = \sum_{s=E}^{E+S}\sum_{j=0}^{J}\omega_{s,j,t}
-        \tau^{p}_{j,t}w_{t}e_{j,s,t}n_{j,s,t}
+        \tau^{p}_{j,s,t}w_{t}e_{j,s,t}n_{j,s,t}
+
+    The rate varies by age only when ``pension_regimes`` set it by
+    birth cohort (see ``tax.payroll_tax_rate``).
 
     Otherwise, payroll taxes are assumed to be embedded in the estimated
     income and payroll tax functions (the default), and payroll tax
@@ -743,13 +783,15 @@ def get_payroll_tax_revenue(
         # revenue is the (type-specific) payroll tax rate times
         # household labor income, summed over all households.
         if method == "SS":
-            tau_payroll = p.tau_payroll[-1, :].reshape(1, p.J)
+            tau_payroll = tax.payroll_tax_rate(p, None, None, "SS").reshape(
+                1, p.J
+            )
             labor_income = w * e * n
             payroll_tax_revenue = (
                 tau_payroll * labor_income * pop_weights
             ).sum()
         else:  # TPI
-            tau_payroll = p.tau_payroll[: p.T, :].reshape(p.T, 1, p.J)
+            tau_payroll = tax.payroll_tax_rate(p, 0, None, "TPI", p.T, 3)
             w = w[: p.T].reshape(p.T, 1, 1)
             labor_income = w * e[: p.T, :, :] * n[: p.T, :, :]
             payroll_tax_revenue = (

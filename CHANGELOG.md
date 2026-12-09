@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.3] - 2026-12-08
+
+### Added
+- The funded defined contribution rate `fdc_tau` can now differ by lifetime income group. In `pension_regimes`, `fdc_tau` is a single number (applied to every group, as before) or a list with one rate per group; a rate of zero keeps a group out of the pillar. `Specifications` now expands `fdc_tau` to a (T + S) x S x J array (it was (T + S) x S), and the new `pensions.fdc_tau_array` also reads the older shape, so parameter objects saved by earlier versions still work. The base value of `fdc_tau` remains a single number.
+- The notional defined contribution rate `tau_p` can now differ by lifetime income group in the same way: in `pension_regimes`, `tau_p` is a single number (applied to every group, as before) or a list with one rate per group, and `Specifications` expands it to a (T + S) x S x J array (it was (T + S) x S). The new `pensions.tau_p_array` also reads the older shape. `pensions.deriv_NDC` takes an optional income group `j` (the default uses the lambda-weighted average rate), and `pensions.NDC_3dim_loop` now takes `tau_p` by period, age, and income group. The base value of `tau_p` remains a single number.
+- The payroll tax rate `tau_payroll` can now be set by birth cohort through `pension_regimes`, so that a change in the contribution rate can leave workers above some age at the old rate. In a regime, `tau_payroll` is a single number or a list with one rate per lifetime income group, applied to the cohorts the regime covers from its `year` on; the base value is still a path by year and income group. `Specifications` now expands `tau_payroll` to a (T + S) x S x J array (it was (T + S) x J), so code that indexes `p.tau_payroll` directly must be updated; the new `tax.payroll_tax_rate` returns the rate for the households a calculation covers and also reads the older shape. The household budget constraint, the labor first order condition, and payroll tax revenue all use the cohort's own rate. Results are unchanged when no regime sets `tau_payroll`.
+- Adds the parameter `fdc_from_payroll` (default false). When true, FDC contributions are paid to the fund by the government out of its revenue rather than by households out of their income: households pay only `tau_payroll`, their accounts are credited as before, the contribution drops out of the household budget constraint and of the labor first order condition (`household.fdc_net_flow`, `household.fdc_labor_wedge`), and the government's payment (`aggregates.get_fdc_payroll_transfer`, reported as `fdc_payroll_transfer` in the steady-state and time path output) is subtracted from its resources in the budget constraint. This models a system in which a single contribution rate is levied on covered earnings and part of it is routed to individual accounts, and it removes the discrete change in the marginal return to labor at the floor of the FDC earnings band when `pension_FOC_linkage` is false.
+- Documents these in the pensions chapter and adds tests.
+
 ## [0.25.2] - 2026-11-23
 
 ### Added
@@ -942,6 +951,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Any earlier versions of OG-USA can be found in the [`OG-Core`](https://github.com/PSLmodels/OG-Core) repository [release history](https://github.com/PSLmodels/OG-Core/releases) from [v.0.6.4](https://github.com/PSLmodels/OG-Core/releases/tag/v0.6.4) (Jul. 20, 2021) or earlier.
 
 
+[0.25.3]: https://github.com/PSLmodels/OG-Core/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/PSLmodels/OG-Core/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/PSLmodels/OG-Core/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/PSLmodels/OG-Core/compare/v0.24.6...v0.25.0

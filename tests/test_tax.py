@@ -1963,3 +1963,133 @@ def test_cons_tax_liab(c, p_i, p, method, expected):
     c_tax_test = tax.cons_tax_liab(c, p_i, p, method)
 
     assert np.allclose(c_tax_test, expected)
+
+
+def _payroll_regime_params():
+    """
+    Parameters with a payroll tax rate that a pension regime raises for
+    workers aged 30 or younger five years into the time path.
+    """
+    p = Specifications()
+    new = np.linspace(0.15, 0.2, p.J)
+    p.update_specifications(
+        {
+            "tau_payroll": [[0.1]],
+            "pension_regimes": [
+                {
+                    "year": p.start_year + 5,
+                    "max_age_at_start": 30,
+                    "tau_payroll": list(new),
+                }
+            ],
+        }
+    )
+    return p, new
+
+
+def test_payroll_tax_rate_by_cohort():
+    """
+    payroll_tax_rate reads a household's own rates down the diagonal of
+    the period-by-age array, and whole cross sections by period.
+    """
+    p, new = _payroll_regime_params()
+    tau = p.tau_payroll
+    j = 1
+    # steady state and the household in its last period in period 0
+    assert tax.payroll_tax_rate(p, None, j, "SS") == new[j]
+    assert np.allclose(tax.payroll_tax_rate(p, None, None, "SS"), new)
+    assert tax.payroll_tax_rate(p, None, j, "TPI_scalar") == 0.1
+    # a cohort born in period 2 pays the base rate until the regime
+    # begins and the new rate after
+    born = tax.payroll_tax_rate(p, 2, j, "TPI", p.S, 1)
+    assert born.shape == (p.S,)
+    assert np.all(born[:3] == 0.1) and np.all(born[3:] == new[j])
+    # a household with 20 periods left in period 0 is too old to be
+    # covered; one with S - 5 periods left is covered
+    assert np.all(tax.payroll_tax_rate(p, 0, j, "TPI", 20, 1) == 0.1)
+    young = tax.payroll_tax_rate(p, 0, j, "TPI", p.S - 5, 1)
+    assert np.all(young[:5] == 0.1) and np.all(young[5:] == new[j])
+    # a household alive past the end of the path reads its last period
+    late = tax.payroll_tax_rate(p, p.T + p.S - 3, j, "TPI", p.S, 1)
+    assert np.all(late == new[j])
+    # cross sections
+    assert np.array_equal(
+        tax.payroll_tax_rate(p, 3, None, "TPI", 10, 3), tau[3:13]
+    )
+    assert np.array_equal(
+        tax.payroll_tax_rate(p, 3, j, "TPI", 10, 2), tau[3:13, :, j]
+    )
+
+
+def test_payroll_tax_rate_without_age_variation():
+    """
+    With no regime, and for an array by period and group set by hand,
+    the rate has no age dimension.
+    """
+    p = Specifications()
+    p.update_specifications({"tau_payroll": [[0.1], [0.2]]})
+    assert p.tau_payroll.shape == (p.T + p.S, p.S, p.J)
+    for q in (p, Specifications()):
+        if q is not p:
+            q.tau_payroll = np.tile(np.array([[0.1], [0.2], [0.2]]), (1, q.J))
+        assert tax.payroll_tax_rate(q, None, 0, "SS") == 0.2
+        assert tax.payroll_tax_rate(q, None, 0, "TPI_scalar") == 0.1
+        assert np.allclose(
+            tax.payroll_tax_rate(q, 0, 0, "TPI", 3, 1), [0.1, 0.2, 0.2]
+        )
+        assert tax.payroll_tax_rate(q, 0, 0, "TPI", 3, 2).shape == (3, 1)
+        assert tax.payroll_tax_rate(q, 0, None, "TPI", 3, 3).shape == (
+            3,
+            1,
+            q.J,
+        )
+    # reassigning the parameter is picked up
+    p.tau_payroll = 0.3 * np.ones((p.T + p.S, p.J))
+    assert tax.payroll_tax_rate(p, None, 0, "SS") == 0.3
+
+
+def test_income_tax_liab_payroll_by_cohort():
+    """
+    With zero income taxes, the liability is the payroll tax at the
+    household's own cohort rate, and a cohort's lifetime liabilities
+    match the corresponding cells of the full time path.
+    """
+    p, new = _payroll_regime_params()
+    p.update_specifications({"zero_taxes": True})
+    T, S, J = p.T, p.S, p.J
+    rng = np.random.default_rng(0)
+    n = rng.uniform(0.2, 0.6, (T, S, J))
+    b = rng.uniform(0.0, 2.0, (T, S, J))
+    e = rng.uniform(0.5, 1.5, (S, J))
+    r, w = 0.04 * np.ones(T), np.linspace(1.0, 1.2, T)
+    etr_params = np.zeros((T, S, J, len(p.etr_params[0][0])))
+    full = tax.income_tax_liab(
+        r, w, b, n, 1.0, 0, None, "TPI", e, etr_params, p
+    )
+    expected = p.tau_payroll[:T] * w.reshape(T, 1, 1) * e * n
+    assert np.allclose(full, expected)
+    j, t0 = 1, 2
+    idx = np.arange(S)
+    for length in (S, S - 5, 20):
+        ages = S - length + np.arange(length)
+        per = t0 + np.arange(length)
+        one = tax.income_tax_liab(
+            r[per],
+            w[per],
+            b[per, ages, j],
+            n[per, ages, j],
+            1.0,
+            t0,
+            j,
+            "TPI",
+            e[ages, j],
+            etr_params[per, ages, j],
+            p,
+        )
+        assert np.allclose(one, full[per, ages, j])
+    # steady state: every cohort is covered
+    ss = tax.income_tax_liab(
+        0.04, 1.2, b[-1], n[-1], 1.0, None, None, "SS", e, etr_params[-1], p
+    )
+    assert np.allclose(ss, new * 1.2 * e * n[-1])
+    assert idx.size == S
