@@ -316,6 +316,104 @@ def net_taxes(
     return net_tax
 
 
+def _tau_payroll_by_age(p):
+    """
+    The payroll tax rate ``p.tau_payroll`` and whether it varies by age.
+
+    ``Specifications`` builds ``tau_payroll`` as a (T + S) x S x J
+    array by period, age, and lifetime income group, since
+    ``pension_regimes`` may set the rate by birth cohort. With no such
+    regime the rate is the same at every age in a period, and it is
+    then returned as an array by period and group, the form in which
+    it was stored before it could vary by age (and the form a caller
+    may still set by hand).
+
+    The result is cached on ``p`` and recomputed only when
+    ``tau_payroll`` is reassigned (compared by identity, so changing
+    the array's elements in place is not detected).
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        (tuple): the rates (by period, age, and group if they vary by
+            age; otherwise by period and group) and whether they vary
+            by age
+    """
+    source = p.tau_payroll
+    cached = getattr(p, "_tau_payroll_cache", None)
+    if cached is not None and cached[0] is source:
+        return cached[1], cached[2]
+    rates = np.asarray(source, dtype=float)
+    by_age = rates.ndim == 3
+    if by_age and np.all(rates == rates[:, :1, :]):
+        rates, by_age = rates[:, 0, :], False
+    p._tau_payroll_cache = (source, rates, by_age)
+    return rates, by_age
+
+
+def payroll_tax_rate(p, t, j, method, length=None, hh_ndim=1):
+    """
+    The payroll tax rate ``tau_payroll`` that applies to the households
+    a calculation covers.
+
+    The rate may vary by model period, age, and lifetime income group
+    (``pension_regimes`` can set it by birth cohort, so that, for
+    example, workers above some age when a reform begins keep the old
+    rate). The households covered are identified in the same way as
+    in ``income_tax_liab`` and ``household.FOC_labor``:
+
+    * ``method`` 'SS': the steady state, which has a single rate for
+      each income group (the final period of the time path)
+    * ``method`` 'TPI_scalar': the household in its last period of
+      life in model period 0
+    * ``method`` 'TPI' and ``hh_ndim`` 1: one household over the
+      ``length`` remaining periods of its life starting in period
+      ``t``, so that it is age S - length in period ``t``; its rates
+      run down a diagonal of the period-by-age array
+    * ``method`` 'TPI' and ``hh_ndim`` 2 or 3: households of every age
+      in each of the ``length`` periods from ``t``
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+        t (int): first model period (used with method 'TPI')
+        j (int or None): index of lifetime income group, None for all
+        method (str): 'SS', 'TPI', or 'TPI_scalar'
+        length (int): number of periods (used with method 'TPI')
+        hh_ndim (int): number of dimensions of the household arrays
+            (savings, labor supply) the rate will multiply
+
+    Returns:
+        tau_payroll (scalar or Numpy array): the rate, shaped to
+            broadcast against the household arrays: for method 'TPI',
+            length ``length`` (one household), ``length`` x 1 or
+            ``length`` x S (one group, every age), or ``length`` x 1 x J
+            or ``length`` x S x J (every group and age); for the other
+            methods, a scalar (one group) or length J
+    """
+    rates, by_age = _tau_payroll_by_age(p)
+    js = slice(None) if j is None else j
+    if method == "SS":
+        return rates[-1, -1, js] if by_age else rates[-1, js]
+    if method == "TPI_scalar":
+        return rates[0, -1, js] if by_age else rates[0, js]
+    if not by_age:
+        tau_payroll = rates[t : t + length, js]
+        if hh_ndim == 3 and j is None:
+            tau_payroll = tau_payroll.reshape(length, 1, p.J)
+        elif hh_ndim == 2:
+            tau_payroll = tau_payroll.reshape(tau_payroll.shape[0], 1)
+        return tau_payroll
+    if hh_ndim == 1 and j is not None:
+        # one household: age S - length in period t, and a period
+        # older in each period after it; periods beyond the end of the
+        # path read the final (steady-state) period
+        steps = np.arange(length)
+        periods = np.minimum(t + steps, rates.shape[0] - 1)
+        return rates[periods, p.S - length + steps, j]
+    return rates[t : t + length, :, js]
+
+
 def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
     """
     Calculate income and payroll tax liability for each household
@@ -359,9 +457,6 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
                 tax_filer = p.income_tax_filer[t : t + length, j].reshape(
                     length, 1
                 )
-                tau_payroll = p.tau_payroll[t : t + length, j].reshape(
-                    length, 1
-                )
             else:
                 labor_income_tax_compliance_rate = (
                     p.labor_income_tax_noncompliance_rate[t : t + length, j]
@@ -370,7 +465,7 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
                     p.capital_income_tax_noncompliance_rate[t : t + length, j]
                 )
                 tax_filer = p.income_tax_filer[t : t + length, j]
-                tau_payroll = p.tau_payroll[t : t + length, j]
+            tau_payroll = payroll_tax_rate(p, t, j, method, length, b.ndim)
         elif method == "TPI_scalar":
             labor_income_tax_compliance_rate = (
                 p.labor_income_tax_noncompliance_rate[0, j]
@@ -379,7 +474,7 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
                 p.capital_income_tax_noncompliance_rate[0, j]
             )
             tax_filer = p.income_tax_filer[0, j]
-            tau_payroll = p.tau_payroll[0, j]
+            tau_payroll = payroll_tax_rate(p, t, j, method)
         else:
             labor_income_tax_compliance_rate = (
                 p.labor_income_tax_noncompliance_rate[-1, j]
@@ -388,7 +483,7 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
                 p.capital_income_tax_noncompliance_rate[-1, j]
             )
             tax_filer = p.income_tax_filer[-1, j]
-            tau_payroll = p.tau_payroll[-1, j]
+            tau_payroll = payroll_tax_rate(p, t, j, method)
     else:
         if method == "TPI":
             r = utils.to_timepath_shape(r)
@@ -407,9 +502,7 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
             tax_filer = p.income_tax_filer[t : t + length, :].reshape(
                 length, 1, p.J
             )
-            tau_payroll = p.tau_payroll[t : t + length, :].reshape(
-                length, 1, p.J
-            )
+            tau_payroll = payroll_tax_rate(p, t, None, method, length, 3)
         elif method == "TPI_scalar":
             labor_income_tax_compliance_rate = (
                 p.labor_income_tax_noncompliance_rate[0, :]
@@ -418,7 +511,7 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
                 p.capital_income_tax_noncompliance_rate[0, :]
             )
             tax_filer = p.income_tax_filer[0, :]
-            tau_payroll = p.tau_payroll[0, :]
+            tau_payroll = payroll_tax_rate(p, t, None, method)
         else:
             labor_income_tax_compliance_rate = (
                 p.labor_income_tax_noncompliance_rate[-1, :]
@@ -427,7 +520,7 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
                 p.capital_income_tax_noncompliance_rate[-1, :]
             )
             tax_filer = p.income_tax_filer[-1, :]
-            tau_payroll = p.tau_payroll[-1, :]
+            tau_payroll = payroll_tax_rate(p, t, None, method)
     income = r * b + w * e * n
     labor_income = w * e * n
 
@@ -448,8 +541,9 @@ def income_tax_liab(r, w, b, n, factor, t, j, method, e, etr_params, p):
         * income
     )
 
-    # Linear payroll tax, with a rate that may vary over time and by
-    # lifetime income group j (tau_payroll is T+S x J)
+    # Linear payroll tax, with a rate that may vary over time, by age
+    # (when pension_regimes set it by birth cohort), and by lifetime
+    # income group j (see payroll_tax_rate)
     T_P = tau_payroll * labor_income
 
     income_payroll_tax_liab = T_I + T_P

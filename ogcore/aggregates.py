@@ -749,7 +749,10 @@ def get_payroll_tax_revenue(
 
     .. math::
         PR_{t} = \sum_{s=E}^{E+S}\sum_{j=0}^{J}\omega_{s,j,t}
-        \tau^{p}_{j,t}w_{t}e_{j,s,t}n_{j,s,t}
+        \tau^{p}_{j,s,t}w_{t}e_{j,s,t}n_{j,s,t}
+
+    The rate varies by age only when ``pension_regimes`` set it by
+    birth cohort (see ``tax.payroll_tax_rate``).
 
     Otherwise, payroll taxes are assumed to be embedded in the estimated
     income and payroll tax functions (the default), and payroll tax
@@ -780,13 +783,15 @@ def get_payroll_tax_revenue(
         # revenue is the (type-specific) payroll tax rate times
         # household labor income, summed over all households.
         if method == "SS":
-            tau_payroll = p.tau_payroll[-1, :].reshape(1, p.J)
+            tau_payroll = tax.payroll_tax_rate(p, None, None, "SS").reshape(
+                1, p.J
+            )
             labor_income = w * e * n
             payroll_tax_revenue = (
                 tau_payroll * labor_income * pop_weights
             ).sum()
         else:  # TPI
-            tau_payroll = p.tau_payroll[: p.T, :].reshape(p.T, 1, p.J)
+            tau_payroll = tax.payroll_tax_rate(p, 0, None, "TPI", p.T, 3)
             w = w[: p.T].reshape(p.T, 1, 1)
             labor_income = w * e[: p.T, :, :] * n[: p.T, :, :]
             payroll_tax_revenue = (

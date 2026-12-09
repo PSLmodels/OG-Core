@@ -32,8 +32,9 @@ COHORT_PENSION_PARAMS = (
     "dc_earn_cap_factor",
     "fdc_earn_floor_factor",
     "r_fdc_wedge",
+    "tau_payroll",
 )
-COHORT_PENSION_PARAMS_J = ("alpha_db", "tau_p", "fdc_tau")
+COHORT_PENSION_PARAMS_J = ("alpha_db", "tau_p", "fdc_tau", "tau_payroll")
 # Parameters in COHORT_PENSION_PARAMS_J whose base value is a single
 # number, shared by every lifetime income group; they vary by group
 # only through pension_regimes.
@@ -377,7 +378,6 @@ class Specifications(paramtools.Parameters):
             "replacement_rate_adjust",
             "income_tax_filer",
             "wealth_tax_filer",
-            "tau_payroll",
         ]
         for item in tp_param_list3:
             param_in = np.asarray(getattr(self, item))
@@ -776,7 +776,8 @@ class Specifications(paramtools.Parameters):
         as entered: a single number for ``retirement_age``,
         ``avg_earn_num_years``, ``yr_contrib``, ``tau_p``, ``k_ret``,
         ``indR``, and ``fdc_tau``, a path by calendar year of payment and
-        lifetime income group for ``alpha_db``, and a path by calendar
+        lifetime income group for ``alpha_db``, a path by calendar year
+        and lifetime income group for ``tau_payroll``, and a path by calendar
         year for ``db_earn_cap_factor``, ``dc_earn_cap_factor``,
         ``fdc_earn_floor_factor`` (a single value giving the path
         value / e^{g_y t}), and ``r_fdc_wedge`` (a single value held
@@ -786,9 +787,9 @@ class Specifications(paramtools.Parameters):
         it applies, an optional ``max_age_at_start`` (the oldest age,
         in years, at that calendar year to which it applies; None means
         everyone, including those already retired), and the new values
-        of the parameters it sets (for ``alpha_db``, ``tau_p``, and
-        ``fdc_tau``, a single number or a list with one value per
-        lifetime income group; for the
+        of the parameters it sets (for ``alpha_db``, ``tau_p``,
+        ``fdc_tau``, and ``tau_payroll``, a single number or a list with
+        one value per lifetime income group; for the
         earnings cap factors, a single number indexed like a single base
         value, value / e^{g_y t}; for ``r_fdc_wedge``, a single number
         held constant). A regime that
@@ -808,8 +809,8 @@ class Specifications(paramtools.Parameters):
 
         After this method runs, ``retire`` is the (T + S) x S integer
         array of the model period at which each household becomes
-        eligible for the public pension, ``alpha_db``, ``tau_p``, and
-        ``fdc_tau`` are (T + S) x S x J arrays, and
+        eligible for the public pension, ``alpha_db``, ``tau_p``,
+        ``fdc_tau``, and ``tau_payroll`` are (T + S) x S x J arrays, and
         ``avg_earn_num_years``, ``yr_contrib`` (both still in years),
         ``k_ret``, ``indR``, ``db_earn_cap_factor``,
         ``dc_earn_cap_factor``, ``fdc_earn_floor_factor``, and

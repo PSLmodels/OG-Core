@@ -85,27 +85,73 @@ def test_alpha_FA_extended_over_time_path():
 
 def test_tau_payroll_extended_over_T_and_J():
     # tau_payroll may vary over the time path and across lifetime income
-    # groups, so it should be extrapolated to T+S x J from a scalar, a
-    # vector of length J, or a (partial) time path.
+    # groups, so it should be extrapolated from a scalar, a vector of
+    # length J, or a (partial) time path. It is stored by period, age,
+    # and group, (T+S) x S x J, with the same rate at every age unless
+    # a pension regime sets it by birth cohort.
     specs = Specifications()
-    assert specs.tau_payroll.shape == (specs.T + specs.S, specs.J)
+    shape = (specs.T + specs.S, specs.S, specs.J)
+    assert specs.tau_payroll.shape == shape
     assert np.all(specs.tau_payroll == 0.0)
     # single value applies to all groups and periods
     specs.update_specifications({"tau_payroll": [[0.1]]})
-    assert specs.tau_payroll.shape == (specs.T + specs.S, specs.J)
+    assert specs.tau_payroll.shape == shape
     assert np.allclose(specs.tau_payroll, 0.1)
     # one value per income group, constant over time
     by_J = [[0.01 * (j + 1) for j in range(specs.J)]]
     specs.update_specifications({"tau_payroll": by_J})
-    assert specs.tau_payroll.shape == (specs.T + specs.S, specs.J)
-    assert np.allclose(specs.tau_payroll[0, :], by_J[0])
-    assert np.allclose(specs.tau_payroll[-1, :], by_J[0])
+    assert specs.tau_payroll.shape == shape
+    assert np.allclose(specs.tau_payroll[0], by_J[0])
+    assert np.allclose(specs.tau_payroll[-1], by_J[0])
     # time path common across groups, last value carried forward
     specs.update_specifications({"tau_payroll": [[0.1], [0.2], [0.3]]})
-    assert specs.tau_payroll.shape == (specs.T + specs.S, specs.J)
-    assert np.allclose(specs.tau_payroll[:3, 0], [0.1, 0.2, 0.3])
-    assert np.allclose(specs.tau_payroll[3:, :], 0.3)
-    assert np.allclose(specs.tau_payroll[1, :], 0.2)
+    assert specs.tau_payroll.shape == shape
+    assert np.allclose(specs.tau_payroll[:3, 0, 0], [0.1, 0.2, 0.3])
+    assert np.allclose(specs.tau_payroll[3:], 0.3)
+    assert np.allclose(specs.tau_payroll[1], 0.2)
+
+
+def test_tau_payroll_pension_regime_grandfathers_older_workers():
+    """
+    A pension regime sets tau_payroll by birth cohort: the cohorts it
+    covers pay the new rate from the regime's year on, older cohorts
+    keep the base path, and the rate may differ by income group.
+    """
+    p = Specifications()
+    new = np.linspace(0.15, 0.2, p.J)
+    p.update_specifications(
+        {
+            "tau_payroll": [[0.1], [0.11]],
+            "pension_regimes": [
+                {
+                    "year": p.start_year + 5,
+                    "max_age_at_start": 30,
+                    "tau_payroll": list(new),
+                }
+            ],
+        }
+    )
+    tau = p.tau_payroll
+    assert tau.shape == (p.T + p.S, p.S, p.J)
+    E = p.starting_age
+    # before the regime's year everyone pays the base path
+    assert np.all(tau[0] == 0.1) and np.all(tau[1:5] == 0.11)
+    # in the regime's year, those aged 30 or younger pay the new rates
+    # and older workers the base rate
+    s_cut = 30 - E
+    assert np.allclose(tau[5, : s_cut + 1], new)
+    assert np.all(tau[5, s_cut + 1 :] == 0.11)
+    # the cohort aged 31 that year keeps the base rate for life, the
+    # cohort aged 30 keeps the new one
+    old = np.diagonal(tau[:, :, 0], offset=s_cut + 1 - 5)
+    assert np.all(old[1:] == 0.11)
+    young = np.diagonal(tau[:, :, 0], offset=s_cut - 5)
+    assert np.all(young[:5] <= 0.11) and np.all(young[5:] == new[0])
+    # in the steady state every cohort is covered
+    assert np.allclose(tau[-1], new)
+    # dropping the regime restores the base path at every age
+    p.update_specifications({"pension_regimes": []})
+    assert np.all(p.tau_payroll[1:] == 0.11)
 
 
 def test_TxJ_params_collapse_when_J_changes():
@@ -116,7 +162,7 @@ def test_TxJ_params_collapse_when_J_changes():
     # ability parameters still must be).
     specs = Specifications()
     specs.update_specifications({"tau_payroll": [[0.1]]})
-    assert specs.tau_payroll.shape[1] == 7
+    assert specs.tau_payroll.shape[2] == 7
     rho_vec = np.zeros((1, 20))
     rho_vec[0, -1] = 1.0
     new_J_params = {
@@ -147,7 +193,11 @@ def test_TxJ_params_collapse_when_J_changes():
         "income_tax_filer",
         "wealth_tax_filer",
     ]:
-        assert getattr(specs, item).shape == (specs.T + specs.S, 2), item
+        shape = (specs.T + specs.S, 2)
+        if item == "tau_payroll":
+            # also by age
+            shape = (specs.T + specs.S, specs.S, 2)
+        assert getattr(specs, item).shape == shape, item
     assert np.allclose(specs.tau_payroll, 0.1)
 
 

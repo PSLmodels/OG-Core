@@ -1838,6 +1838,31 @@ def test_get_payroll_tax_revenue():
     assert pr_tpi.shape == (p.T,)
     assert np.allclose(pr_tpi, expected_tpi)
 
+    # the rate may also vary by age (set by birth cohort through
+    # pension_regimes): T x S x J
+    by_J = p.tau_payroll
+    p.tau_payroll = by_J[:, np.newaxis, :] * np.array([1.0, 0.5]).reshape(
+        1, 2, 1
+    )
+    pr_tpi = aggr.get_payroll_tax_revenue(
+        w_tpi, n_tpi, e_tpi, omega_tpi, iit_payroll_tpi, p, "TPI"
+    )
+    expected_tpi = (
+        p.tau_payroll
+        * w_tpi.reshape(p.T, 1, 1)
+        * e_tpi[: p.T]
+        * n_tpi[: p.T]
+        * omega_tpi[: p.T]
+    ).sum(axis=(1, 2))
+    assert np.allclose(pr_tpi, expected_tpi)
+    # an array by age with the same rate at every age gives the result
+    # of the array by period and group
+    p.tau_payroll = np.repeat(by_J[:, np.newaxis, :], p.S, axis=1)
+    pr_ss_3d = aggr.get_payroll_tax_revenue(
+        w_ss, n_ss, e_ss, omega_ss, iit_payroll_ss, p, "SS"
+    )
+    assert np.allclose(pr_ss_3d, expected_ss)
+
 
 test_data = [
     (
