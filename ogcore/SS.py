@@ -615,7 +615,7 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     for m in range(p.M):
         MPKg_vec[m] = firm.get_MPx(Y_vec[m], K_g, p.gamma_g[m], p, "SS", m)
     new_r_p = aggr.get_r_p(
-        new_r, new_r_gov, p_m, K_vec, K_g, D, MPKg_vec, p, "SS"
+        new_r, new_r_gov, p_m, K_vec, K_g, D, MPKg_vec, p, "SS", K_f=K_f
     )
     # NOTE: avoid np.squeeze on p.e[-1, :, :] — for J=1 it collapses the J
     # axis to a 1-D array, and the subsequent multiplication against the
@@ -777,7 +777,7 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None):
     # government debt contracted abroad (D_ext) is also owed to foreigners
     _, new_borrowing_ext, debt_service_ext = fiscal.get_D_ext(Y, p, "SS")
     net_capital_outflows = aggr.get_capital_outflows(
-        r_p,
+        aggr.get_r_foreign(r_p, p, "SS"),
         K_f,
         new_borrowing_f + new_borrowing_ext,
         debt_service_f + debt_service_ext,
@@ -1299,7 +1299,7 @@ def SS_solver(
         Yss, p, "SS"
     )
     net_capital_outflows = aggr.get_capital_outflows(
-        r_p_ss,
+        aggr.get_r_foreign(r_p_ss, p, "SS"),
         K_f_ss,
         new_borrowing_f + new_borrowing_ext,
         debt_service_f + debt_service_ext,

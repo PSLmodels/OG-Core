@@ -2254,3 +2254,57 @@ def test_get_fdc_fund_reserves_time_path(r_p, spread, ratio, Z0):
     )
     assert np.isclose(revenue[-1], revenue_ss)
     assert np.isclose(transfer[-1], transfer_ss)
+
+
+def test_foreign_capital_paid_world_rate_splits_capital_income():
+    """With foreign_capital_paid_world_rate, foreign-owned capital is paid
+    the world rate and the households' return is what is left of capital
+    and government-debt income over the remaining assets: the two together
+    exhaust the income. Off (the default), nothing changes."""
+    p = Specifications()
+    p.update_specifications(
+        {"T": 3, "M": 1, "world_int_rate_annual": [0.03, 0.04, 0.05]}
+    )
+    T = p.T
+    r = np.array([0.08, 0.07, 0.06])
+    r_gov = np.array([0.03, 0.03, 0.03])
+    p_m = np.ones((T, 1))
+    K_vec = np.array([[10.0], [11.0], [12.0]])
+    K_g = np.array([2.0, 2.1, 2.2])
+    D = np.array([4.0, 4.5, 5.0])
+    MPKg = np.array([[0.2], [0.2], [0.2]])
+    K_f = np.array([2.0, 2.5, 3.0])
+    off = aggr.get_r_p(r, r_gov, p_m, K_vec, K_g, D, MPKg, p, "TPI", K_f=K_f)
+    assert np.allclose(
+        off, aggr.get_r_p(r, r_gov, p_m, K_vec, K_g, D, MPKg, p, "TPI")
+    )
+    assert np.allclose(aggr.get_r_foreign(off, p, "TPI"), off)
+
+    p.update_specifications({"foreign_capital_paid_world_rate": True})
+    on = aggr.get_r_p(r, r_gov, p_m, K_vec, K_g, D, MPKg, p, "TPI", K_f=K_f)
+    r_star = aggr.get_r_foreign(on, p, "TPI")
+    assert np.allclose(r_star, p.world_int_rate[:T])
+    assert not np.allclose(r_star, r_star[0])  # a path, used date by date
+    K = K_vec[:, 0]
+    # income is exhausted: foreign capital at the world rate, the rest at r_p
+    assert np.allclose(off * (D + K), r_star * K_f + on * (D + K - K_f))
+    # foreign owners earning less than the pooled return leaves more for
+    # the domestic owners
+    assert np.all(on > off)
+    # steady state: same rule with the last world rate
+    on_ss = aggr.get_r_p(
+        r[-1],
+        r_gov[-1],
+        p_m[-1],
+        K_vec[-1],
+        K_g[-1],
+        D[-1],
+        MPKg[-1],
+        p,
+        "SS",
+        K_f=K_f[-1],
+    )
+    assert np.isclose(
+        off[-1] * (D[-1] + K[-1]),
+        p.world_int_rate[-1] * K_f[-1] + on_ss * (D[-1] + K[-1] - K_f[-1]),
+    )

@@ -772,13 +772,21 @@ def get_payroll_tax_revenue(
     return payroll_tax_revenue
 
 
-def get_r_p(r, r_gov, p_m, K_vec, K_g, D, MPKg_vec, p, method):
+def get_r_p(r, r_gov, p_m, K_vec, K_g, D, MPKg_vec, p, method, K_f=None):
     r"""
     Compute the interest rate on the household's portfolio of assets,
     a mix of government debt and private equity.
 
     .. math::
         r_{p,t} = \frac{r_{gov,t}D_{t} + r_{K,t}K_{t}}{D_{t} + K_{t}}
+
+    When ``foreign_capital_paid_world_rate`` is true, foreign-owned
+    capital is paid the world rate and the rest of the income goes to
+    the other assets:
+
+    .. math::
+        r_{p,t} = \frac{r_{gov,t}D_{t} + r_{K,t}K_{t} - r^{*}_{t}K^{f}_{t}}
+        {D_{t} + K_{t} - K^{f}_{t}}
 
     Args:
         r (array_like): the real interest rate
@@ -792,6 +800,8 @@ def get_r_p(r, r_gov, p_m, K_vec, K_g, D, MPKg_vec, p, method):
         p (OG-Core Specifications object): model parameters
         method (str): adjusts calculation dimensions based on 'SS' or
             'TPI'
+        K_f (array_like): foreign-owned capital; used only when
+            ``p.foreign_capital_paid_world_rate`` is true
 
     Returns:
         r_p (array_like): the real interest rate on the household portfolio
@@ -814,11 +824,42 @@ def get_r_p(r, r_gov, p_m, K_vec, K_g, D, MPKg_vec, p, method):
         ((1 - tau_b) * p_m * MPKg_vec * K_g).sum(axis=-1).reshape((T, 1))
         / K_vec.sum(axis=-1).reshape((T, 1))
     )
-    r_p = ((r_gov * D) + (r_K * K_vec.sum(axis=-1).reshape((T, 1)))) / (
-        D + K_vec.sum(axis=-1).reshape((T, 1))
-    )
+    K = K_vec.sum(axis=-1).reshape((T, 1))
+    income = (r_gov * D) + (r_K * K)
+    assets = D + K
+    if getattr(p, "foreign_capital_paid_world_rate", False) and (
+        K_f is not None
+    ):
+        # foreign owners of capital are paid the world rate; the rest of
+        # the income goes to the remaining assets
+        K_f = np.reshape(K_f, (T, 1))
+        r_star = get_r_foreign(None, p, method).reshape((T, 1))
+        income = income - r_star * K_f
+        assets = assets - K_f
+    r_p = income / assets
 
     return np.squeeze(r_p)
+
+
+def get_r_foreign(r_p, p, method):
+    r"""
+    The return paid to foreign owners of domestic capital: the world
+    interest rate when ``p.foreign_capital_paid_world_rate`` is true,
+    otherwise the households' portfolio return.
+
+    Args:
+        r_p (array_like): the households' portfolio return
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' or 'TPI'
+
+    Returns:
+        r_f (array_like): the return paid on foreign-owned capital
+    """
+    if getattr(p, "foreign_capital_paid_world_rate", False):
+        if method == "SS":
+            return np.asarray(p.world_int_rate[-1])
+        return np.asarray(p.world_int_rate[: p.T])
+    return r_p
 
 
 def resource_constraint(Y, C, G, I_d, I_g, net_capital_flows, RM, foreign_aid):
@@ -858,13 +899,15 @@ def get_capital_outflows(r, K_f, new_borrowing_f, debt_service_f, p):
     Compute net capital outflows for open economy parameterizations
 
     .. math::
-      \text{net capital flows} &= r_{p,t}\hat{K}^f_t ... \\
+      \text{net capital flows} &= (r^f_t + \delta)\hat{K}^f_t ... \\
       &\quad\quad + \Bigl(e^{g_y}\bigl[1 +
       \tilde{g}_{n,t+1}\bigr]\hat{D}^f_{t+1} - \hat{D}^f_t\Bigr) -
       r_{p,t}\hat{D}^f_t \quad\forall t
 
     Args:
-        r (array_like): the real interest rate
+        r (array_like): the return paid to foreign owners of capital,
+            :math:`r^f_t` (``get_r_foreign``: the world rate or the
+            portfolio return)
         K_f (array_like): aggregate capital that is foreign-owned
         new_borrowing_f (array_like): new borrowing of government debt
             from foreign investors

@@ -57,6 +57,15 @@
     r_{p,t} = \frac{r_{gov,t}D_{t} + r_{K,t}K_{t}}{D_{t} + K_{t}} \quad\forall t \quad\text{where}\quad K_t \equiv \sum_{m=1}^M K_{m,t}
   ```
 
+  By default foreign owners of domestic capital $K^f_t$ earn this same return. With `foreign_capital_paid_world_rate` set to true, they are paid instead the world interest rate $r^*_t$, the return at which they supply capital in the open-economy block ({ref}`Chap_SmOpEcn`), and the rest of the income goes to the other assets, so that the return on the portfolio of domestic capital and all government debt is
+
+  ```{math}
+  :label: eq_portfolio_return_world
+    r_{p,t} = \frac{r_{gov,t}D_{t} + r_{K,t}K_{t} - r^*_t K^f_t}{D_{t} + K_{t} - K^f_t} \quad\forall t
+  ```
+
+  Payments abroad on foreign-owned capital are then $(r^*_t + \delta)K^f_t$. Foreign holders of government bonds $D^f_t$ still earn $r_{p,t}$. With a nearly closed capital account the difference is small; with $\zeta_K$ close to one, foreign capital can be large relative to domestic wealth and the domestic return correspondingly high.
+
 
 (SecFinfootnotes)=
 ## Footnotes

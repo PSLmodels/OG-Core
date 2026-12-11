@@ -726,6 +726,24 @@
             }
         }
     },
+    "foreign_capital_paid_world_rate": {
+        "title": "Whether foreign-owned capital is paid the world interest rate",
+        "description": "When true, foreign owners of domestic capital are paid the world interest rate (world_int_rate_annual), the return at which they supply capital, instead of the households' portfolio return; the difference stays with domestic owners, whose portfolio return is the capital and government-debt income left after foreign capital is paid, spread over the remaining assets. When false, foreign-owned capital is paid the households' portfolio return.",
+        "short_description": "Foreign-owned capital paid the world interest rate",
+        "section_1": "Open Economy Parameters",
+        "notes": "The world rate sets the capital demand that foreign capital fills (K_f = zeta_K (K_open - K_d)); paying foreign owners that rate keeps payments abroad consistent with it. Government debt held abroad (D_f) is still paid the portfolio return, and debt contracted abroad (alpha_D_ext) its own rate.",
+        "type": "bool",
+        "value": [
+            {
+                "value": false
+            }
+        ],
+        "validators": {
+            "choice": {
+                "choices": [true, false]
+            }
+        }
+    },
     "tG1": {
         "title": "Number of model periods until budget closure rule kicks in",
         "description": "Number of model periods until budget closure rule kicks in.",
