@@ -395,12 +395,14 @@ The default specification uses `household_solver = 'root'` and one state, $z=1$.
 from ogcore.parameters import Specifications
 
 p = Specifications()
-p.update_specifications({
-    "household_solver": "egm",
-    "nz": 5,
-    "z_persistence": 0.9,
-    "z_innovation_sd": 0.15,
-})
+p.update_specifications(
+    {
+        "household_solver": "egm",
+        "nz": 5,
+        "z_persistence": 0.9,
+        "z_innovation_sd": 0.15,
+    }
+)
 ```
 
 ### Household problem
