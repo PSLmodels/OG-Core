@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.25.3] - 2026-11-24
+## [0.25.4] - 2026-12-14
 
 ### Adds
 - Adds government debt contracted abroad at its own interest rate, addressing Issue #1125 (concessional debt from official lenders), and usable for any government debt contracted abroad, concessional or commercial. The new time-varying parameter `alpha_D_ext` (default 0.0) sets this debt as a share of GDP, and `r_D_ext_annual` (default 0.0, time varying, converted to a model-period rate `r_D_ext`) its real interest rate. Each period the government receives the new external borrowing and pays its interest, in the budget constraint of the steady state and the time path (`fiscal.D_G_path`, `fiscal.get_G_ss`, and the balanced-budget case of `fiscal.get_TR`), and the interest is paid abroad at `r_D_ext` in the resource constraint. The debt is held only by foreigners and is separate from the market debt `D`: it does not enter households' portfolio return `r_p`, and `debt_ratio_ss`, the closure rule and `zeta_D` refer to market debt.
@@ -13,10 +13,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Adds `D_ext`, `new_borrowing_ext`, and `debt_service_ext` to the steady-state and time-path output (with their descriptions in `model_variables.json`, and in `utils.unstationarize_vars`), and includes external interest in `total_government_outlays`. The debt is a share of GDP in the reform as well, including when `baseline_spending=True`, except in the first period: a reform starts from the baseline's stock, as it does for market debt and public capital.
 - Adds the debt contracted abroad to the government budget constraint, the budget closure rules, and their stationarized forms in the documentation, and adds it and foreign aid to the goods market clearing condition.
 - Adds tests of `fiscal.get_D_ext`, of the steady-state spending and the time path of debt and spending with debt contracted abroad (the budget constraint holds each period), of the premium on total debt, of the new parameters, a steady-state solution that balances the budget and clears the goods market, and a time path (marked `local`) with a falling external debt that keeps the budget and the goods market in balance in every period.
+- Adds the option `foreign_capital_paid_world_rate` (default false). When true, foreign owners of domestic capital are paid the world interest rate, the rate at which foreign capital is supplied, instead of the households' portfolio return, and the portfolio return is the rest of capital and government-debt income over domestic capital and all government debt (`aggregates.get_r_p`, new `aggregates.get_r_foreign`, used for payments abroad in the steady state and the time path). Government debt held abroad keeps the portfolio return. Documented in the financial chapter, with a test that the income adds up exactly.
 
 ### Updates
 - The debt-elastic premium on `r_gov` (`r_gov_DY`, `r_gov_DY2`) is evaluated at all government debt, market debt plus debt contracted abroad. With `alpha_D_ext` at its default of zero this is the market-debt ratio, so results are unchanged.
 - The debt-to-GDP ratio in `output_tables.macro_table_SS` and in the calibration moments counts debt contracted abroad, and `output_plots.plot_all` adds it to the debt-to-GDP plot when it is not zero. Both are unchanged when `alpha_D_ext` is zero.
+
+## [0.25.3] - 2026-12-08
+
+### Added
+- The funded defined contribution rate `fdc_tau` can now differ by lifetime income group. In `pension_regimes`, `fdc_tau` is a single number (applied to every group, as before) or a list with one rate per group; a rate of zero keeps a group out of the pillar. `Specifications` now expands `fdc_tau` to a (T + S) x S x J array (it was (T + S) x S), and the new `pensions.fdc_tau_array` also reads the older shape, so parameter objects saved by earlier versions still work. The base value of `fdc_tau` remains a single number.
+- The notional defined contribution rate `tau_p` can now differ by lifetime income group in the same way: in `pension_regimes`, `tau_p` is a single number (applied to every group, as before) or a list with one rate per group, and `Specifications` expands it to a (T + S) x S x J array (it was (T + S) x S). The new `pensions.tau_p_array` also reads the older shape. `pensions.deriv_NDC` takes an optional income group `j` (the default uses the lambda-weighted average rate), and `pensions.NDC_3dim_loop` now takes `tau_p` by period, age, and income group. The base value of `tau_p` remains a single number.
+- The payroll tax rate `tau_payroll` can now be set by birth cohort through `pension_regimes`, so that a change in the contribution rate can leave workers above some age at the old rate. In a regime, `tau_payroll` is a single number or a list with one rate per lifetime income group, applied to the cohorts the regime covers from its `year` on; the base value is still a path by year and income group. `Specifications` now expands `tau_payroll` to a (T + S) x S x J array (it was (T + S) x J), so code that indexes `p.tau_payroll` directly must be updated; the new `tax.payroll_tax_rate` returns the rate for the households a calculation covers and also reads the older shape. The household budget constraint, the labor first order condition, and payroll tax revenue all use the cohort's own rate. Results are unchanged when no regime sets `tau_payroll`.
+- Adds the parameter `fdc_from_payroll` (default false). When true, FDC contributions are paid to the fund by the government out of its revenue rather than by households out of their income: households pay only `tau_payroll`, their accounts are credited as before, the contribution drops out of the household budget constraint and of the labor first order condition (`household.fdc_net_flow`, `household.fdc_labor_wedge`), and the government's payment (`aggregates.get_fdc_payroll_transfer`, reported as `fdc_payroll_transfer` in the steady-state and time path output) is subtracted from its resources in the budget constraint. This models a system in which a single contribution rate is levied on covered earnings and part of it is routed to individual accounts, and it removes the discrete change in the marginal return to labor at the floor of the FDC earnings band when `pension_FOC_linkage` is false.
+- Documents these in the pensions chapter and adds tests.
 
 ## [0.25.2] - 2026-11-23
 
@@ -955,6 +965,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Any earlier versions of OG-USA can be found in the [`OG-Core`](https://github.com/PSLmodels/OG-Core) repository [release history](https://github.com/PSLmodels/OG-Core/releases) from [v.0.6.4](https://github.com/PSLmodels/OG-Core/releases/tag/v0.6.4) (Jul. 20, 2021) or earlier.
 
 
+[0.25.4]: https://github.com/PSLmodels/OG-Core/compare/v0.25.3...v0.25.4
 [0.25.3]: https://github.com/PSLmodels/OG-Core/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/PSLmodels/OG-Core/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/PSLmodels/OG-Core/compare/v0.25.0...v0.25.1
