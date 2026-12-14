@@ -64,7 +64,7 @@
     r_{p,t} = \frac{r_{gov,t}D_{t} + r_{K,t}K_{t} - r^*_t K^f_t}{D_{t} + K_{t} - K^f_t} \quad\forall t
   ```
 
-  Payments abroad on foreign-owned capital are then $(r^*_t + \delta)K^f_t$. Foreign holders of government bonds $D^f_t$ still earn $r_{p,t}$. With a nearly closed capital account the difference is small; with $\zeta_K$ close to one, foreign capital can be large relative to domestic wealth and the domestic return correspondingly high.
+  Foreign owners of capital are then paid $r^*_t K^f_t$ in the goods market clearing condition {eq}`EqMarkClrGoods_M`. Foreign holders of government bonds $D^f_t$ still earn $r_{p,t}$. With a nearly closed capital account the difference is small; with $\zeta_K$ close to one, foreign capital can be large relative to domestic wealth and the domestic return correspondingly high.
 
 
 (SecFinfootnotes)=
