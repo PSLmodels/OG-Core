@@ -282,6 +282,44 @@ def _tax_index(method, t):
     return t
 
 
+def _payroll_tax_rate(p, method, t, j, s=None):
+    """
+    Payroll tax rate of type j in the period ``_tax_index`` selects.
+
+    ``tau_payroll`` varies by age only when ``pension_regimes`` set it by
+    birth cohort (see ``tax.payroll_tax_rate``). The steady state and
+    'TPI_scalar' have a single rate for each type, as in
+    ``tax.payroll_tax_rate``; in the other periods of the time path a
+    rate that varies by age is read at the age index ``s``.
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS', 'TPI' or 'TPI_scalar'
+        t (int or array_like): model period(s), used with 'TPI'
+        j (int or array_like): type index or indices
+        s (int or array_like): age index or indices, used with 'TPI'
+            when the rate varies by age
+
+    Returns:
+        tau_payroll (scalar or Numpy array): the payroll tax rate
+
+    Raises:
+        ValueError: if the rate varies by age on the time path and
+            ``s`` is None
+    """
+    if method in ("SS", "TPI_scalar"):
+        return tax.payroll_tax_rate(p, t, j, method)
+    rates, by_age = tax._tau_payroll_by_age(p)
+    if not by_age:
+        return rates[t, j]
+    if s is None:
+        raise ValueError(
+            "tau_payroll varies by age (pension_regimes set it by birth "
+            "cohort), so the age index s is required on the time path"
+        )
+    return rates[t, s, j]
+
+
 def c_from_n(
     n,
     b,
@@ -298,6 +336,7 @@ def c_from_n(
     j,
     p,
     method,
+    s=None,
 ):
     r"""
     Calculate household consumption from labor supply Euler equation for
@@ -326,12 +365,15 @@ def c_from_n(
         j (int): index of ability type
         p (OG-Core Specifications object): model parameters
         method (str): adjusts calculation dimensions based on 'SS' or 'TPI'
+        s (int): age index, needed only on the time path when
+            ``tau_payroll`` varies by age (``pension_regimes`` set it
+            by birth cohort)
 
     Returns:
         c (array_like): consumption implied by labor choice
     """
     idx = _tax_index(method, t)
-    tau_payroll = p.tau_payroll[idx, j]
+    tau_payroll = _payroll_tax_rate(p, method, t, j, s)
     tax_noncompliance = p.labor_income_tax_noncompliance_rate[idx, j]
     income_tax_filer = p.income_tax_filer[idx, j]
     if e is None:
@@ -458,7 +500,22 @@ def get_cons(
 
 
 def get_net_taxes(
-    r, w, b, n, bq, factor, tr, ubi, pension, t, j, method, e, etr_params, p
+    r,
+    w,
+    b,
+    n,
+    bq,
+    factor,
+    tr,
+    ubi,
+    pension,
+    t,
+    j,
+    method,
+    e,
+    etr_params,
+    p,
+    s=None,
 ):
     """
     Net taxes paid by a household of type j: income and payroll taxes,
@@ -485,6 +542,9 @@ def get_net_taxes(
         e (Numpy array): effective labor units times productivity
         etr_params (list): effective tax rate function parameters
         p (OG-Core Specifications object): model parameters
+        s (int): age index, needed only on the time path when
+            ``tau_payroll`` varies by age (``pension_regimes`` set it
+            by birth cohort)
 
     Returns:
         net_tax (Numpy array): net taxes paid
@@ -506,7 +566,7 @@ def get_net_taxes(
             p,
         )
         * (r * b + labor_income)
-        + p.tau_payroll[idx, j] * labor_income
+        + _payroll_tax_rate(p, method, t, j, s) * labor_income
     )
     T_BQ = p.tau_bq[idx] * bq
     T_W = (
@@ -653,6 +713,7 @@ def FOC_labor(
     j,
     p,
     method,
+    s=None,
 ):
     r"""
     Computes errors for the FOC for labor supply.
@@ -685,13 +746,16 @@ def FOC_labor(
         j (int): index of ability type
         p (OG-Core Specifications object): model parameters
         method (str): 'SS', 'TPI' (scalar t) or 'TPI_scalar'
+        s (int): age index, needed only on the time path when
+            ``tau_payroll`` varies by age (``pension_regimes`` set it
+            by birth cohort)
 
     Returns:
         FOC_error (Numpy array): error from FOC for labor supply
 
     """
     idx = _tax_index(method, t)
-    tau_payroll = p.tau_payroll[idx, j]
+    tau_payroll = _payroll_tax_rate(p, method, t, j, s)
     tax_noncompliance = p.labor_income_tax_noncompliance_rate[idx, j]
     income_tax_filer = p.income_tax_filer[idx, j]
 
@@ -874,6 +938,7 @@ def EOL_system(
         j,
         p,
         method,
+        p.S - 1,
     )
     # use consumption to get savings from savings Euler equation
     b_splus1 = b_from_c_EOL(c, p_tilde, j, p.sigma, p, rho)
@@ -893,6 +958,7 @@ def EOL_system(
         e * z,
         etr_params,
         p,
+        p.S - 1,
     )
     BC_error = BC_residual(
         c,
@@ -942,6 +1008,7 @@ def HH_system(
     rm=0.0,
     p_i=None,
     tau_c=None,
+    s=None,
 ):
     r"""
     Compute the residuals of the household budget constraint and labor
@@ -970,6 +1037,9 @@ def HH_system(
         rm (scalar): remittances received
         p_i (array_like): prices of consumption goods (ones if None)
         tau_c (array_like): consumption tax rates (SS values if None)
+        s (int): age index, needed only on the time path when
+            ``tau_payroll`` varies by age (``pension_regimes`` set it
+            by birth cohort)
 
     Returns:
         HH_error (array_like): residuals of the household budget
@@ -995,6 +1065,7 @@ def HH_system(
         e * z,
         etr_params,
         p,
+        s,
     )
     BC_error = BC_residual(
         c,
@@ -1030,6 +1101,7 @@ def HH_system(
         j,
         p,
         method,
+        s,
     )
     BC_error, FOC_error = np.broadcast_arrays(BC_error, FOC_error)
     return np.squeeze(np.array([BC_error, FOC_error]))
@@ -1229,7 +1301,10 @@ def lifecycle_inputs_ss(
         mtry_params=_tax_params_by_age(p.mtry_params, S),
         e=np.ascontiguousarray(p.e[-1][:, js]),
         rho=_by_age_type(rho, S, J, js, "rho"),
-        tau_payroll=np.tile(p.tau_payroll[-1, js], (S, 1)),
+        tau_payroll=np.tile(
+            np.asarray(_payroll_tax_rate(p, "SS", None, js), dtype=float),
+            (S, 1),
+        ),
         bq=bq_SJ,
         rm=_by_age_type(rm, S, J, js, "rm"),
         tr=_by_age_type(tr, S, J, js, "tr"),
@@ -2960,7 +3035,11 @@ def solve_HH(
         mtry_params=mtry_params,
         e=by_age_col(e),
         rho=by_age_col(rho),
-        tau_payroll=policy_j("tau_payroll"),
+        tau_payroll=by_age_col(
+            _payroll_tax_rate(
+                p, "SS" if method == "SS" else "TPI", tidx, j, np.arange(S)
+            )
+        ),
         bq=bq_,
         rm=by_age_col(rm),
         tr=by_age_col(tr),
@@ -4142,7 +4221,14 @@ def lifecycle_inputs_tpi(p, paths, t0, js=None, tax_params=None):
         mtry_params=params_by_age(tax_params[2]),
         e=by_age_type(hh_core._get_e_long(p)),
         rho=by_age_type(p.rho),
-        tau_payroll=by_type(p.tau_payroll),
+        # by age as well as type when pension_regimes set the rate by
+        # birth cohort
+        tau_payroll=np.ascontiguousarray(
+            _payroll_tax_rate(
+                p, "TPI", times[:, None], js[None, :], ages[:, None]
+            ),
+            dtype=float,
+        ),
         bq=bq,
         rm=by_age_type(paths["rm"]),
         tr=by_age_type(paths["tr"]),

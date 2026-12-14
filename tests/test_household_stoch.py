@@ -98,6 +98,117 @@ def test_funded_pensions_require_root_solver():
         p.update_specifications({"household_solver": "egm", "fdc_tau": 0.05})
 
 
+def _payroll_regime_specs():
+    """
+    Default calibration with payroll tax rates that differ by type and
+    that a pension regime raises for workers aged 30 or younger five
+    years into the time path, so that the rates Specifications builds
+    vary by period, age and type.
+    """
+    p = default_specs()
+    base = np.linspace(0.08, 0.12, p.J)
+    new = base + 0.05
+    p.update_specifications(
+        {
+            "tau_payroll": [list(base)],
+            "pension_regimes": [
+                {
+                    "year": p.start_year + 5,
+                    "max_age_at_start": 30,
+                    "tau_payroll": list(new),
+                }
+            ],
+        }
+    )
+    return p, base, new
+
+
+def test_payroll_tax_rate_by_cohort(monkeypatch):
+    """
+    The payroll tax rate is read from the period x age x type array
+    Specifications builds as OG-Core reads it (tax.payroll_tax_rate): a
+    single rate for each type in the steady state, and on the time path
+    the rate of the household's own birth cohort.
+    """
+    p, base, new = _payroll_regime_specs()
+    S, J = p.S, p.J
+    tau = p.tau_payroll
+    assert tau.shape == (p.T + S, S, J)
+    j, t = 2, 10
+    young, old = 5, S - 1  # covered by the regime in period t; too old
+    assert tau[t, young, j] == new[j] and tau[t, old, j] == base[j]
+    # steady state: one rate for each type at every age
+    for method in ("SS", "TPI_scalar"):
+        assert household._payroll_tax_rate(
+            p, method, None, j
+        ) == tax.payroll_tax_rate(p, None, j, method)
+    inp = household.lifecycle_inputs_ss(
+        p, 0.04, 1.2, 1.0, 1e5, 0.0, 0.0, 0.0, 0.0, 0.0
+    )
+    np.testing.assert_array_equal(inp.tau_payroll, np.tile(new, (S, 1)))
+    # time path: a household's rates run down its cohort's diagonal
+    length = S - 5
+    steps = np.arange(length)
+    np.testing.assert_array_equal(
+        household._payroll_tax_rate(p, "TPI", steps, j, S - length + steps),
+        tax.payroll_tax_rate(p, 0, j, "TPI", length, 1),
+    )
+    # the single-period functions need the household's age
+    args = (0.04, 1.2, 1.0, 0.4, 0.01, 1e5, 0.02, 0.0, 0.0, t, j, "TPI")
+    e, etr = 1.1, np.array(p.etr_params[t][young])
+    with pytest.raises(ValueError, match="age index"):
+        household.get_net_taxes(*args, e, etr, p)
+    labor_income = 1.2 * e * 0.4
+    np.testing.assert_allclose(
+        household.get_net_taxes(*args, e, etr, p, young)
+        - household.get_net_taxes(*args, e, etr, p, old),
+        (new[j] - base[j]) * labor_income,
+        rtol=1e-12,
+    )
+
+    # solve_HH: the cohort born in period t0 is age s in period t0 + s
+    captured = {}
+
+    def capture(inp, *args, **kwargs):
+        captured["inp"] = inp
+        shape = (S, 1, 2, 1)
+        return np.zeros(shape), np.zeros(shape), np.zeros(shape), None
+
+    monkeypatch.setattr(household, "solve_lifecycle", capture)
+    t0 = 2
+    times = t0 + np.arange(S)
+    zeros = np.zeros(S)
+    household.solve_HH(
+        np.full(S, 0.04),
+        np.full(S, 1.2),
+        np.ones(S),
+        1e5,
+        zeros,
+        zeros,
+        0.0,
+        np.linspace(0.0, 20.0, 2),
+        p.sigma,
+        zeros,
+        p.chi_n[-1],
+        p.rho[-1, :, j],
+        p.e[-1, :, j],
+        np.array(p.etr_params[-1]),
+        np.array(p.mtrx_params[-1]),
+        np.array(p.mtry_params[-1]),
+        j,
+        times,
+        p,
+        "TPI",
+    )
+    np.testing.assert_array_equal(
+        captured["inp"].tau_payroll[:, 0], tau[times, np.arange(S), j]
+    )
+    np.testing.assert_array_equal(
+        captured["inp"].tau_payroll[:, 0],
+        tax.payroll_tax_rate(p, t0, j, "TPI", S, 1),
+    )
+
+
 @pytest.mark.parametrize(
     "nz,z_grid,z_trans",
     [
@@ -1429,8 +1540,10 @@ def _replication_specs(pensions_on, full_budget=False):
         p.m_wealth = np.full(T + S, 1.0)
         p.p_wealth = np.full(T + S, 0.01)
         p.tau_bq = np.full(T + S, 0.2)
-        p.tau_payroll = np.full((T + S, J), 0.03)
-        p.tau_payroll[:, 4] = 0.06  # by type since OG-Core 0.20.4
+        # by period, age and type, as Specifications builds it since
+        # OG-Core 0.25.3
+        p.tau_payroll = np.full((T + S, S, J), 0.03)
+        p.tau_payroll[:, :, 4] = 0.06
         p.income_tax_filer = np.ones((T + S, J))
         p.income_tax_filer[:, 0] = 0.0
         p.wealth_tax_filer = np.ones((T + S, J))

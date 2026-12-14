@@ -182,7 +182,7 @@ def euler_equation_solver(guesses, *args):
         n_guess,
         bq,
         rm,
-        taxes + household.fdc_net_flow(fdc),
+        taxes + household.fdc_net_flow(fdc, p),
         p.e[-1, :, j],
         p.tau_c[-1, :],
         p,
@@ -559,7 +559,7 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None, b_grid=None):
             nssmat,
             bq,
             rm,
-            net_tax + household.fdc_net_flow(fdc),
+            net_tax + household.fdc_net_flow(fdc, p),
             np.squeeze(p.e[-1, :, :]).reshape((p.S, p.J)),
             p.tau_c[-1, :],
             p,
@@ -577,8 +577,9 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None, b_grid=None):
         r_p, aggr.get_fdc_spread(fdc, p, "SS"), Y, p, "SS"
     )
     # net FDC fund revenue: the spread, paid to the government if
-    # positive and covered by it if negative
-    fdc_fund_revenue = Psi - Phi
+    # positive and covered by it if negative, less the contributions
+    # the government pays to the fund when fdc_from_payroll is true
+    fdc_fund_revenue = Psi - Phi - aggr.get_fdc_payroll_transfer(fdc, p, "SS")
 
     # Find gov't debt
     r_gov = fiscal.get_r_gov(r, p.debt_ratio_ss, p, "scalar", t=-1)
@@ -730,7 +731,7 @@ def inner_loop(outer_loop_vars, p, client, scattered_p=None, b_grid=None):
         nssmat,
         new_bq,
         new_rm,
-        taxss + household.fdc_net_flow(new_fdc),
+        taxss + household.fdc_net_flow(new_fdc, p),
         np.squeeze(p.e[-1, :, :]).reshape((p.S, p.J)),
         p.tau_c[-1, :],
         p,
@@ -1083,6 +1084,9 @@ def SS_solver(
         fdc_fund_revenue_ss,
         fdc_fund_transfer_ss,
     ) = aggr.get_fdc_fund_reserves(new_r_p, fdc_spread_ss, Yss, p, "SS")
+    # contributions the government pays to the FDC fund (zero unless
+    # fdc_from_payroll is true)
+    fdc_payroll_transfer_ss = aggr.get_fdc_payroll_transfer(fdc_ss, p, "SS")
     (
         Dss,
         D_d_ss,
@@ -1284,7 +1288,7 @@ def SS_solver(
         n_eff,
         bqssmat,
         rmssmat,
-        taxss + household.fdc_net_flow(fdc_ss),
+        taxss + household.fdc_net_flow(fdc_ss, p),
         np.squeeze(p.e[-1, :, :]).reshape((p.S, p.J)),
         p.tau_c[-1, :],
         p,
@@ -1361,7 +1365,7 @@ def SS_solver(
         new_borrowing,
         debt_service,
         p,
-        fdc_fund_revenue_ss - fdc_fund_transfer_ss,
+        fdc_fund_revenue_ss - fdc_fund_transfer_ss - fdc_payroll_transfer_ss,
     )
 
     # Compute total investment (not just domestic)
@@ -1532,6 +1536,7 @@ def SS_solver(
         "fdc_fund_reserves": Zss,
         "fdc_fund_revenue": fdc_fund_revenue_ss,
         "fdc_fund_transfer": fdc_fund_transfer_ss,
+        "fdc_payroll_transfer": fdc_payroll_transfer_ss,
         "fdc_contrib": fdc_contrib_ss,
         "fdc_benefits": fdc_benefits_ss,
         "fdc_holdings": fdc_holdings_ss,

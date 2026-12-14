@@ -17,7 +17,7 @@ import pickle
 import numpy as np
 import pytest
 from distributed import Client, LocalCluster
-from ogcore import SS, TPI, household_stoch, pensions, utils
+from ogcore import SS, TPI, household_stoch, pensions, tax, utils
 from ogcore import aggregates as aggr
 from stoch_test_utils import egm_specs, hsv_calibration
 
@@ -195,6 +195,19 @@ def test_cohort_inputs_follow_diagonal():
         )
         np.testing.assert_array_equal(inp.h_wealth, p.h_wealth[times])
         np.testing.assert_array_equal(inp.tau_payroll, p.tau_payroll[times])
+        # a payroll tax rate set by birth cohort also varies by age
+        by_type = p.tau_payroll
+        p.tau_payroll = rng.uniform(0, 0.2, (TS, S, J))
+        by_cohort = household_stoch.lifecycle_inputs_tpi(p, paths, t0)[0]
+        np.testing.assert_array_equal(
+            by_cohort.tau_payroll, p.tau_payroll[times, ages]
+        )
+        for j in range(J):
+            np.testing.assert_array_equal(
+                by_cohort.tau_payroll[:, j],
+                tax.payroll_tax_rate(p, times[0], j, "TPI", ages.size, 1),
+            )
+        p.tau_payroll = by_type
         np.testing.assert_array_equal(
             inp.labor_nc, p.labor_income_tax_noncompliance_rate[times]
         )
@@ -897,6 +910,38 @@ def test_defined_benefits_tpi(tmp_path, pension_system, earn_cap):
             assert earnings.min() < cut.min() <= cut.max() < earnings.max()
             below = np.minimum(earnings, cut.max()).mean() / earnings.mean()
             assert 1 - below > 5e-3
+
+
+@pytest.mark.local
+def test_cohort_payroll_tax_tpi(tmp_path):
+    """
+    With a payroll tax rate that a pension regime raises for the
+    cohorts young enough when it begins (so the rate varies by age
+    along the path), the one-state transition path matches OG-Core's.
+    """
+    p0 = hsv_calibration()
+    updates = {
+        "tau_payroll": [[0.05]],
+        "pension_regimes": [
+            {
+                "year": p0.start_year + 5,
+                "max_age_at_start": 40,
+                "tau_payroll": list(np.linspace(0.08, 0.10, p0.J)),
+            }
+        ],
+        "mindist_SS": 1e-9,  # the production tolerance
+    }
+    _, root = run_model(
+        model_specs(tmp_path / "root", solver="root", **updates)
+    )
+    p = model_specs(tmp_path / "egm", **updates)
+    _, egm = run_model(p)
+    # the rate differs by age in some periods of the path
+    assert tax._tau_payroll_by_age(p)[1]
+    assert egm["payroll_tax_revenue"].min() > 0
+    for k in MACRO_VARS + ["payroll_tax_revenue"]:
+        gap = np.abs(egm[k] / root[k] - 1).max()
+        assert gap < 1e-3, (k, gap)
 
 
 @pytest.mark.local
