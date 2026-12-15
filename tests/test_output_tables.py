@@ -165,6 +165,66 @@ def test_ineq_table():
     assert isinstance(df, pd.DataFrame)
 
 
+def test_ineq_table_values():
+    """
+    Without the distribution of households (the default household
+    solver), the table has its usual columns and the measures of the
+    means by age and lifetime income group.
+    """
+    df = output_tables.ineq_table(
+        base_ss, base_params, reform_ss, reform_params, var_list=["b_sp1"]
+    )
+    assert list(df.columns) == [
+        "Steady-State Variable",
+        "Inequality Measure",
+        "Baseline",
+        "Reform",
+        "% Change",
+    ]
+    for col, ss, p in (
+        ("Baseline", base_ss, base_params),
+        ("Reform", reform_ss, reform_params),
+    ):
+        ineq = utils.Inequality(ss["b_sp1"], p.omega_SS, p.lambdas, p.S, p.J)
+        np.testing.assert_allclose(
+            df[col],
+            [
+                ineq.gini(),
+                ineq.var_of_logs(),
+                ineq.ratio_pct1_pct2(0.90, 0.10),
+                ineq.top_share(0.1),
+                ineq.top_share(0.01),
+            ],
+        )
+    np.testing.assert_allclose(
+        df["% Change"], (df["Reform"] / df["Baseline"] - 1) * 100
+    )
+
+
+def test_wealth_moments_table_values():
+    """
+    Without the distribution of households, the top 1% share and the
+    Gini coefficient are those of savings by age and lifetime income
+    group, and wealth per person rises from each population group to
+    the next.
+    """
+    df = output_tables.wealth_moments_table(
+        base_ss, base_params, data_moments=np.zeros(9)
+    )
+    ineq = utils.Inequality(
+        base_ss["b_sp1"],
+        base_params.omega_SS,
+        base_params.lambdas,
+        base_params.S,
+        base_params.J,
+    )
+    assert np.isclose(df["Model"][6], ineq.top_share(0.01))
+    assert np.isclose(df["Model"][7], ineq.gini())
+    group_sizes = np.array([0.25, 0.25, 0.2, 0.1, 0.1, 0.09, 0.01])
+    per_person = df["Model"][:7].to_numpy() / group_sizes
+    assert (np.diff(per_person) > 0).all()
+
+
 @pytest.mark.parametrize(
     "base_ss,base_params,reform_ss,reform_params",
     [
@@ -302,3 +362,38 @@ def test_model_fit_table(targets_dict):
         base_tpi,
     )
     assert isinstance(df, pd.DataFrame)
+
+
+def test_model_fit_table_flags_cell_means():
+    """
+    The distributional moments are those of the means by age and
+    lifetime income group. For a run that holds the distribution of
+    households (household_solver = 'egm'), their labels say so; the
+    values and the other rows are unchanged.
+    """
+    targets = {
+        "Gini coefficient, wealth": 0.82,
+        "Gini coefficient, income": 0.55,
+        r"Interest rate $(r)$": 0.04,
+    }
+    df = output_tables.model_fit_table(targets, base_params, base_tpi)
+    tpi = dict(base_tpi)
+    tpi["inequality"] = {"b_s": {"gini": np.full(base_tpi["r"].shape, 0.9)}}
+    flagged = output_tables.model_fit_table(targets, base_params, tpi)
+    assert list(df["Moment"]) == [
+        "Macroeconomic moments",
+        r"  Interest rate $(r)$",
+        "Distributional moments",
+        "  Gini coefficient, wealth",
+        "  Gini coefficient, income",
+    ]
+    assert list(flagged["Moment"]) == [
+        "Macroeconomic moments",
+        r"  Interest rate $(r)$",
+        "Distributional moments",
+        "  Gini coefficient, wealth (age-type means)",
+        "  Gini coefficient, income (age-type means)",
+    ]
+    pd.testing.assert_frame_equal(
+        df.drop(columns="Moment"), flagged.drop(columns="Moment")
+    )

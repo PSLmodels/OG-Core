@@ -50,6 +50,9 @@ project:
     - title: ogcore.household
       url: /content/api/household.html
       open_in_same_tab: true
+    - title: ogcore.household_stoch
+      url: /content/api/household_stoch.html
+      open_in_same_tab: true
     - title: ogcore.output_plots
       url: /content/api/output_plots.html
       open_in_same_tab: true

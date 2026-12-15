@@ -278,8 +278,93 @@ def test_top_share():
     Test of top share calculation
     """
     ineq = Inequality(dist, pop_weights, ability_weights, S, J)
+    # the richest 5% of the population is the one point holding 20 of
+    # the total of 105
     top_share = ineq.top_share(0.05)
-    assert np.allclose(top_share, 0.285714286)
+    assert np.allclose(top_share, 20 / 105)
+    # the richest 10% also holds the point with 10
+    assert np.allclose(ineq.top_share(0.1), 30 / 105)
+
+
+def weighted_points(values, weights):
+    """Inequality object for points with the given population weights."""
+    values = np.asarray(values, dtype=float).reshape(-1, 1)
+    weights = np.asarray(weights, dtype=float).reshape(-1, 1)
+    return Inequality(values, weights, None, values.size, 1)
+
+
+def test_top_share_exact_cutoff():
+    """
+    When the cutoff falls between two points, the top group holds
+    exactly the points above it: if 90% hold one unit each and 10% hold
+    two, the richest 10% hold 2/11 of the total.
+    """
+    ineq = weighted_points([1, 2], [0.9, 0.1])
+    assert np.allclose(ineq.top_share(0.1), 2 / 11)
+    ineq = weighted_points([1, 2, 3, 6], [0.25, 0.25, 0.25, 0.25])
+    assert np.allclose(ineq.top_share(0.25), 6 / 12)
+    assert np.allclose(ineq.top_share(0.5), 9 / 12)
+    assert np.allclose(ineq.top_share(0.75), 11 / 12)
+
+
+def test_top_share_partial_cutoff():
+    """
+    A point that straddles the cutoff contributes only the part of its
+    population needed to fill the top group.
+    """
+    ineq = weighted_points([1, 2], [0.9, 0.1])
+    # half of the richest point
+    assert np.allclose(ineq.top_share(0.05), 1 / 11)
+    # the richest point and 10 points of population holding one unit
+    assert np.allclose(ineq.top_share(0.2), (0.1 * 2 + 0.1 * 1) / 1.1)
+    # a share inside the only point above a cutoff of mass
+    ineq = weighted_points([0, 4, 10], [0.5, 0.3, 0.2])
+    assert np.allclose(ineq.top_share(0.3), (0.2 * 10 + 0.1 * 4) / 3.2)
+
+
+def test_top_share_ties():
+    """Points with equal values can be counted in any order."""
+    ineq = weighted_points([1, 5, 5, 5, 1], [0.3, 0.1, 0.1, 0.1, 0.4])
+    total = 0.7 * 1 + 0.3 * 5
+    assert np.allclose(ineq.top_share(0.2), 0.2 * 5 / total)
+    assert np.allclose(ineq.top_share(0.3), 0.3 * 5 / total)
+    assert np.allclose(ineq.top_share(0.5), (0.3 * 5 + 0.2 * 1) / total)
+
+
+@pytest.mark.parametrize("pctile", [0.01, 0.05, 0.1, 0.25, 0.5, 0.9])
+def test_top_share_invariant_to_splitting_points(pctile):
+    """
+    Splitting the population at one value across several points leaves
+    top shares unchanged, and weights need not sum to one.
+    """
+    values = np.array([0.0, 1.0, 2.5, 4.0, 30.0])
+    weights = np.array([0.2, 0.35, 0.25, 0.15, 0.05])
+    expected = weighted_points(values, weights).top_share(pctile)
+    split = weighted_points(
+        np.repeat(values, 3),
+        (weights[:, None] * np.array([0.5, 0.3, 0.2])).ravel(),
+    )
+    assert np.allclose(split.top_share(pctile), expected)
+    scaled = weighted_points(values, 7.0 * weights)
+    assert np.allclose(scaled.top_share(pctile), expected)
+
+
+def test_top_share_matches_lorenz_curve():
+    """
+    The top share is one minus the Lorenz curve, linear between the
+    points of the distribution, at the cutoff.
+    """
+    rng = np.random.default_rng(0)
+    values = np.sort(rng.lognormal(size=50))
+    weights = rng.uniform(0.5, 1.5, size=50)
+    weights /= weights.sum()
+    ineq = weighted_points(values, weights)
+    population = np.concatenate(([0.0], np.cumsum(weights)))
+    lorenz = np.concatenate(([0.0], np.cumsum(values * weights)))
+    lorenz /= lorenz[-1]
+    for pctile in (0.01, 0.1, 0.37, 0.8):
+        expected = 1 - np.interp(1 - pctile, population, lorenz)
+        assert np.allclose(ineq.top_share(pctile), expected)
 
 
 def test_to_timepath_shape():

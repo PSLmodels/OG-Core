@@ -1,5 +1,6 @@
 import numpy as np
 import os
+import warnings
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import matplotlib
@@ -1120,6 +1121,41 @@ def plot_all(base_output_path, reform_output_path, save_path):
         )
 
 
+# Top shares of wealth in the "inequality" entry of TPI output
+_SAVED_TOP_SHARES = {0.1: "top_10_share", 0.01: "top_1_share"}
+
+
+def _saved_inequality_path(tpi, var, ineq_measure, pctiles):
+    """
+    The path of an inequality measure over the full distribution of
+    households, if the TPI output holds it (``household_solver =
+    "egm"``, see ``ogcore.household_stoch.inequality_tpi``).
+
+    Args:
+        tpi (dictionary): TPI output
+        var (string): name of the variable
+        ineq_measure (string): inequality measure, as in
+            ``inequality_plot``
+        pctiles (tuple or scalar or None): percentiles, as in
+            ``inequality_plot``
+
+    Returns:
+        path (Numpy array or None): the measure by period, or None if
+            the output does not hold it
+    """
+    name = ineq_measure
+    if ineq_measure == "top_share":
+        name = next(
+            (
+                saved_name
+                for share, saved_name in _SAVED_TOP_SHARES.items()
+                if np.isclose(pctiles, share)
+            ),
+            None,
+        )
+    return tpi.get("inequality", {}).get(var, {}).get(name)
+
+
 def inequality_plot(
     base_tpi,
     base_params,
@@ -1137,6 +1173,17 @@ def inequality_plot(
 ):
     """
     Plot measures of inequality over the time path.
+
+    The measures are over the model's age and lifetime income groups.
+    With ``household_solver = "egm"``, the measures in the
+    ``inequality`` entry of the TPI output are plotted over the full
+    distribution of households: the Gini coefficient and top 10% and 1%
+    shares of wealth at the start of the period (``var="b_s"``), and
+    the variance of logs of consumption, labor income and before-tax
+    income (``var="c"``, ``"labor_income"``, ``"before_tax_income"``).
+    Other measures are those of the means by age and type, which leave
+    out dispersion within those groups: the plot's axis label says so
+    and a warning is issued.
 
     Args:
         base_tpi (dictionary): TPI output from baseline run
@@ -1186,47 +1233,66 @@ def inequality_plot(
     if plot_type == "pct_diff" or plot_type == "diff":
         assert reform_tpi is not None
     fig1, ax1 = plt.subplots()
-    base_values = np.zeros(num_years_to_plot)
-    for t in range(num_years_to_plot):
-        idx = (t + start_year) - base_params.start_year
-        ineq = Inequality(
-            base_tpi[var][idx, :, :],
-            base_params.omega[idx, :],
-            base_params.lambdas,
-            base_params.S,
-            base_params.J,
-        )
-        if ineq_measure == "gini":
-            base_values[t] = ineq.gini()
-            ylabel = r"Gini Coefficient"
-        elif ineq_measure == "var_of_logs":
-            base_values[t] = ineq.var_of_logs()
-            ylabel = r"var(ln(" + VAR_LABELS[var] + r"))"
-        elif ineq_measure == "pct_ratio":
-            base_values[t] = ineq.ratio_pct1_pct2(pctiles[0], pctiles[1])
-            ylabel = r"Ratio"
-        elif ineq_measure == "top_share":
-            base_values[t] = ineq.top_share(pctiles)
-            ylabel = r"Share of Total " + VAR_LABELS[var]
+    # household labor income has no entry in VAR_LABELS
+    var_label = VAR_LABELS.get(var, var.replace("_", " ").capitalize())
+    if ineq_measure == "gini":
+        ylabel = r"Gini Coefficient"
+    elif ineq_measure == "var_of_logs":
+        ylabel = r"var(ln(" + var_label + r"))"
+    elif ineq_measure == "pct_ratio":
+        ylabel = r"Ratio"
+    elif ineq_measure == "top_share":
+        ylabel = r"Share of Total " + var_label
+    # Measures over the full distribution of households, where every
+    # run saved them; otherwise measures of the means by age and type
+    runs = [(base_tpi, base_params)]
     if reform_tpi:
-        reform_values = np.zeros_like(base_values)
+        runs.append((reform_tpi, reform_params))
+    saved = [
+        _saved_inequality_path(tpi, var, ineq_measure, pctiles)
+        for tpi, _ in runs
+    ]
+    use_saved = all(path is not None for path in saved)
+    cell_means_only = not use_saved and any(
+        "inequality" in tpi for tpi, _ in runs
+    )
+    if cell_means_only:
+        warnings.warn(
+            "inequality_plot: the model output does not hold this measure "
+            + "of '"
+            + var
+            + "' over the full distribution of households. Plotting the "
+            + "measure of the means by age and type, which leaves out "
+            + "dispersion within those groups. See the function's "
+            + "docstring for the measures held over the full distribution."
+        )
+    values = []
+    for (tpi, params), saved_path in zip(runs, saved):
+        run_values = np.zeros(num_years_to_plot)
         for t in range(num_years_to_plot):
             idx = (t + start_year) - base_params.start_year
+            if use_saved:
+                run_values[t] = saved_path[idx]
+                continue
             ineq = Inequality(
-                reform_tpi[var][idx, :, :],
-                reform_params.omega[idx, :],
-                reform_params.lambdas,
-                reform_params.S,
-                reform_params.J,
+                tpi[var][idx, :, :],
+                params.omega[idx, :],
+                params.lambdas,
+                params.S,
+                params.J,
             )
             if ineq_measure == "gini":
-                reform_values[t] = ineq.gini()
+                run_values[t] = ineq.gini()
             elif ineq_measure == "var_of_logs":
-                reform_values[t] = ineq.var_of_logs()
+                run_values[t] = ineq.var_of_logs()
             elif ineq_measure == "pct_ratio":
-                reform_values[t] = ineq.ratio_pct1_pct2(pctiles[0], pctiles[1])
+                run_values[t] = ineq.ratio_pct1_pct2(pctiles[0], pctiles[1])
             elif ineq_measure == "top_share":
-                reform_values[t] = ineq.top_share(pctiles)
+                run_values[t] = ineq.top_share(pctiles)
+        values.append(run_values)
+    base_values = values[0]
+    if reform_tpi:
+        reform_values = values[1]
     if plot_type == "pct_diff":
         plot_var = (reform_values - base_values) / base_values
         ylabel = r"Pct. change"
@@ -1239,6 +1305,8 @@ def inequality_plot(
         plt.plot(year_vec, base_values, label="Baseline")
         if reform_tpi:
             plt.plot(year_vec, reform_values, label="Reform")
+    if cell_means_only:
+        ylabel += " (age-type means)"
     # vertical markers at certain years
     if vertical_line_years:
         for yr in vertical_line_years:

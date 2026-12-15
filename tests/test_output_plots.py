@@ -593,6 +593,247 @@ def test_inequality_plot(
     plt.close()
 
 
+def with_inequality(tpi, seed):
+    """
+    TPI output that also holds inequality measures over the full
+    distribution of households, as with household_solver = 'egm'.
+    """
+    rng = np.random.default_rng(seed)
+    T = tpi["c"].shape[0]
+    out = dict(tpi)
+    out["inequality"] = {
+        "b_s": {
+            k: rng.uniform(0.2, 0.6, T)
+            for k in ("gini", "top_10_share", "top_1_share")
+        },
+        "c": {"var_of_logs": rng.uniform(0.2, 0.6, T)},
+        "labor_income": {"var_of_logs": rng.uniform(0.2, 0.6, T)},
+        "before_tax_income": {"var_of_logs": rng.uniform(0.2, 0.6, T)},
+    }
+    return out
+
+
+def plotted_values(fig):
+    """The values of each line of an inequality plot."""
+    return [line.get_ydata() for line in fig.axes[0].lines]
+
+
+def cell_mean_values(tpi, params, var, measure, pctiles, num_years):
+    """An inequality measure of the means by age and type, by period."""
+    values = np.zeros(num_years)
+    for t in range(num_years):
+        ineq = utils.Inequality(
+            tpi[var][t], params.omega[t], params.lambdas, params.S, params.J
+        )
+        if measure == "gini":
+            values[t] = ineq.gini()
+        elif measure == "var_of_logs":
+            values[t] = ineq.var_of_logs()
+        elif measure == "pct_ratio":
+            values[t] = ineq.ratio_pct1_pct2(*pctiles)
+        elif measure == "top_share":
+            values[t] = ineq.top_share(pctiles)
+    return values
+
+
+@pytest.mark.parametrize(
+    "var,ineq_measure,pctiles,saved_name",
+    [
+        ("b_s", "gini", None, "gini"),
+        ("b_s", "top_share", 0.1, "top_10_share"),
+        ("b_s", "top_share", 0.01, "top_1_share"),
+        ("c", "var_of_logs", None, "var_of_logs"),
+        ("labor_income", "var_of_logs", None, "var_of_logs"),
+        ("before_tax_income", "var_of_logs", None, "var_of_logs"),
+    ],
+)
+@pytest.mark.parametrize("plot_type", ["levels", "diff", "pct_diff"])
+def test_inequality_plot_over_distribution(
+    var, ineq_measure, pctiles, saved_name, plot_type, recwarn
+):
+    """
+    Measures saved over the full distribution of households are the
+    values plotted, for the baseline and the reform.
+    """
+    num_years = 30
+    base, reform = with_inequality(base_tpi, 0), with_inequality(reform_tpi, 1)
+    fig = output_plots.inequality_plot(
+        base,
+        base_params,
+        reform_tpi=reform,
+        reform_params=reform_params,
+        var=var,
+        ineq_measure=ineq_measure,
+        pctiles=pctiles,
+        plot_type=plot_type,
+        num_years_to_plot=num_years,
+        start_year=int(base_params.start_year),
+    )
+    base_values = base["inequality"][var][saved_name][:num_years]
+    reform_values = reform["inequality"][var][saved_name][:num_years]
+    expected = {
+        "levels": [base_values, reform_values],
+        "diff": [reform_values - base_values],
+        "pct_diff": [(reform_values - base_values) / base_values],
+    }[plot_type]
+    lines = plotted_values(fig)
+    assert len(lines) == len(expected)
+    for line, values in zip(lines, expected):
+        np.testing.assert_allclose(line, values, rtol=1e-12)
+    assert "age-type means" not in fig.axes[0].get_ylabel()
+    assert not [w for w in recwarn if "age and type" in str(w.message)]
+    plt.close()
+
+
+@pytest.mark.parametrize(
+    "var,ineq_measure,pctiles,inequality_runs",
+    [
+        # measures the output does not hold over the distribution
+        ("c", "gini", None, "both"),
+        ("b_sp1", "gini", None, "both"),
+        ("b_s", "top_share", 0.05, "both"),
+        ("b_s", "pct_ratio", (0.9, 0.1), "both"),
+        ("b_s", "var_of_logs", None, "both"),
+        # a measure only one of the runs holds
+        ("b_s", "gini", None, "baseline"),
+        ("b_s", "gini", None, "reform"),
+    ],
+)
+def test_inequality_plot_flags_cell_means(
+    var, ineq_measure, pctiles, inequality_runs
+):
+    """
+    A measure that the runs do not both hold over the full distribution
+    of households is plotted for the means by age and type, with a
+    warning and a label that says so.
+    """
+    num_years = 30
+    base, reform = base_tpi, reform_tpi
+    if inequality_runs in ("both", "baseline"):
+        base = with_inequality(base_tpi, 0)
+    if inequality_runs in ("both", "reform"):
+        reform = with_inequality(reform_tpi, 1)
+    with pytest.warns(UserWarning, match="means by age and type"):
+        fig = output_plots.inequality_plot(
+            base,
+            base_params,
+            reform_tpi=reform,
+            reform_params=reform_params,
+            var=var,
+            ineq_measure=ineq_measure,
+            pctiles=pctiles,
+            num_years_to_plot=num_years,
+            start_year=int(base_params.start_year),
+        )
+    lines = plotted_values(fig)
+    for line, (tpi, params) in zip(
+        lines, ((base_tpi, base_params), (reform_tpi, reform_params))
+    ):
+        np.testing.assert_allclose(
+            line,
+            cell_mean_values(
+                tpi, params, var, ineq_measure, pctiles, num_years
+            ),
+            rtol=1e-12,
+        )
+    assert fig.axes[0].get_ylabel().endswith("(age-type means)")
+    plt.close()
+
+
+def test_inequality_plot_over_distribution_later_start():
+    """
+    A plot that starts after the model's first year shows the saved
+    measures for the years plotted.
+    """
+    num_years, skip = 20, 7
+    base = with_inequality(base_tpi, 0)
+    fig = output_plots.inequality_plot(
+        base,
+        base_params,
+        var="b_s",
+        ineq_measure="gini",
+        num_years_to_plot=num_years,
+        start_year=int(base_params.start_year) + skip,
+    )
+    line = fig.axes[0].lines[0]
+    np.testing.assert_allclose(
+        line.get_ydata(),
+        base["inequality"]["b_s"]["gini"][skip : skip + num_years],
+        rtol=1e-12,
+    )
+    np.testing.assert_array_equal(
+        line.get_xdata(),
+        int(base_params.start_year) + skip + np.arange(num_years),
+    )
+    plt.close()
+
+
+@pytest.mark.parametrize("plot_type", ["diff", "pct_diff"])
+def test_inequality_plot_flags_cell_means_differences(plot_type):
+    """
+    Differences between runs in a measure of the means by age and type
+    are flagged in the same way as levels.
+    """
+    num_years = 30
+    base, reform = with_inequality(base_tpi, 0), with_inequality(reform_tpi, 1)
+    with pytest.warns(UserWarning, match="means by age and type"):
+        fig = output_plots.inequality_plot(
+            base,
+            base_params,
+            reform_tpi=reform,
+            reform_params=reform_params,
+            var="c",
+            ineq_measure="gini",
+            plot_type=plot_type,
+            num_years_to_plot=num_years,
+            start_year=int(base_params.start_year),
+        )
+    base_values, reform_values = (
+        cell_mean_values(tpi, params, "c", "gini", None, num_years)
+        for tpi, params in (
+            (base_tpi, base_params),
+            (reform_tpi, reform_params),
+        )
+    )
+    expected = reform_values - base_values
+    if plot_type == "pct_diff":
+        expected = expected / base_values
+    (line,) = plotted_values(fig)
+    np.testing.assert_allclose(line, expected, rtol=1e-12)
+    assert fig.axes[0].get_ylabel().endswith("(age-type means)")
+    plt.close()
+
+
+def test_inequality_plot_default_solver(recwarn):
+    """
+    Without the distribution of households, the plot is of the means by
+    age and type, as before, without a warning or a changed label.
+    """
+    num_years = 30
+    fig = output_plots.inequality_plot(
+        base_tpi,
+        base_params,
+        reform_tpi=reform_tpi,
+        reform_params=reform_params,
+        var="b_s",
+        ineq_measure="gini",
+        num_years_to_plot=num_years,
+        start_year=int(base_params.start_year),
+    )
+    lines = plotted_values(fig)
+    for line, (tpi, params) in zip(
+        lines, ((base_tpi, base_params), (reform_tpi, reform_params))
+    ):
+        np.testing.assert_allclose(
+            line,
+            cell_mean_values(tpi, params, "b_s", "gini", None, num_years),
+            rtol=1e-12,
+        )
+    assert fig.axes[0].get_ylabel() == "Gini Coefficient"
+    assert not [w for w in recwarn if "age and type" in str(w.message)]
+    plt.close()
+
+
 def test_inequality_plot_save_fig(tmpdir):
     path = os.path.join(tmpdir, "test_plot.png")
     output_plots.inequality_plot(
