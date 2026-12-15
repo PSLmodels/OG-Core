@@ -89,6 +89,18 @@ _TPI dimensions:_ TxJ or T (if use_zeta=True)
 _SS dimensions:_ J or scalar if use_zeta=True)  
 
 
+####  `X`  
+_Description:_ Value of exports, net exports plus imports (only with foreign trade by industry)  
+_TPI dimensions:_ T  
+_SS dimensions:_ scalar  
+
+
+####  `imports`  
+_Description:_ Value of imports, the import content of final demand (only with foreign trade by industry)  
+_TPI dimensions:_ T  
+_SS dimensions:_ scalar  
+
+
 ####  `RM`  
 _Description:_ Aggregate remittances  
 _TPI dimensions:_ T  

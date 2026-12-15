@@ -122,7 +122,7 @@
   :label: EqMarkClrGoods_Mm1_K
     Y_{m,t} = C_{m,t} + \pi_{I+1,m}G_t + \pi_{I+2,m}I_{g,t} + \pi_{I+3,m}I_{M,t} \quad\forall t \quad\text{and}\quad m=1,2,...M-1
   ```
-  where $I_{M,t}$ is total private investment, defined in {eq}`EqMarkClrGoods_IMt` below. Industry $M$ supplies its own share $\pi_{I+3,M}$ of investment and still meets the foreign flows. These are values in units of the numeraire, so in units of industry $M$'s output they are divided by its price $p_{M,t}$:
+  where $I_{M,t}$ is total private investment, defined in {eq}`EqMarkClrGoods_IMt` below. Industry $M$ supplies its own share $\pi_{I+3,M}$ of investment and still meets the foreign flows (unless there is foreign trade by industry, Section {ref}`SecMarkClrTrade`). These are values in units of the numeraire, so in units of industry $M$'s output they are divided by its price $p_{M,t}$:
   ```{math}
   :label: EqMarkClrGoods_M_K
     Y_{M,t} = C_{M,t} + \pi_{I+1,M}G_t + \pi_{I+2,M}I_{g,t} + \pi_{I+3,M}I_{M,t} + \frac{r_{p,t} K^f_t + r_{p,t}D^f_t - (K^f_{t+1} - K^f_t) - \bigl(D^f_{t+1} - D^f_t\bigr) - RM_t - FA_t}{p_{M,t}} \quad\forall t
@@ -150,6 +150,31 @@
   Similarly, we must subtract off the foreign purchases of new government debt $D^f_{t+1} - D^f_t$ and aggregate remittances $RM_t$ as shown in the second term in parentheses and the last term, respectively, on the right-hand-side of {eq}`EqMarkClrGoods_M`. The new foreign purchases of government debt are part of $I_{g,t}$ and $G_t$, as they are functions of GDP $Y_t$, as shown in {eq}`EqUnbalGBC_Gt`, {eq}`EqUnbalGBC_Igt`, and the government budget constraint {eq}`EqUnbalGBCbudgConstr`. Foreign lending relaxes the resource constraint. And aggregate remittances are part of aggregate consumption $C_t$ and also relax the resource constraint.
 
   Net exports (imports) of capital in the form of foreign private capital inflows $K^f_t$, foreign holdings of government debt $D^f_t$, and remittances $RM_t$ are clearly accounted for in {eq}`EqMarkClrGoods_M`. Foreign remittances received by domestic households are described in Section {ref}`SecHHremit` of Chapter {ref}`Chap_House`.
+
+  (SecMarkClrTrade)=
+  #### Foreign trade by industry
+
+  Above, every foreign flow is met by industry $M$: the foreign balance is industry $M$'s net exports. With foreign trade by industry, part of each final-demand category is imported and exports come from several industries. Let $s_C$, $s_G$, $s_{Ig}$ and $s_K$ be the import shares of consumption goods, government consumption, infrastructure investment and private investment (`import_shares`), and $x_m$ the composition of exports by industry (`export_shares`, summing to one). Imports and exports, in units of the numeraire, are
+  ```{math}
+  :label: EqMarkClrTrade_IM
+    IM_t = s_C\sum_{m=1}^M p_{m,t}C_{m,t} + s_G\, p_{g,t}G_t + s_{Ig}\, p_{I_g,t}I_{g,t} + s_K I_{M,t}, \qquad X_t = NX_t + IM_t
+  ```
+  where $p_{g,t}$ and $p_{I_g,t}$ are the prices of the government goods, $I_{M,t}$ is total private investment {eq}`EqMarkClrGoods_IMt`, and net exports are the foreign flows of {eq}`EqMarkClrGoods_M`:
+  ```{math}
+  :label: EqMarkClrTrade_NX
+    NX_t = r_{p,t} K^f_t + r_{p,t}D^f_t - (K^f_{t+1} - K^f_t) - \bigl(D^f_{t+1} - D^f_t\bigr) - RM_t - FA_t
+  ```
+  Exports of industry $m$ are fixed exports $X^{fix}_{m,t}$ (`fixed_exports`, for example sales under long-term contracts; zero by default) plus balancing exports in the composition $x_m$:
+  ```{math}
+  :label: EqMarkClrTrade_Xm
+    X_{m,t} = x_m\frac{X_t - \sum_{m'=1}^M p_{m',t}X^{fix}_{m',t}}{\sum_{m'=1}^M x_{m'}p_{m',t}} + X^{fix}_{m,t}
+  ```
+  so that $\sum_m p_{m,t}X_{m,t} = X_t$. Every industry's goods market, including industry $M$'s, then clears with the domestic shares of final demand and its exports:
+  ```{math}
+  :label: EqMarkClrTrade_Goods
+    Y_{m,t} = (1-s_C)C_{m,t} + (1-s_G)\pi_{I+1,m}G_t + (1-s_{Ig})\pi_{I+2,m}I_{g,t} + (1-s_K)\pi_{I+3,m}I_{M,t} + X_{m,t} \quad\forall t \quad\text{and}\quad m=1,2,...M
+  ```
+  where, without the capital-goods row, $\pi_{I+3,m}=0$ for $m<M$ and $\pi_{I+3,M}=1$. Summed over industries at their prices, these give the same economy-wide resource constraint as {eq}`EqMarkClrGoods_Mm1_K` and {eq}`EqMarkClrGoods_M_K`. The stationarized conditions have the same form: $X_t$, $IM_t$ and $X^{fix}_{m,t}$ are stationarized like the other aggregates, and the flows in $NX_t$ as in {eq}`EqStnrzMarkClrGoods_M`. Imports are valued at domestic industry prices, as perfect substitutes for domestic output, and $x_m$ are quantity shares. The value of exports $X_t$ is an extra unknown of the steady state and an outer-loop path of the transition. With the defaults (no imports, all exports from industry $M$, no fixed exports) these are the conditions above.
 
 
 (SecMarkClrBQ)=
