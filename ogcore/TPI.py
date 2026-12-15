@@ -1095,6 +1095,11 @@ def _euler_error_message(eul_savings, eul_laborleisure):
         ("labor", eul_laborleisure),
     ):
         abs_err = np.absolute(err)
+        n_nan = int(np.isnan(abs_err).sum())
+        if n_nan:
+            msg += f" {n_nan} {name} FOC errors are NaN."
+        if n_nan == abs_err.size:
+            continue
         t, s, j = np.unravel_index(np.nanargmax(abs_err), abs_err.shape)
         msg += (
             f" Max {name} FOC error = {abs_err[t, s, j]:.2e} at period "
@@ -1260,10 +1265,14 @@ def run_TPI(p, client=None):
         * np.tile(p_m.reshape(p.T + p.S, 1, p.M), (1, p.I, 1))
     ).sum(axis=2)
     p_tilde = aggr.get_ptilde(p_i[:, :], p.tau_c[:, :], p.alpha_c, "TPI")
+    # w and r are set by the last industry's first order conditions, so
+    # guess them from its own output, capital and labor rather than the
+    # aggregates (these are exactly the aggregates when M=1)
+    Y_M = Y_vec_init[: p.T, -1]
+    K_M = K[: p.T] * (ss_vars["K_m"][-1] / ss_vars["K_m"].sum())
+    L_M = L[: p.T] * (ss_vars["L_m"][-1] / ss_vars["L_m"].sum())
     if not any(p.zeta_K == 1):
-        w[: p.T] = np.squeeze(
-            firm.get_w(Y[: p.T], L[: p.T], p_m[: p.T, :], p, "TPI")
-        )
+        w[: p.T] = np.squeeze(firm.get_w(Y_M, L_M, p_m[: p.T, :], p, "TPI"))
     # repeat with updated w
     p_m[: p.T, :] = firm.get_pm(
         w[: p.T], Y_vec_init[: p.T, :], L_vec_init[: p.T, :], p, "TPI"
@@ -1278,9 +1287,7 @@ def run_TPI(p, client=None):
     p_tilde = aggr.get_ptilde(p_i[:, :], p.tau_c[:, :], p.alpha_c, "TPI")
     # path for interest rates
     r = np.zeros_like(Y)
-    r[: p.T] = np.squeeze(
-        firm.get_r(Y[: p.T], K[: p.T], p_m[: p.T, :], p, "TPI")
-    )
+    r[: p.T] = np.squeeze(firm.get_r(Y_M, K_M, p_m[: p.T, :], p, "TPI"))
     r[p.T :] = ss_vars["r"]
     # For case where economy is small open econ
     r[p.zeta_K == 1] = p.world_int_rate[p.zeta_K == 1]
@@ -1386,6 +1393,7 @@ def run_TPI(p, client=None):
     # Start transition path iteration (TPI)
     TPIiter = 0
     TPIdist = 10
+    nonfinite_iters = 0
     euler_errors = np.zeros((p.T + p.S, 2 * p.S, p.J))
     TPIdist_vec = np.zeros(p.maxiter)
     stall = None
@@ -1436,7 +1444,9 @@ def run_TPI(p, client=None):
                 pass
 
     # TPI loop
-    while (TPIiter < p.maxiter) and (TPIdist >= p.mindist_TPI):
+    # "not (TPIdist < mindist)" so that a non-finite distance (NaN) keeps
+    # counting as not converged; the checks after the loop then fail it
+    while (TPIiter < p.maxiter) and not (TPIdist < p.mindist_TPI):
         # NDC credited and discount rates by period, from this
         # iteration's interest rate, GDP, wage, and labor paths
         # the hybrid DB-NDC system credits its NDC accounts the same way
@@ -2090,6 +2100,19 @@ def run_TPI(p, client=None):
         TPIiter += 1
         logger.info(f"Iteration: {TPIiter}")
         logger.info(f"Distance: {TPIdist}")
+        # A non-finite distance does not recover under the damped update,
+        # and an accelerated update gets one reset (above): stop after two
+        # in a row, so the checks after the loop fail at once
+        if np.isfinite(TPIdist):
+            nonfinite_iters = 0
+        else:
+            nonfinite_iters += 1
+            if nonfinite_iters >= 2:
+                logger.error(
+                    "TPI distance is not finite (NaN or inf) in two "
+                    "consecutive iterations; stopping."
+                )
+                break
         # Stall detection: when the best distance has stopped improving
         # over a window of iterations, further iterations repeat the same
         # pattern and cannot reach the tolerance -- diagnose the cause and,
@@ -2409,10 +2432,12 @@ def run_TPI(p, client=None):
         )
 
     if (
-        (TPIiter >= p.maxiter) or (np.absolute(TPIdist) > p.mindist_TPI)
+        (TPIiter >= p.maxiter) or not (np.absolute(TPIdist) <= p.mindist_TPI)
     ) and ENFORCE_SOLUTION_CHECKS:
         msg = "Transition path equlibrium not found (TPIdist)"
-        if stall == "oscillating":
+        if not np.isfinite(TPIdist):
+            msg += "; the distance is not finite (NaN or inf)"
+        elif stall == "oscillating":
             msg += (
                 "; the outer loop stalled cycling -- try a lower nu, or "
                 "TPI_outer_method='anderson'"
@@ -2424,12 +2449,14 @@ def run_TPI(p, client=None):
             )
         raise RuntimeError(msg)
 
-    if (np.any(np.absolute(RC_error) >= p.RC_TPI)) and ENFORCE_SOLUTION_CHECKS:
+    if (
+        not np.all(np.absolute(RC_error) < p.RC_TPI)
+    ) and ENFORCE_SOLUTION_CHECKS:
         raise RuntimeError(_rc_error_message(RC_error, p.RC_TPI))
 
     if (
-        np.any(np.absolute(eul_savings) >= p.mindist_TPI)
-        or (np.any(np.absolute(eul_laborleisure) > p.mindist_TPI))
+        not np.all(np.absolute(eul_savings) < p.mindist_TPI)
+        or not np.all(np.absolute(eul_laborleisure) <= p.mindist_TPI)
     ) and ENFORCE_SOLUTION_CHECKS:
         raise RuntimeError(_euler_error_message(eul_savings, eul_laborleisure))
 
