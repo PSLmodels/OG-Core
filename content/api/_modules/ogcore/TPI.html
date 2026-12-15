@@ -25,16 +25,16 @@
   </noscript>
   
   <!-- Loaded before other Sphinx assets -->
-  <link href="../../_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
-<link href="../../_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+  <link href="../../_static/styles/theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
+<link href="../../_static/styles/pydata-sphinx-theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
 
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8f2a1f02" />
   
   <!-- So that users can add custom icons -->
-  <script defer src="../../_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <script defer src="../../_static/scripts/fontawesome.js?digest=635c5482e65e7b04ff08"></script>
   <!-- Pre-loaded scripts that we'll load fully later -->
-  <link rel="preload" as="script" href="../../_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
-<link rel="preload" as="script" href="../../_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+  <link rel="preload" as="script" href="../../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08" />
+<link rel="preload" as="script" href="../../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08" />
 
     <script src="../../_static/documentation_options.js?v=5929fcd5"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
@@ -1117,10 +1117,11 @@
     <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">nested</span><span class="p">)</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_retry_root_if_failed</span><span class="p">(</span><span class="n">solutions</span><span class="p">,</span> <span class="n">fun</span><span class="p">,</span> <span class="n">x0</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_retry_root_if_failed</span><span class="p">(</span><span class="n">solutions</span><span class="p">,</span> <span class="n">fun</span><span class="p">,</span> <span class="n">x0</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">fresh_x0</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Re-solve a household problem with Levenberg-Marquardt when the</span>
-<span class="sd">    configured root finder stops short of a root.</span>
+<span class="sd">    configured root finder stops short of a root, and then, if that also</span>
+<span class="sd">    fails, from a fresh starting point.</span>
 
 <span class="sd">    ``hybr`` can return "not making good progress" after a few evaluations</span>
 <span class="sd">    when the starting point is far from the solution, which happens for the</span>
@@ -1129,33 +1130,67 @@
 <span class="sd">    from such starting points, so it is tried next and the result with the</span>
 <span class="sd">    smaller maximum residual is kept.</span>
 
+<span class="sd">    The starting point ``x0`` is the household's solution from the</span>
+<span class="sd">    previous time path iteration. If a solve once lands on a point that is</span>
+<span class="sd">    not a root, every later iteration starts from it, and both root</span>
+<span class="sd">    finders can stay stuck there even though a root exists. So if neither</span>
+<span class="sd">    reaches a root from ``x0``, the configured root finder and then ``lm``</span>
+<span class="sd">    are tried from ``fresh_x0`` (the steady-state savings and labor supply</span>
+<span class="sd">    at the household's ages), and the result with the smallest maximum</span>
+<span class="sd">    residual is kept.</span>
+
 <span class="sd">    Args:</span>
 <span class="sd">        solutions (OptimizeResult): result of the first root-finding call</span>
 <span class="sd">        fun (function): the residual function</span>
 <span class="sd">        x0 (array_like): the initial guess used in the first call</span>
 <span class="sd">        args (tuple): extra arguments passed to ``fun``</span>
 <span class="sd">        p (OG-Core Specifications object): model parameters</span>
+<span class="sd">        fresh_x0 (array_like or None): a starting point independent of</span>
+<span class="sd">            the previous iteration, shaped like ``x0``; None to skip</span>
+<span class="sd">            the fresh start</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        solutions (OptimizeResult): the better of the two results</span>
+<span class="sd">        solutions (OptimizeResult): the best of the results</span>
 <span class="sd">    """</span>
-    <span class="n">max_resid</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">solutions</span><span class="o">.</span><span class="n">fun</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()</span>
     <span class="k">if</span> <span class="n">_root_converged</span><span class="p">(</span><span class="n">solutions</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
         <span class="k">return</span> <span class="n">solutions</span>
+    <span class="n">first_resid</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">solutions</span><span class="o">.</span><span class="n">fun</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()</span>
+    <span class="n">best</span> <span class="o">=</span> <span class="n">solutions</span>
     <span class="n">retry</span> <span class="o">=</span> <span class="n">opt</span><span class="o">.</span><span class="n">root</span><span class="p">(</span><span class="n">fun</span><span class="p">,</span> <span class="n">x0</span><span class="p">,</span> <span class="n">args</span><span class="o">=</span><span class="n">args</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"lm"</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="n">MINIMIZER_TOL</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">retry</span><span class="o">.</span><span class="n">fun</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&lt;</span> <span class="n">max_resid</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">retry</span><span class="o">.</span><span class="n">fun</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&lt;</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">best</span><span class="o">.</span><span class="n">fun</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">():</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span>
             <span class="s2">"Household root finder did not converge (max residual "</span>
-            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">max_resid</span><span class="si">:</span><span class="s2">.2e</span><span class="si">}</span><span class="s2">); the Levenberg-Marquardt retry reached "</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">first_resid</span><span class="si">:</span><span class="s2">.2e</span><span class="si">}</span><span class="s2">); the Levenberg-Marquardt retry reached "</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">retry</span><span class="o">.</span><span class="n">fun</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">:</span><span class="s2">.2e</span><span class="si">}</span><span class="s2">"</span>
         <span class="p">)</span>
-        <span class="k">return</span> <span class="n">retry</span>
-    <span class="k">return</span> <span class="n">solutions</span>
+        <span class="n">best</span> <span class="o">=</span> <span class="n">retry</span>
+    <span class="k">if</span> <span class="n">fresh_x0</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">_root_converged</span><span class="p">(</span><span class="n">best</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">best</span>
+    <span class="n">methods</span> <span class="o">=</span> <span class="p">[</span><span class="n">p</span><span class="o">.</span><span class="n">FOC_root_method</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">FOC_root_method</span> <span class="o">!=</span> <span class="s2">"lm"</span><span class="p">:</span>
+        <span class="n">methods</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"lm"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">method</span> <span class="ow">in</span> <span class="n">methods</span><span class="p">:</span>
+        <span class="n">fresh</span> <span class="o">=</span> <span class="n">opt</span><span class="o">.</span><span class="n">root</span><span class="p">(</span>
+            <span class="n">fun</span><span class="p">,</span> <span class="n">fresh_x0</span><span class="p">,</span> <span class="n">args</span><span class="o">=</span><span class="n">args</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="n">MINIMIZER_TOL</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">fresh</span><span class="o">.</span><span class="n">fun</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&lt;</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">best</span><span class="o">.</span><span class="n">fun</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">():</span>
+            <span class="n">best</span> <span class="o">=</span> <span class="n">fresh</span>
+        <span class="k">if</span> <span class="n">_root_converged</span><span class="p">(</span><span class="n">best</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
+            <span class="k">break</span>
+    <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span>
+        <span class="s2">"Household root finder did not converge from the previous "</span>
+        <span class="sa">f</span><span class="s2">"iteration's solution (max residual </span><span class="si">{</span><span class="n">first_resid</span><span class="si">:</span><span class="s2">.2e</span><span class="si">}</span><span class="s2">); the "</span>
+        <span class="sa">f</span><span class="s2">"best result, after a retry from the steady state, has max "</span>
+        <span class="sa">f</span><span class="s2">"residual </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">best</span><span class="o">.</span><span class="n">fun</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">:</span><span class="s2">.2e</span><span class="si">}</span><span class="s2">"</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">best</span>
 
 
 <div class="viewcode-block" id="inner_loop">
 <a class="viewcode-back" href="../../TPI.html#ogcore.TPI.inner_loop">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">inner_loop</span><span class="p">(</span><span class="n">guesses</span><span class="p">,</span> <span class="n">outer_loop_vars</span><span class="p">,</span> <span class="n">initial_values</span><span class="p">,</span> <span class="n">ubi</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">ind</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">inner_loop</span><span class="p">(</span>
+    <span class="n">guesses</span><span class="p">,</span> <span class="n">outer_loop_vars</span><span class="p">,</span> <span class="n">initial_values</span><span class="p">,</span> <span class="n">ubi</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">ind</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">ss_guesses</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Given path of economic aggregates and factor prices, solves</span>
 <span class="sd">    household problem.  This has been termed the inner-loop (in</span>
@@ -1184,6 +1219,11 @@
 <span class="sd">        j (int): index of ability type</span>
 <span class="sd">        ind (Numpy array): integers from 0 to S-1</span>
 <span class="sd">        p (OG-Core Specifications object): model parameters</span>
+<span class="sd">        ss_guesses (tuple or None): steady-state savings and labor</span>
+<span class="sd">            supply of income group j by age, (b_sp1, n), each length S.</span>
+<span class="sd">            A household problem that does not reach a root from</span>
+<span class="sd">            ``guesses`` is retried from these values at the household's</span>
+<span class="sd">            ages (see ``_retry_root_if_failed``); None to skip that retry</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        (tuple): household solution results:</span>
@@ -1200,6 +1240,15 @@
 <span class="sd">    """</span>
     <span class="n">K0</span><span class="p">,</span> <span class="n">b_sinit</span><span class="p">,</span> <span class="n">b_splus1init</span><span class="p">,</span> <span class="n">factor</span><span class="p">,</span> <span class="n">initial_n</span> <span class="o">=</span> <span class="n">initial_values</span>
     <span class="n">guesses_b</span><span class="p">,</span> <span class="n">guesses_n</span> <span class="o">=</span> <span class="n">guesses</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">fresh_guess</span><span class="p">(</span><span class="n">ages</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Steady-state savings and labor supply at ``ages``, as a</span>
+<span class="sd">        starting point for a household problem, or None."""</span>
+        <span class="k">if</span> <span class="n">ss_guesses</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">b_ss</span><span class="p">,</span> <span class="n">n_ss</span> <span class="o">=</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">ss_guesses</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">b_ss</span><span class="p">[</span><span class="n">ages</span><span class="p">])</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">n_ss</span><span class="p">[</span><span class="n">ages</span><span class="p">])</span>
+
     <span class="n">r_p</span><span class="p">,</span> <span class="n">r</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">p_m</span><span class="p">,</span> <span class="n">BQ</span><span class="p">,</span> <span class="n">RM</span><span class="p">,</span> <span class="n">TR</span><span class="p">,</span> <span class="n">theta</span> <span class="o">=</span> <span class="n">outer_loop_vars</span><span class="p">[:</span><span class="mi">8</span><span class="p">]</span>
     <span class="n">ndc_rates</span> <span class="o">=</span> <span class="n">outer_loop_vars</span><span class="p">[</span><span class="mi">8</span><span class="p">]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">outer_loop_vars</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">8</span> <span class="k">else</span> <span class="kc">None</span>
 
@@ -1249,7 +1298,12 @@
         <span class="n">tol</span><span class="o">=</span><span class="n">MINIMIZER_TOL</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">solutions</span> <span class="o">=</span> <span class="n">_retry_root_if_failed</span><span class="p">(</span>
-        <span class="n">solutions</span><span class="p">,</span> <span class="n">firstdoughnutring</span><span class="p">,</span> <span class="n">_fdr_x0</span><span class="p">,</span> <span class="n">_fdr_args</span><span class="p">,</span> <span class="n">p</span>
+        <span class="n">solutions</span><span class="p">,</span>
+        <span class="n">firstdoughnutring</span><span class="p">,</span>
+        <span class="n">_fdr_x0</span><span class="p">,</span>
+        <span class="n">_fdr_args</span><span class="p">,</span>
+        <span class="n">p</span><span class="p">,</span>
+        <span class="n">fresh_guess</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">p</span><span class="o">.</span><span class="n">S</span> <span class="o">-</span> <span class="mi">1</span><span class="p">])),</span>
     <span class="p">)</span>
     <span class="n">b_mat</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">n_mat</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">solutions</span><span class="o">.</span><span class="n">x</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">solutions</span><span class="o">.</span><span class="n">x</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
     <span class="n">euler_errors</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">S</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">solutions</span><span class="o">.</span><span class="n">fun</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
@@ -1333,8 +1387,14 @@
         <span class="n">solutions</span> <span class="o">=</span> <span class="n">_retry_with_refreshed_pattern</span><span class="p">(</span>
             <span class="n">solutions</span><span class="p">,</span> <span class="n">twist_doughnut</span><span class="p">,</span> <span class="n">_tri_x0</span><span class="p">,</span> <span class="n">_tri_args</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">_tri_jac</span>
         <span class="p">)</span>
+        <span class="c1"># a household aged S - (s + 2) at t = 0, alive through age S - 1</span>
         <span class="n">solutions</span> <span class="o">=</span> <span class="n">_retry_root_if_failed</span><span class="p">(</span>
-            <span class="n">solutions</span><span class="p">,</span> <span class="n">twist_doughnut</span><span class="p">,</span> <span class="n">_tri_x0</span><span class="p">,</span> <span class="n">_tri_args</span><span class="p">,</span> <span class="n">p</span>
+            <span class="n">solutions</span><span class="p">,</span>
+            <span class="n">twist_doughnut</span><span class="p">,</span>
+            <span class="n">_tri_x0</span><span class="p">,</span>
+            <span class="n">_tri_args</span><span class="p">,</span>
+            <span class="n">p</span><span class="p">,</span>
+            <span class="n">fresh_guess</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">S</span> <span class="o">-</span> <span class="p">(</span><span class="n">s</span> <span class="o">+</span> <span class="mi">2</span><span class="p">)</span> <span class="o">+</span> <span class="n">ind2</span><span class="p">),</span>
         <span class="p">)</span>
 
         <span class="n">b_vec</span> <span class="o">=</span> <span class="n">solutions</span><span class="o">.</span><span class="n">x</span><span class="p">[:</span> <span class="n">s</span> <span class="o">+</span> <span class="mi">2</span><span class="p">]</span>
@@ -1427,7 +1487,12 @@
             <span class="n">solutions</span><span class="p">,</span> <span class="n">twist_doughnut</span><span class="p">,</span> <span class="n">_td_x0</span><span class="p">,</span> <span class="n">_td_args</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">_bj_jac</span>
         <span class="p">)</span>
         <span class="n">solutions</span> <span class="o">=</span> <span class="n">_retry_root_if_failed</span><span class="p">(</span>
-            <span class="n">solutions</span><span class="p">,</span> <span class="n">twist_doughnut</span><span class="p">,</span> <span class="n">_td_x0</span><span class="p">,</span> <span class="n">_td_args</span><span class="p">,</span> <span class="n">p</span>
+            <span class="n">solutions</span><span class="p">,</span>
+            <span class="n">twist_doughnut</span><span class="p">,</span>
+            <span class="n">_td_x0</span><span class="p">,</span>
+            <span class="n">_td_args</span><span class="p">,</span>
+            <span class="n">p</span><span class="p">,</span>
+            <span class="n">fresh_guess</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">S</span><span class="p">)),</span>
         <span class="p">)</span>
         <span class="n">b_vec</span> <span class="o">=</span> <span class="n">solutions</span><span class="o">.</span><span class="n">x</span><span class="p">[:</span> <span class="n">p</span><span class="o">.</span><span class="n">S</span><span class="p">]</span>
         <span class="n">b_mat</span><span class="p">[</span><span class="n">t</span> <span class="o">+</span> <span class="n">ind</span><span class="p">,</span> <span class="n">ind</span><span class="p">]</span> <span class="o">=</span> <span class="n">b_vec</span>
@@ -1553,6 +1618,16 @@
         <span class="n">b_splus1init</span><span class="p">,</span> <span class="n">ss_vars</span><span class="p">[</span><span class="s2">"b_sp1"</span><span class="p">],</span> <span class="n">p</span><span class="p">,</span> <span class="s2">"quadratic"</span>
     <span class="p">)</span>
     <span class="n">guesses_n</span> <span class="o">=</span> <span class="n">utils</span><span class="o">.</span><span class="n">get_initial_path</span><span class="p">(</span><span class="n">initial_n</span><span class="p">,</span> <span class="n">ss_vars</span><span class="p">[</span><span class="s2">"n"</span><span class="p">],</span> <span class="n">p</span><span class="p">,</span> <span class="s2">"quadratic"</span><span class="p">)</span>
+    <span class="c1"># steady-state savings and labor supply by age of each income group,</span>
+    <span class="c1"># the fresh starting points for household problems that do not reach</span>
+    <span class="c1"># a root from the previous iteration's solution</span>
+    <span class="n">ss_guesses</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="p">(</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ss_vars</span><span class="p">[</span><span class="s2">"b_sp1"</span><span class="p">])[:,</span> <span class="n">j</span><span class="p">]</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ss_vars</span><span class="p">[</span><span class="s2">"n"</span><span class="p">])[:,</span> <span class="n">j</span><span class="p">]</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span>
+        <span class="p">)</span>
+        <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">J</span><span class="p">)</span>
+    <span class="p">]</span>
     <span class="n">b_mat</span> <span class="o">=</span> <span class="n">guesses_b</span>
     <span class="n">n_mat</span> <span class="o">=</span> <span class="n">guesses_n</span>
     <span class="n">ind</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">S</span><span class="p">)</span>
@@ -1843,6 +1918,7 @@
                     <span class="n">j</span><span class="p">,</span>
                     <span class="n">ind</span><span class="p">,</span>
                     <span class="n">scattered_p_future</span><span class="p">,</span>
+                    <span class="n">ss_guesses</span><span class="p">[</span><span class="n">j</span><span class="p">],</span>
                 <span class="p">)</span>
                 <span class="n">futures</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
             <span class="k">try</span><span class="p">:</span>
@@ -1874,6 +1950,7 @@
                         <span class="n">j</span><span class="p">,</span>
                         <span class="n">ind</span><span class="p">,</span>
                         <span class="n">p</span><span class="p">,</span>
+                        <span class="n">ss_guesses</span><span class="p">[</span><span class="n">j</span><span class="p">],</span>
                     <span class="p">)</span>
                     <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">res</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
@@ -1888,6 +1965,7 @@
                     <span class="n">j</span><span class="p">,</span>
                     <span class="n">ind</span><span class="p">,</span>
                     <span class="n">p</span><span class="p">,</span>  <span class="c1"># pass the raw object directly</span>
+                    <span class="n">ss_guesses</span><span class="p">[</span><span class="n">j</span><span class="p">],</span>
                 <span class="p">)</span>
                 <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">res</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">j</span><span class="p">,</span> <span class="n">result</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">results</span><span class="p">):</span>
@@ -2835,8 +2913,8 @@
   </div>
   
   <!-- Scripts loaded after <body> so the DOM is not blocked -->
-  <script defer src="../../_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
-<script defer src="../../_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+  <script defer src="../../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08"></script>
+<script defer src="../../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08"></script>
 
   <footer class="bd-footer">
 <div class="bd-footer__inner bd-page-width">
@@ -2859,7 +2937,7 @@
         <div class="footer-item">
 <p class="theme-version">
   <!-- # L10n: Setting the PST URL as an argument as this does not need to be localized -->
-  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.24.0.
+  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.25.0.
 </p></div>
       
     </div>
