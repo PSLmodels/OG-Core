@@ -26,7 +26,7 @@ The production side of the `OG-Core` model is populated by $M$ industries indexe
     Y_{m,t} = Z_{m,t} (K_{m,t})^{\gamma_m} (K_{g,m,t})^{\gamma_{g,m}}(e^{g_y t}L_{m,t})^{1-\gamma_m-\gamma_{g,m}} \quad\forall m,t \quad\text{for}\quad \varepsilon_m=1
   ```
 
-Industry $M$ in the model is unique in two respects.  First, we will define industry $M$ goods as the numeraire in OG_Core.  Therefore, all quantities are in terms of industry $M$ goods and all prices are relative to the price of a unit of industry $M$ goods.  Second, the model solution is greatly simplified if just one production industry produces capital goods.  The assumption in OG-Core is that industry $M$ is the only industry producing capital goods (though industry $M$ goods can also be used for consumption).
+Industry $M$ in the model is unique in two respects. First, we define industry $M$ goods as the numeraire in OG-Core. Therefore, all prices are relative to the price of a unit of industry $M$ goods. Second, industry $M$ is the only industry producing private capital goods. Household consumption goods, government consumption goods, and infrastructure investment goods may each combine output from all $M$ industries through the input-output matrix.
 
 (EqFirmsFOC)=
 ## Optimality Conditions
@@ -125,6 +125,6 @@ Industry $M$ in the model is unique in two respects.  First, we will define indu
 
   [^Kg0_case]: It is important to note a special case of the Cobb-Douglas ($\varepsilon_m=1$) production function that we have to manually restrict. The inputs of production of private capital $K_{m,t}$ and labor $L_{m,t}$ are endogenous and have characteristics of the model that naturally bound them away from zero. But public capital $K_{g,m,t}$, although it is a function of endogenous variables in {eq}`EqUnbalGBC_Igt` and {eq}`EqUnbalGBC_Igmt`, can be exogenously set to zero as a policy parameter choice by setting $\alpha_{I,t}=0$ or $\alpha_{I,m,t}=0$. In the Cobb-Douglas case of the production function $\varepsilon_m=1$ {eq}`EqFirmsCDprodfun`, $K_{g,m,t}=0$ would zero out production and break the model. In the case when $\varepsilon_m=1$ and $K_{g,m,t}=0$, we set $\gamma_{g,m}=0$, thereby restricting the production function to only depend on private capital $K_{m,t}$ and labor $L_{m,t}$. This necessary restriction limits us from performing experiments in the model of the effect of changing $K_{g,m,t}=0$ to $K_{g,m,t}>0$ or vice versa in the $\varepsilon_m=1$ case.
 
-  [^delta_M]: Because we are assuming that only the output of the $M$th industry can be used for investment, government spending, or government debt, and because that industry's output is the numeraire, the only depreciation rate that matters or can be nonzero is that of the $M$th industry $\delta_{M,t}$.
+  [^delta_M]: Because we are assuming that only the output of the $M$th industry can be used for private investment or government debt, and because that industry's output is the numeraire, the only depreciation rate that matters or can be nonzero is that of the $M$th industry $\delta_{M,t}$.
 
   [^MPfactors]: See Section {ref}`SecAppDerivCES` of the {ref}`Chap_Deriv` Chapter for the derivations of the marginal product of private capital $MPK_{m,t}$, marginal product of public capital $MPk_{g,m,t}$, and marginal product of labor $MPL_{m,t}$.
