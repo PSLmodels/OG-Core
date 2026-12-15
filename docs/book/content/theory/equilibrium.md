@@ -34,7 +34,7 @@ name: FigHHjacSparsity
 Sparsity pattern of the household equation Jacobian, at $S = 12$. Left: the standard finite-difference solve treats every entry of the $2S\times 2S$ matrix as live ($(2S)^2 = 576$ entries). Right: the actual structure---each Euler equation depends only on a household's own age and its immediate neighbors, leaving most entries zero (92 of 576 here; 636 of 25{,}600 at the default $S = 80$).
 ```
 
-The steady-state solution method for each of the cases above is associated with a solution method that has a subset of the following outer-loop variables $\Bigl\{\bar{r}_p, \bar{r}, \bar{w}, \{\bar{p}_m\}_{m=1}^{M-1}, \bar{Y}, \overline{BQ}, \bar{G}, \overline{TR}, factor\Bigr\}$. Government consumption $\bar{G}$ is included only when industries other than the numeraire industry $M$ supply government consumption ($\pi_{I+1,m}>0$ for some $m<M$, see {eq}`EqHH_pi`), because its value implied by the government budget constraint must then be consistent with the value used to determine those industries' output. When industry $M$ supplies all of it, $\bar{G}$ does not affect the output of the other industries and is not a solver unknown.
+The steady-state solution method for each of the cases above is associated with a solution method that has a subset of the following outer-loop variables $\Bigl\{\bar{r}_p, \bar{r}, \bar{w}, \{\bar{p}_m\}_{m=1}^{M-1}, \bar{Y}, \overline{BQ}, \bar{G}, \overline{TR}, factor\Bigr\}$. Government consumption $\bar{G}$ is included only when industries other than industry $M$ supply government consumption ($\pi_{I+1,m}>0$ for some $m<M$, see {eq}`EqHH_pi`), because its value implied by the government budget constraint must then be consistent with the value used to determine those industries' output. When industry $M$ supplies all of it, $\bar{G}$ does not affect the output of the other industries and is not a solver unknown. For the same reason, foreign-owned capital $\bar{K}^f$ is also an outer-loop variable when industries other than $M$ make private capital goods ($\pi_{I+3,m}>0$ for some $m<M$) and $\bar{\zeta}_K>0$: foreigners' investment is then demand for those industries' output.
 
 
 (SecEqlbSSdef)=
@@ -53,7 +53,7 @@ A non-autarkic stationary steady-state equilibrium in the `OG-Core` model is def
 2. households optimize according to {eq}`EqStnrz_eul_n`, {eq}`EqStnrz_eul_b`, {eq}`EqStnrz_eul_bS`, and {eq}`EqStnrz_cmDem2`,
 3. firms in each industry optimize according to {eq}`EqStnrzFOC_L` and {eq}`EqStnrzFOC_K`,
 4. government activity behaves according to {eq}`EqUnbalGBC_rate_wedge`, {eq}`EqStnrzGovBC`, {eq}`EqStnrz_rate_p`, and {eq}`EqStnrzClosureRule_Gt`, and
-5. markets clear according to {eq}`EqStnrzMarkClrLab`, {eq}`EqStnrz_DtDdDf`, {eq}`EqStnrz_KtKdKf`, {eq}`EqStnrzMarkClrGoods_Mm1`, {eq}`EqStnrzMarkClrGoods_M`, and {eq}`EqStnrzMarkClrBQ`.
+5. markets clear according to {eq}`EqStnrzMarkClrLab`, {eq}`EqStnrz_DtDdDf`, {eq}`EqStnrz_KtKdKf`, {eq}`EqStnrzMarkClrGoods_Mm1`, {eq}`EqStnrzMarkClrGoods_M` (or {eq}`EqStnrzMarkClrGoods_Mm1_K` and {eq}`EqStnrzMarkClrGoods_M_K` with the capital-goods row of the input-output matrix), and {eq}`EqStnrzMarkClrBQ`.
 
 ```
 
@@ -67,7 +67,7 @@ The computational algorithm for solving for the steady-state follows the steps b
 
 1. Use the techniques from Section {ref}`SecDemogPopSSTP` to solve for the steady-state population distribution vector $\boldsymbol{\bar{\omega}}$ and steady-state growth rate $\bar{g}_n$ of the exogenous population process.
 
-2. Choose an initial guess for the values of the steady-state interest rate (the after-tax marginal product of capital) $\bar{r}^i$, wage rate $\bar{w}^i$, portfolio rate of return $\bar{r}_p^i$, output prices $\{\bar{p}_m^i\}_{m=1}^{M-1}$ (note that $\bar{p}_M=1$ since it is the numeraire good), GDP $\bar{Y}^i$, total bequests $\overline{BQ}^{\,i}$, government consumption $\bar{G}^i$ (when industries other than $M$ supply it), total household transfers $\overline{TR}^{\,i}$, and income multiplier $factor^i$, where superscript $i$ is the iteration number. Thus, for the default baseline specification, the tuple of general-equilibrium variables is $\Bigl\{\bar{r}_p^i, \bar{r}^i, \bar{w}^i, \{\bar{p}_m^i\}_{m=1}^{M-1}, \bar{Y}^i, \overline{BQ}^i, \overline{TR}^i, factor^i\Bigr\}$, with $\bar{G}^i$ added when industries other than $M$ supply government consumption.
+2. Choose an initial guess for the values of the steady-state interest rate (the after-tax marginal product of capital) $\bar{r}^i$, wage rate $\bar{w}^i$, portfolio rate of return $\bar{r}_p^i$, output prices $\{\bar{p}_m^i\}_{m=1}^{M-1}$ (prices are normalized so that the numeraire costs one: $\bar{p}_M=1$ by default, or $\sum_{m=1}^M\pi_{I+3,m}\bar{p}_m=1$ when several industries make the capital good), GDP $\bar{Y}^i$, total bequests $\overline{BQ}^{\,i}$, government consumption $\bar{G}^i$ (when industries other than $M$ supply it), total household transfers $\overline{TR}^{\,i}$, and income multiplier $factor^i$, where superscript $i$ is the iteration number. Thus, for the default baseline specification, the tuple of general-equilibrium variables is $\Bigl\{\bar{r}_p^i, \bar{r}^i, \bar{w}^i, \{\bar{p}_m^i\}_{m=1}^{M-1}, \bar{Y}^i, \overline{BQ}^i, \overline{TR}^i, factor^i\Bigr\}$, with $\bar{G}^i$ added when industries other than $M$ supply government consumption.
 
     1. Given $\{\bar{p}_m^i\}_{m=1}^{M-1}$, find the prices of consumption goods $\{\bar{p}_i\}_{i=1}^I$ using {eq}`EqHH_pi2`. The two optional government rows of the input-output matrix $\Pi$ similarly determine the price of government consumption, $\bar{p}_g=\sum_{m=1}^M \pi_{I+1,m}\bar{p}_m$, and the price of infrastructure investment, $\bar{p}_{I_g}=\sum_{m=1}^M \pi_{I+2,m}\bar{p}_m$.
     2. From the prices of consumption goods, determine the price of the composite consumption good, $\bar{p}$, using equation {eq}`EqCompPnorm2`.
@@ -134,10 +134,11 @@ The computational algorithm for solving for the steady-state follows the steps b
            :label: EqSS_Ym_IO
              \bar{Y}_m = \sum_{i=1}^I \pi_{i,m}\bar{C}_i
              + \pi_{I+1,m}\bar{G}
-             + \pi_{I+2,m}\bar{I}_g.
+             + \pi_{I+2,m}\bar{I}_g
+             + \pi_{I+3,m}\bar{I}_M.
            ```
 
-           Thus, any of the first $M-1$ industries may supply inputs to household consumption, government consumption, and infrastructure investment. The corresponding IO shares may be zero; they are not restricted to the numeraire industry.
+           Thus, any of the first $M-1$ industries may supply inputs to household consumption, government consumption, infrastructure investment and, with the optional last row of the input-output matrix, private investment $\bar{I}_M$ (domestic and foreign-owned, {eq}`EqStnrzMarkClrGoods_IMt`; otherwise $\pi_{I+3,m}=0$ for $m<M$). The corresponding IO shares may be zero; they are not restricted to industry $M$.
         2. At an interest rate $\bar{r}$ and wage $\bar{w}$, the ratio of the firms' FOCs for capital and labor, {eq}`EqStnrzFOC_K` and {eq}`EqStnrzFOC_L`, gives the capital-labor ratio: $\frac{\bar{K}_m}{\bar{L}_m} = \frac{\gamma_m}{1-\gamma_m-\gamma_{g,m}}\left[\frac{\bar{w}\left(1 - \bar{\tau}^{corp}_m\right)}{\bar{r} +\bar{\delta}_M - \bar{\tau}^{corp}_m\bar{\delta}^{\tau}_m - \bar{\tau}^{inv}_m\bar{\delta}_M}\right]^{\varepsilon_m}$
         3. Labor demand can be found from the production function:
            ```{math}
@@ -161,7 +162,7 @@ The computational algorithm for solving for the steady-state follows the steps b
             3.  Aggregate capital supply is then determined as $\bar{K} = \bar{K}^{d} + \bar{K}^{f}$.
         4.  $\bar{K}_M = \bar{K} - \sum_{m=1}^{M-1}\bar{K}_{m}$
         5.  Use the factor demands and $\bar{K}_g$ in the production function for industry $M$ to find $\bar{Y}_M$.
-        6.  Find the interest rate and wage at which industry $M$'s FOCs {eq}`EqStnrzFOC_K` and {eq}`EqStnrzFOC_L`, with $\bar{p}_M=1$, give back the $\bar{r}$ and $\bar{w}$ used in steps 16 and 17. Starting from $\bar{r}^i$ and $\bar{w}^i$, steps 16 and 17 are repeated by Newton's method in $(\bar{r}, \log\bar{w})$. Industry $M$'s FOCs and every industry's capital-labor ratio then hold, the labor and capital markets clear, and the prices $\bar{p}_m$ found in step 3.6 make every industry's FOCs hold. These are the updated values $\bar{r}^{i'}$ and $\bar{w}^{i'}$. If $\bar{\zeta}_K=1$, the interest rate is the world interest rate and industry $M$'s capital is what remains of the capital demand at that rate, as before, so its capital FOC is not imposed.[^firm_block_note]
+        6.  Find the interest rate and wage at which industry $M$'s FOCs {eq}`EqStnrzFOC_K` and {eq}`EqStnrzFOC_L`, at industry $M$'s price $\bar{p}_M$ (one unless the capital good is the numeraire), give back the $\bar{r}$ and $\bar{w}$ used in steps 16 and 17. Starting from $\bar{r}^i$ and $\bar{w}^i$, steps 16 and 17 are repeated by Newton's method in $(\bar{r}, \log\bar{w})$. Industry $M$'s FOCs and every industry's capital-labor ratio then hold, the labor and capital markets clear, and the prices $\bar{p}_m$ found in step 3.6 make every industry's FOCs hold. These are the updated values $\bar{r}^{i'}$ and $\bar{w}^{i'}$. If $\bar{\zeta}_K=1$, the interest rate is the world interest rate and industry $M$'s capital is what remains of the capital demand at that rate, as before, so its capital FOC is not imposed.[^firm_block_note]
     18. Find an updated value for GDP, $\bar{Y}^{i'} = \sum_{m=1}^{M} \bar{p}_m\bar{Y}_m$ using {eq}`EqStnrzNomGDP`.
     19. Find a updated values for $\bar{I}_{g}^{i'}$ and $\bar{K}_g^{i'}$ using  $\bar{Y}^{i'}$ and equations {eq}`EqStnrz_Igt` and {eq}`EqStnrz_Kgmt`
 3. Given updated inner-loop values based on the initial guesses for the general-equilibrium variables, solve for updated values $\Bigl\{\bar{r}_p^{i'}, \bar{r}^{i'}, \bar{w}^{i'}, \{\bar{p}_m^{i'}\}_{m=1}^{M-1}, \bar{Y}^{i'}, \overline{BQ}^{i'}, \bar{G}^{i'}, \overline{TR}^{i'}, factor^{i'}\Bigr\}$ using the remaining equations:
@@ -225,7 +226,7 @@ The computational algorithm for solving for the steady-state follows the steps b
            \end{aligned}
            ```
 
-        3. In the default baseline case the outer loop has the variables of the tuple in step 2 (with scalar aggregate bequests), and one more, $\bar{G}$, when industries other than $M$ supply government consumption. We use a multidimensional root finder to set the corresponding errors to zero. Alternative closures omit or replace some elements of this tuple.
+        3. In the default baseline case the outer loop has the variables of the tuple in step 2 (with scalar aggregate bequests), and one more, $\bar{G}$, when industries other than $M$ supply government consumption, and another, $\bar{K}^f$, when they make private capital goods and $\bar{\zeta}_K>0$. We use a multidimensional root finder to set the corresponding errors to zero. Alternative closures omit or replace some elements of this tuple.
 
 Under alternative model configurations, the solution algorithm changes slightly.  For example, when `baseline = False`, one need not solve for the $factor$, as it is determined in the baseline model solution.  When `budget_balance = True`, the guess of $\overline{TR}$ in the outer loop is replaced by the guess of $\bar{Y}$ and transfers are determined a residual from the government budget constraint given revenues and other spending policy.  When `baseline_spending = True`, $\overline{TR}$ is determined from the baseline model solution and not updated in the outer loop described above.  In this case, $\bar{Y}$ becomes an outer loop variable.
 
@@ -332,7 +333,7 @@ Under alternative model configurations, the solution algorithm changes slightly.
   2. Households optimize according to {eq}`EqStnrz_eul_n`, {eq}`EqStnrz_eul_b`, and {eq}`EqStnrz_eul_bS`,
   3. Firms optimize according to {eq}`EqStnrzFOC_L` and {eq}`EqStnrzFOC_K`,
   4. Government activity behaves according to {eq}`EqUnbalGBC_rate_wedge`, {eq}`EqStnrzGovBC`, {eq}`EqStnrz_rate_p`, and {eq}`EqStnrzClosureRule_Gt`, and
-  5. Markets clear according to {eq}`EqStnrzMarkClrGoods_Mm1`, {eq}`EqStnrzMarkClrLab`, {eq}`EqStnrz_DtDdDf`, {eq}`EqStnrz_KtKdKf`, and {eq}`EqStnrzMarkClrBQ`.
+  5. Markets clear according to {eq}`EqStnrzMarkClrGoods_Mm1` (or {eq}`EqStnrzMarkClrGoods_Mm1_K` with the capital-goods row of the input-output matrix), {eq}`EqStnrzMarkClrLab`, {eq}`EqStnrz_DtDdDf`, {eq}`EqStnrz_KtKdKf`, and {eq}`EqStnrzMarkClrBQ`.
 
   ```
 
@@ -383,10 +384,11 @@ The stationary non-steady state (transition path) solution algorithm has followi
        :label: EqTPI_Ym_IO
          \hat{Y}_{m,t}=\sum_{i=1}^I \pi_{i,m}\hat{C}_{i,t}
          +\pi_{I+1,m}\hat{G}_t
-         +\pi_{I+2,m}\hat{I}_{g,t}.
+         +\pi_{I+2,m}\hat{I}_{g,t}
+         +\pi_{I+3,m}\hat{I}_{M,t}.
        ```
 
-       Hence the first $M-1$ industries, as well as industry $M$, may produce inputs used for government consumption and infrastructure investment.
+       Hence the first $M-1$ industries, as well as industry $M$, may produce inputs used for government consumption, infrastructure investment and, with the optional last row of the input-output matrix, private investment $\hat{I}_{M,t}$ (domestic and foreign-owned, {eq}`EqStnrzMarkClrGoods_IMt`; otherwise $\pi_{I+3,m}=0$ for $m<M$).
     2. At an interest rate $r_t$ and wage $\hat{w}_t$, the ratio of the firms' FOCs for capital and labor gives the capital-labor ratio: $\frac{\hat{K}_{m,t}}{\hat{L}_{m,t}} = \frac{\gamma_m}{1-\gamma_m-\gamma_{g,m}}\left[\frac{\hat{w}_t(1-\tau^{corp}_{m,t})}{r_t + \delta_{M,t} - \tau^{corp}_{m,t}\delta^{\tau}_{m,t} - \tau^{inv}_{m,t}\delta_{M,t}}\right]^{\varepsilon_m}$
     3. Labor demand can be found from the production function:
 
@@ -413,7 +415,7 @@ The stationary non-steady state (transition path) solution algorithm has followi
      6. Aggregate capital supply is then determined as $\hat{K}_t^{i'} = \hat{K}_t^{d,i} + \hat{K}_t^{f,i}$.
      7. $\hat{K}_{M,t} = \hat{K}_t^{i'} - \sum_{m=1}^{M-1}\hat{K}_{m,t}$
      8. Use the factor demands and $\hat{K}_{g,t}$ in the production function for industry $M$ to find $\hat{Y}_{M,t}$
-     9. Find the interest rate and wage at which industry $M$'s FOCs {eq}`EqStnrzFOC_K` and {eq}`EqStnrzFOC_L`, with $p_{M,t}=1$, give back the $r_t$ and $\hat{w}_t$ used in steps 17 and 18, together with a scale $\kappa_t$ of consumption: industries $m<M$ produce the output in {eq}`EqTPI_Ym_IO` with consumption scaled, $\hat{Y}_{m,t}+(\kappa_t-1)\hat{C}_{m,t}$, and industry $M$'s output must equal the demand for it, $\hat{Y}_{M,t}=\kappa_t\hat{C}_{M,t}+\hat{Y}^{other}_{M,t}$, where $\hat{Y}^{other}_{M,t}$ is the rest of the demand for industry $M$'s output in the resource constraint: domestic investment, industry $M$'s shares of government consumption and infrastructure investment, and net capital outflows (which include foreign investment), less remittances and foreign aid. Its path is an outer-loop guess, which starts at the steady state and is updated with the other outer-loop variables from the value each iteration implies; its distance from that value counts toward convergence (step 22). Starting from $r_t^i$, $\hat{w}_t^i$ and $\kappa_t=1$, steps 17 and 18 are repeated by Newton's method in $(r_t, \log\hat{w}_t, \kappa_t)$, each period separately. Industry $M$'s FOCs and every industry's capital-labor ratio then hold, and the labor and capital markets clear; the prices $p_{m,t}$ found in step 21.6 make every industry's FOCs hold. If $\zeta_{K,t}=1$, the interest rate is the world interest rate and industry $M$'s capital is what remains of the capital demand at that rate, as before. These are the updated values $r_t^{i'}$ and $\hat{w}_t^{i'}$. At the equilibrium the goods markets clear with the households' consumption, so $\kappa_t=1$; during the iteration, labor and capital beyond what the guessed demand needs are used by every industry, as the households who earn the extra income would spend it.[^static_eq_note]
+     9. Find the interest rate and wage at which industry $M$'s FOCs {eq}`EqStnrzFOC_K` and {eq}`EqStnrzFOC_L`, at industry $M$'s price $p_{M,t}$ (one unless the capital good is the numeraire), give back the $r_t$ and $\hat{w}_t$ used in steps 17 and 18, together with a scale $\kappa_t$ of consumption: industries $m<M$ produce the output in {eq}`EqTPI_Ym_IO` with consumption scaled, $\hat{Y}_{m,t}+(\kappa_t-1)\hat{C}_{m,t}$, and industry $M$'s output must equal the demand for it, $\hat{Y}_{M,t}=\kappa_t\hat{C}_{M,t}+\hat{Y}^{other}_{M,t}$, where $\hat{Y}^{other}_{M,t}$ is the rest of the demand for industry $M$'s output in the resource constraint: domestic investment, industry $M$'s shares of government consumption and infrastructure investment, and net capital outflows (which include foreign investment), less remittances and foreign aid (with the capital-goods row, as in {eq}`EqStnrzMarkClrGoods_M_K`). Its path is an outer-loop guess, which starts at the steady state and is updated with the other outer-loop variables from the value each iteration implies; its distance from that value counts toward convergence (step 22). So is the path of foreign-owned capital $\hat{K}^f_t$ when it is a steady-state unknown. Starting from $r_t^i$, $\hat{w}_t^i$ and $\kappa_t=1$, steps 17 and 18 are repeated by Newton's method in $(r_t, \log\hat{w}_t, \kappa_t)$, each period separately. Industry $M$'s FOCs and every industry's capital-labor ratio then hold, and the labor and capital markets clear; the prices $p_{m,t}$ found in step 21.6 make every industry's FOCs hold. If $\zeta_{K,t}=1$, the interest rate is the world interest rate and industry $M$'s capital is what remains of the capital demand at that rate, as before. These are the updated values $r_t^{i'}$ and $\hat{w}_t^{i'}$. At the equilibrium the goods markets clear with the households' consumption, so $\kappa_t=1$; during the iteration, labor and capital beyond what the guessed demand needs are used by every industry, as the households who earn the extra income would spend it.[^static_eq_note]
 19. Find an updated path for GDP, $\hat{Y}_t^{i'} = \sum_{m=1}^{M} p_{m,t} \hat{Y}_{m,t}$
 20. Find a updated path for $\hat{I}_{g,t}$ and $\hat{K}_{g,t}$ using  $\hat{Y}_t^{i'}$, equations {eq}`EqStnrz_Igt` and {eq}`EqStnrz_Kgmt`
 21. Given updated inner-loop values, solve for updated general-equilibrium paths $\{r_{p,t}^{i'}, r_t^{i'}, \hat{w}_t^{i'}, \boldsymbol{p}_t^{i'}, \hat{BQ}_t^{i'}, \hat{G}_t^{i'}, \hat{TR}_t^{i'}\}$ using the remaining equations (for all periods $t$ in the transition path):
@@ -437,12 +439,13 @@ The stationary non-steady state (transition path) solution algorithm has followi
      6. $error_{tr} = \left\{\frac{\hat{TR}_{t}^{\,i'} - \hat{TR}_{t}^{\,i}}{\hat{TR}_{t}^{\,i}}\right\}_{t=0}^{T}$
      7. $error_G = \left\{\frac{|\hat{G}_{t}^{\,i'}-\hat{G}_{t}^{\,i}|}{\max\left(|\hat{G}_{t}^{\,i'}|,|\hat{G}_{t}^{\,i}|,1\right)}\right\}_{t=0}^{T}$
      8. $error_{Y^{other}} = max\left\{\frac{|\hat{Y}_{M,t}^{other,i'} - \hat{Y}_{M,t}^{other,i}|}{\max(|\hat{Y}_{M,t}^{other,i'}|, |\hat{Y}_{M,t}^{other,i}|, 1)}\right\}_{t=0}^{T}$
+     9. $error_{K^f} = max\left\{\frac{|\hat{K}_{t}^{f,i'} - \hat{K}_{t}^{f,i}|}{\max(|\hat{K}_{t}^{f,i'}|, |\hat{K}_{t}^{f,i}|, 1)}\right\}_{t=0}^{T}$
 
-     The error $error_G$ is used only when industries other than $M$ supply government consumption, and $error_{Y^{other}}$, for the guess in step 18.9, only with several industries.
+     The error $error_G$ is used only when industries other than $M$ supply government consumption, $error_{Y^{other}}$, for the guess in step 18.9, only with several industries, and $error_{K^f}$ only when industries other than $M$ make private capital goods and foreigners hold capital.
 
-23. If the maximum absolute error among the general-equilibrium paths, including $error_G$ and $error_{Y^{other}}$ when they are used, is greater than the small positive tolerance $toler_{tpi,out}$, update the iterated paths and repeat steps (3) through (23).
+23. If the maximum absolute error among the general-equilibrium paths, including $error_G$, $error_{Y^{other}}$ and $error_{K^f}$ when they are used, is greater than the small positive tolerance $toler_{tpi,out}$, update the iterated paths and repeat steps (3) through (23).
 
-When industries other than $M$ supply government consumption, the guessed path of $G_t$ is updated with the other paths: by the damped update shown below, or together with them under an accelerated update. So is the guessed path of $\hat{Y}^{other}_{M,t}$ with several industries.
+When industries other than $M$ supply government consumption, the guessed path of $G_t$ is updated with the other paths: by the damped update shown below, or together with them under an accelerated update. So are the guessed paths of $\hat{Y}^{other}_{M,t}$ and $\hat{K}^f_t$ when they are used.
 
   $$
    \begin{aligned}
@@ -452,7 +455,7 @@ When industries other than $M$ supply government consumption, the guessed path o
    \end{aligned}
   $$
 
-24. If the maximum absolute error among the general-equilibrium paths, including $error_G$ and $error_{Y^{other}}$ when they are used, is less-than-or-equal-to $toler_{tpi,out}$ in every period, then the non-steady-state equilibrium has been found.
+24. If the maximum absolute error among the general-equilibrium paths, including $error_G$, $error_{Y^{other}}$ and $error_{K^f}$ when they are used, is less-than-or-equal-to $toler_{tpi,out}$ in every period, then the non-steady-state equilibrium has been found.
 
     1. Make sure that every industry resource constraint, including the input-output demands for government consumption and infrastructure goods, is satisfied in each period. With several industries, the firm block imposes industry $M$'s condition at the guessed $\hat{Y}^{other}_{M,t}$, so this checks that the guess has converged and $\kappa_t=1$.
     2. Make sure that the government budget constraint {eq}`EqStnrzGovBC` binds in every period.

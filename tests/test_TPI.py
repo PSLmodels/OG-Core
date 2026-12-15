@@ -1535,6 +1535,46 @@ def test_run_TPI_government_from_industries(tmpdir):
     )
 
 
+@pytest.mark.local
+@pytest.mark.parametrize("zeta_K", [0.0, 0.1], ids=["closed", "partly open"])
+def test_run_TPI_capital_from_industries(tmpdir, zeta_K):
+    """
+    With private capital goods made by several industries, the transition
+    path converges with the Anderson outer loop; every industry's goods
+    market clears in every period (including industry M's: the Walras
+    check), and the capital good is the numeraire in every period.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(M3_GOV_TPI)
+    test_params["zeta_K"] = [zeta_K]
+    test_params["io_matrix"] = test_params["io_matrix"] + [[0.1, 0.3, 0.6]]
+    # solve tightly, beyond the 35 iterations of the small test
+    # configuration, so the check on the goods markets is meaningful
+    test_params["maxiter"] = 250
+    test_params["mindist_TPI"] = 1e-5
+    p.update_specifications(test_params)
+    assert p.K_from_industries
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    TPI.ENFORCE_SOLUTION_CHECKS = True
+    ss_outputs = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss_outputs, f)
+    tpi = TPI.run_TPI(p, client=None)
+    rc = np.abs(np.asarray(tpi["resource_constraint_error"])[: p.T - 1])
+    assert rc.max() < p.RC_TPI
+    # the capital good is the numeraire in every period
+    p_m = np.asarray(tpi["p_m"])[: p.T]
+    assert np.allclose(p_m @ np.array([0.1, 0.3, 0.6]), 1.0)
+
+
 class _ReachedTPILoop(Exception):
     """Sentinel raised in place of the household inner loop."""
 

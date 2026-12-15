@@ -6,7 +6,7 @@ The previous chapters derive all the equations necessary to solve for the steady
 {numref}`TabStnrzStatVars` lists the definitions of stationary versions of all the endogenous variables. Variables with a ``$\:\,\hat{}\,\:$'' signify stationary variables. The first column of variables are growing at the productivity growth rate $g_y$. These variables are most closely associated with individual variables. The second column of variables are growing at the population growth rate $\tilde{g}_{n,t}$. These variables are most closely associated with population values. The third column of variables are growing at both the productivity growth rate $g_y$ and the population growth rate $\tilde{g}_{n,t}$. These variables are most closely associated with aggregate variables. The last column shows that the interest rates $r_t$, $r_{p,t}$ and $r_{gov,t}$, and household labor supply $n_{j,s,t}$ are already stationary.
 
 
-```{list-table} **Stationary variable definitions.** Note: The interest rate $r_t$ in firm first order condition is already stationary because $Y_{m,t}$ and $K_{m,t}$ grow at the same rate and $p_{m,t}$ is stationary. Household labor supply $n_{j,s,t}\in[0,\tilde{l}]$ is stationary.
+```{list-table} **Stationary variable definitions.** Note: The interest rate $r_t$ in firm first order condition is already stationary because $Y_{m,t}$ and $K_{m,t}$ grow at the same rate and $p_{m,t}$ is stationary. Household labor supply $n_{j,s,t}\in[0,\tilde{l}]$ is stationary. Prices are relative to the price of the numeraire, $\tilde{p}_{K,t}$ (see {eq}`EqPmPcompNormDef`).
 :header-rows: 2
 :name: TabStnrzStatVars
 * - **Sources of growth**
@@ -40,15 +40,15 @@ The previous chapters derive all the equations necessary to solve for the steady
 * - $\hat{ubi}_{j,s,t}\equiv\frac{ubi_{j,s,t}}{e^{g_y t}}$
   -
   - $\hat{TR}_t\equiv\frac{TR_t}{e^{g_y t}\tilde{N}_t}$
-  - $p_{i,t} \equiv \frac{\tilde{p}_{i,t}}{\tilde{p}_{M,t}}$
+  - $p_{i,t} \equiv \frac{\tilde{p}_{i,t}}{\tilde{p}_{K,t}}$
 * - $\hat{T}_{j,s,t}\equiv \frac{T_{j,s,t}}{e^{g_y t}}$
   -
   - $\hat{UBI}_t\equiv\frac{UBI_t}{e^{g_y t}\tilde{N}_t}$
-  - $p_t \equiv \frac{\tilde{p}_t}{\tilde{p}_{M,t}}$
+  - $p_t \equiv \frac{\tilde{p}_t}{\tilde{p}_{K,t}}$
 * - $\hat{w}_t\equiv \frac{w_t}{e^{g_y t}}$
   -
   - $\hat{D}_t\equiv\frac{D_t}{e^{g_y t}\tilde{N}_t}$
-  - $p_{m,t} \equiv \frac{\tilde{p}_{m,t}}{\tilde{p}_{M,t}}$
+  - $p_{m,t} \equiv \frac{\tilde{p}_{m,t}}{\tilde{p}_{K,t}}$
 * - $\hat{rm}_{j,s,t} \equiv \frac{rm_{j,s,t}}{e^{g_y t}}$
   -
   - $\hat{RM}_t \equiv \frac{RM_t}{e^{g_y t}\tilde{N}_t}$
@@ -505,7 +505,7 @@ Stationarized pension amount derivative:
   :label: EqStnrzMarkClrGoods_M
   \begin{aligned}
     \hat{Y}_{M,t} &= \hat{C}_{M,t} + \pi_{I+1,M}\hat{G}_t + \pi_{I+2,M}\hat{I}_{g,t} + \hat{I}_{M,t} + r_{p,t} \hat{K}^f_t + r_{p,t}\hat{D}^f_t ... \\
-    &\quad - \Bigl(e^{g_y}\bigl[1 + \tilde{g}_{n,t+1}\bigr]\hat{K}^f_{t+1} - \hat{K}^f_t\Bigr) - \Bigl(e^{g_y}\bigl[1 + \tilde{g}_{n,t+1}\bigr]\hat{D}^f_{t+1} - \hat{D}^f_t\Bigr) - \hat{RM}_t \quad\forall t
+    &\quad - \Bigl(e^{g_y}\bigl[1 + \tilde{g}_{n,t+1}\bigr]\hat{K}^f_{t+1} - \hat{K}^f_t\Bigr) - \Bigl(e^{g_y}\bigl[1 + \tilde{g}_{n,t+1}\bigr]\hat{D}^f_{t+1} - \hat{D}^f_t\Bigr) - \hat{RM}_t - \hat{FA}_t \quad\forall t
   \end{aligned}
   ```
   where
@@ -520,6 +520,19 @@ Stationarized pension amount derivative:
     \hat{I}_{M,t} &\equiv e^{g_y}\bigl(1 + \tilde{g}_{n,t+1}\bigr)\sum_{m=1}^M \hat{K}_{m,t+1} - (1 - \delta_{M,t})\sum_{m=1}^M \hat{K}_{m,t} \quad\forall t \\
     &= e^{g_y}\bigl(1 + \tilde{g}_{n,t+1}\bigr)\hat{K}_{t+1} - (1 - \delta_{M,t})\hat{K}_t \\
     &= e^{g_y}\bigl(1 + \tilde{g}_{n,t+1}\bigr)(\hat{K}^d_{t+1} + \hat{K}^f_{t+1}) - (1 - \delta_{M,t})(\hat{K}^d_t + \hat{K}^f_t)
+  \end{aligned}
+  ```
+
+  With the capital-goods row of the input-output matrix, {eq}`EqMarkClrGoods_Mm1_K` and {eq}`EqMarkClrGoods_M_K` are stationarized the same way:
+  ```{math}
+  :label: EqStnrzMarkClrGoods_Mm1_K
+    \hat{Y}_{m,t} = \hat{C}_{m,t} + \pi_{I+1,m}\hat{G}_t + \pi_{I+2,m}\hat{I}_{g,t} + \pi_{I+3,m}\hat{I}_{M,t} \quad\forall t \quad\text{and}\quad m=1,2,...M-1
+  ```
+  ```{math}
+  :label: EqStnrzMarkClrGoods_M_K
+  \begin{aligned}
+    \hat{Y}_{M,t} &= \hat{C}_{M,t} + \pi_{I+1,M}\hat{G}_t + \pi_{I+2,M}\hat{I}_{g,t} + \pi_{I+3,M}\hat{I}_{M,t} + \frac{1}{p_{M,t}}\Bigl[r_{p,t} \hat{K}^f_t + r_{p,t}\hat{D}^f_t ... \\
+    &\quad - \Bigl(e^{g_y}\bigl[1 + \tilde{g}_{n,t+1}\bigr]\hat{K}^f_{t+1} - \hat{K}^f_t\Bigr) - \Bigl(e^{g_y}\bigl[1 + \tilde{g}_{n,t+1}\bigr]\hat{D}^f_{t+1} - \hat{D}^f_t\Bigr) - \hat{RM}_t - \hat{FA}_t\Bigr] \quad\forall t
   \end{aligned}
   ```
 

@@ -71,7 +71,7 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0, p_g=None, p_Ig=None):
             budget constraint wherever tax revenue $\hat{Rev}_t$ does
         p_g (array_like): price of the government consumption good
             over the time path, $p_{g,t}$; None (the default) means one
-            in every period, as when industry M supplies all of it
+            in every period, as when the numeraire good supplies all of it
         p_Ig (array_like): price of the public infrastructure
             investment good over the time path, $p_{I_g,t}$; None (the
             default) means one in every period
@@ -329,9 +329,11 @@ def get_G_ss(
             positive, or a transfer $\bar{\Phi}$ from the government
             when it is negative
         p_g (scalar): price of the government consumption good
-            (one, the default, when industry M supplies all of it)
+            (one, the default, when the numeraire good supplies all
+            of it)
         p_Ig (scalar): price of the public infrastructure investment
-            good (one, the default, when industry M supplies all of it)
+            good (one, the default, when the numeraire good supplies
+            all of it)
 
     Returns:
         G (scalar): steady-state quantity of the government
@@ -431,10 +433,11 @@ def get_TR(
             it pays its whole reserve to the government (or the
             government covers its deficit)
         p_g (array_like): price of the government consumption good
-            (one, the default, when industry M supplies all of it)
+            (one, the default, when the numeraire good supplies all
+            of it)
         p_Ig (array_like): price of the public infrastructure
-            investment good (one, the default, when industry M supplies
-            all of it)
+            investment good (one, the default, when the numeraire good
+            supplies all of it)
 
     Returns:
         new_TR (array_like): new value of aggregate government transfers
@@ -523,9 +526,9 @@ def get_I_g(Y, Ig_baseline, p, method="SS", p_Ig=1.0):
         method (str): either 'SS' for steady-state or 'TPI' for transition path
         p_Ig (scalar or array_like): price of the public infrastructure
             investment good, $p_{I_g,t}$ (one, the default, when
-            industry M supplies all of it); alpha_I is a share of GDP in
-            value, so the quantity invested is that value over this
-            price
+            the numeraire good supplies all of it); alpha_I is a share
+            of GDP in value, so the quantity invested is that value over
+            this price
 
     Returns
         I_g (array_like): quantity of investment in public capital

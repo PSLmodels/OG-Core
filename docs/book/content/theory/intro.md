@@ -22,7 +22,7 @@ The main characteristic that differentiates the overlapping generations model fr
     * representative perfectly competitive firm in each industry maximizes static profits with general CES production function by choosing private capital and labor demand, taking public capital as given
     * exogenous productivity growth is labor augmenting technological change
     * firms face a corporate income tax as well as various depreciation deductions and tax treatments
-    * only output from the $M$th industry can be used as private investment
+    * by default, only output from the $M$th industry can be used as private investment; an optional row of the input-output matrix lets several industries make private capital goods
 * Government
     * government collects tax revenue from households and firms
     * government distributes transfers to households
