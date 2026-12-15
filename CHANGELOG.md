@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `run_TPI` could fail to solve the transition with several industries: its starting guess for the wage and interest rate used total output, capital and labor with the last industry's factor shares, so when that industry's capital share was far from the economy's the solver diverged. The guess now uses the last industry's own output, capital and labor. Single-industry results are unchanged.
+- A non-finite (NaN) distance or error no longer counts as converged. On the transition, the loop stopped on a NaN distance and the checks after it passed NaN distances, resource-constraint errors and Euler errors, so a run could end without an error and with NaN paths. The loop now stops after two non-finite distances in a row, and the checks fail with a message saying the distance is not finite; the stall diagnosis no longer reports a NaN run as cycling. In the steady state, the resource-constraint check passed NaN, and the "lm" root finder reports success when every error is NaN; both now count as failure. Results that converged are unchanged.
 
 ## [0.25.4] - 2026-12-15
 
