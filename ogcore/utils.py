@@ -654,6 +654,12 @@ class Inequality:
         """
         Compute the top X% share
 
+        The population is counted from the richest point of the
+        distribution down. A point that straddles the cutoff contributes
+        only the part of its weight needed to reach the share ``pctile``
+        of the population, so the result does not depend on how the
+        population at one value is split across points.
+
         Args:
             pctile (scalar): percentile to compute the top pctile% for,
                 in (0, 1).
@@ -664,10 +670,17 @@ class Inequality:
         """
         assert pctile > 0
         assert pctile < 1
-        loc_pctile = np.argmin(np.abs(self.cum_weights - (1 - pctile)))
-        pctile_share = (
-            self.sort_dist[loc_pctile:] * self.sort_weights[loc_pctile:]
-        ).sum() / (self.sort_dist * self.sort_weights).sum()
+        values = self.sort_dist[::-1]
+        weights = self.sort_weights[::-1]
+        # population richer than each point, and the part of each
+        # point's weight that is inside the top group
+        weight_above = np.cumsum(weights) - weights
+        weight_in_top = np.clip(
+            pctile * weights.sum() - weight_above, 0.0, weights
+        )
+        pctile_share = (values * weight_in_top).sum() / (
+            values * weights
+        ).sum()
 
         return pctile_share
 

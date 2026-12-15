@@ -3653,6 +3653,28 @@ def tax_rate_cell_means(sol, r, w, factor, p):
     }
 
 
+def node_inequality(values, mass):
+    """
+    Inequality measures over the nodes of a distribution of households.
+
+    Args:
+        values (Numpy array): value of a variable at each node
+        mass (Numpy array): population at each node, same shape; nodes
+            without population are left out (values there may not be
+            finite)
+
+    Returns:
+        ogcore.utils.Inequality: measures of the values, weighted by
+        the nodes' shares of the population
+    """
+    values, mass = np.asarray(values), np.asarray(mass)
+    keep = mass > 0
+    weights = mass[keep] / mass[keep].sum()
+    return utils.Inequality(
+        values[keep].reshape(-1, 1), weights.reshape(-1, 1), None, 1, 1
+    )
+
+
 def inequality_ss(sol, r, w, p):
     """
     Inequality over the full steady-state distribution of households,
@@ -3660,7 +3682,10 @@ def inequality_ss(sol, r, w, p):
     ('labor_income') and before-tax income r b + w e z n
     ('before_tax_income'): the measures of
     ``ogcore.output_tables.ineq_table``, from ``ogcore.utils.Inequality``
-    weighted by the population at each node.
+    weighted by the population at each node. The variance of logs is
+    over households for which the variable is positive, as in
+    ``inequality_tpi``. ``ogcore.output_tables`` reports these measures
+    in place of those of the means by age and type.
 
     Args:
         sol (HouseholdSolution): steady-state household solution
@@ -3680,17 +3705,14 @@ def inequality_ss(sol, r, w, p):
         "labor_income": labor_income,
         "before_tax_income": r * x["b"] + labor_income,
     }
-    has_mass = x["mass"] > 0
-    mass = x["mass"][has_mass].reshape(-1, 1)
     out = {}
     with np.errstate(divide="ignore", invalid="ignore"):
         for name, v in values.items():
-            ineq = utils.Inequality(
-                v[has_mass].reshape(-1, 1), mass, None, p.S, p.J
-            )
+            ineq = node_inequality(v, x["mass"])
+            positive = node_inequality(v, np.where(v > 0, x["mass"], 0.0))
             out[name] = {
                 "gini": ineq.gini(),
-                "var_of_logs": ineq.var_of_logs(),
+                "var_of_logs": positive.var_of_logs(),
                 "90/10 ratio": ineq.ratio_pct1_pct2(0.90, 0.10),
                 "top_10_share": ineq.top_share(0.1),
                 "top_1_share": ineq.top_share(0.01),
@@ -4936,6 +4958,8 @@ def inequality_tpi(sol):
     variance of logs of consumption ('c'), labor income w e z n
     ('labor_income') and before-tax income r b + w e z n
     ('before_tax_income') over households for which they are positive.
+    ``ogcore.output_plots.inequality_plot`` plots these measures in
+    place of those of the means by age and type.
 
     Args:
         sol (TransitionSolution): solution of a final pass
@@ -4945,18 +4969,10 @@ def inequality_tpi(sol):
     """
     mass = sol.moments["wealth_mass"]
     T = mass.shape[0]
-    values = np.asarray(sol.b_grid).ravel()
+    values = np.asarray(sol.b_grid)
     wealth = {k: np.zeros(T) for k in ("gini", "top_10_share", "top_1_share")}
     for t in range(T):
-        weight = mass[t].ravel()
-        keep = weight > 0
-        ineq = utils.Inequality(
-            values[keep].reshape(-1, 1),
-            (weight[keep] / weight[keep].sum()).reshape(-1, 1),
-            None,
-            1,
-            1,
-        )
+        ineq = node_inequality(values, mass[t])
         wealth["gini"][t] = ineq.gini()
         wealth["top_10_share"][t] = ineq.top_share(0.1)
         wealth["top_1_share"][t] = ineq.top_share(0.01)

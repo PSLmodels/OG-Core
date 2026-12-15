@@ -63,6 +63,7 @@ Steady state
 .. autofunction:: mean_effective_labor
 .. autofunction:: tax_cell_means
 .. autofunction:: tax_rate_cell_means
+.. autofunction:: node_inequality
 .. autofunction:: inequality_ss
 .. autofunction:: euler_errors
 

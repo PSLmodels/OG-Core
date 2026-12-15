@@ -5,8 +5,51 @@ from ogcore.constants import VAR_LABELS, DEFAULT_START_YEAR
 from ogcore import tax
 from ogcore.utils import save_return_table, Inequality
 from ogcore.utils import unstationarize_vars
+from ogcore import household_stoch
 
 cur_path = os.path.split(os.path.abspath(__file__))[0]
+
+# With household_solver = "egm", model output holds inequality measures
+# over the full distribution of households ("inequality"). The tables
+# report those where they exist and say which population each measure
+# is over: households, or the means by age and type.
+_HOUSEHOLDS = "Households"
+_CELL_MEANS = "Age-type means"
+# measures of ineq_table, as named in the steady-state output
+_SS_INEQUALITY_MEASURES = {
+    "Gini Coefficient": "gini",
+    "Var of Logs": "var_of_logs",
+    "90/10 Ratio": "90/10 ratio",
+    "Top 10% Share": "top_10_share",
+    "Top 1% Share": "top_1_share",
+}
+
+
+def _var_label(var):
+    """
+    Label of a model variable. Household labor income ("labor_income")
+    is in the model output but has no entry in ``VAR_LABELS``.
+    """
+    return VAR_LABELS.get(var, var.replace("_", " ").capitalize())
+
+
+def _saved_inequality(runs, var):
+    """
+    Inequality measures of a variable over the full distribution of
+    households, as saved in the model output of each run.
+
+    Args:
+        runs (list): SS or TPI output of each model run
+        var (string): name of the variable
+
+    Returns:
+        saved (list or None): the saved measures of each run, or None
+            unless every run has them
+    """
+    saved = [run.get("inequality", {}).get(var) for run in runs]
+    if any(measures is None for measures in saved):
+        return None
+    return saved
 
 
 def macro_table(
@@ -321,6 +364,13 @@ def ineq_table(
     Creates table with various inequality measures in the model
     steady-state.
 
+    The measures are over the model's age and lifetime income groups.
+    If a run used ``household_solver = "egm"``, they are over the full
+    distribution of households for the variables in the ``inequality``
+    entry of the steady-state output of every run in the table (savings,
+    consumption, labor income and before-tax income), and the column
+    "Measured Over" says which population each row is over.
+
     Args:
         base_ss (dictionary): SS output from baseline run
         base_params (OG-Core Specifications class): baseline parameters object
@@ -336,62 +386,50 @@ def ineq_table(
             if saved to disk
 
     """
-    table_dict = {
-        "Steady-State Variable": [],
-        "Inequality Measure": [],
-        "Baseline": [],
-    }
+    runs = [base_ss, reform_ss] if reform_ss else [base_ss]
+    params = [base_params, reform_params]
+    measures = list(_SS_INEQUALITY_MEASURES)
+    table_dict = {"Steady-State Variable": [], "Inequality Measure": []}
+    if any("inequality" in ss for ss in runs):
+        table_dict["Measured Over"] = []
+    table_dict["Baseline"] = []
     if reform_ss:
         table_dict["Reform"] = []
         table_dict["% Change"] = []
     for i, v in enumerate(var_list):
-        base_ineq = Inequality(
-            base_ss[v],
-            base_params.omega_SS,
-            base_params.lambdas,
-            base_params.S,
-            base_params.J,
-        )
-        if reform_ss:
-            reform_ineq = Inequality(
-                reform_ss[v],
-                reform_params.omega_SS,
-                reform_params.lambdas,
-                reform_params.S,
-                reform_params.J,
-            )
+        saved = _saved_inequality(runs, v)
+        if saved:
+            values = [
+                np.array([x[k] for k in _SS_INEQUALITY_MEASURES.values()])
+                for x in saved
+            ]
+        else:
+            values = []
+            for ss, p in zip(runs, params):
+                ineq = Inequality(ss[v], p.omega_SS, p.lambdas, p.S, p.J)
+                values.append(
+                    np.array(
+                        [
+                            ineq.gini(),
+                            ineq.var_of_logs(),
+                            ineq.ratio_pct1_pct2(0.90, 0.10),
+                            ineq.top_share(0.1),
+                            ineq.top_share(0.01),
+                        ]
+                    )
+                )
         table_dict["Steady-State Variable"].extend(
-            [VAR_LABELS[v], "", "", "", ""]
+            [_var_label(v), "", "", "", ""]
         )
-        table_dict["Inequality Measure"].extend(
-            [
-                "Gini Coefficient",
-                "Var of Logs",
-                "90/10 Ratio",
-                "Top 10% Share",
-                "Top 1% Share",
-            ]
-        )
-        base_values = np.array(
-            [
-                base_ineq.gini(),
-                base_ineq.var_of_logs(),
-                base_ineq.ratio_pct1_pct2(0.90, 0.10),
-                base_ineq.top_share(0.1),
-                base_ineq.top_share(0.01),
-            ]
-        )
+        table_dict["Inequality Measure"].extend(measures)
+        if "Measured Over" in table_dict:
+            table_dict["Measured Over"].extend(
+                [_HOUSEHOLDS if saved else _CELL_MEANS] * len(measures)
+            )
+        base_values = values[0]
         table_dict["Baseline"].extend(list(base_values))
         if reform_ss:
-            reform_values = np.array(
-                [
-                    reform_ineq.gini(),
-                    reform_ineq.var_of_logs(),
-                    reform_ineq.ratio_pct1_pct2(0.90, 0.10),
-                    reform_ineq.top_share(0.1),
-                    reform_ineq.top_share(0.01),
-                ]
-            )
+            reform_values = values[1]
             table_dict["Reform"].extend(list(reform_values))
             table_dict["% Change"].extend(
                 list(((reform_values - base_values) / base_values) * 100)
@@ -416,6 +454,14 @@ def gini_table(
     Creates table with measures of the Gini coefficient: overall,
     across lifetime earnings group, and across age.
 
+    If a run used ``household_solver = "egm"``, the overall Gini
+    coefficient is over the full distribution of households for the
+    variables in the ``inequality`` entry of the steady-state output of
+    every run in the table, and the column "Measured Over" says which
+    population each row is over. The Gini coefficients across lifetime
+    earnings groups and across ages are always those of the means by
+    age and type.
+
     Args:
         base_ss (dictionary): SS output from baseline run
         base_params (OG-Core Specifications class): baseline parameters object
@@ -431,11 +477,16 @@ def gini_table(
             if saved to disk
 
     """
-    table_dict = {"Steady-State Variable": [], "Gini Type": [], "Baseline": []}
+    runs = [base_ss, reform_ss] if reform_ss else [base_ss]
+    table_dict = {"Steady-State Variable": [], "Gini Type": []}
+    if any("inequality" in ss for ss in runs):
+        table_dict["Measured Over"] = []
+    table_dict["Baseline"] = []
     if reform_ss:
         table_dict["Reform"] = []
         table_dict["% Change"] = []
     for i, v in enumerate(var_list):
+        saved = _saved_inequality(runs, v)
         base_ineq = Inequality(
             base_ss[v],
             base_params.omega_SS,
@@ -451,13 +502,21 @@ def gini_table(
                 reform_params.S,
                 reform_params.J,
             )
-        table_dict["Steady-State Variable"].extend([VAR_LABELS[v], "", ""])
+        table_dict["Steady-State Variable"].extend([_var_label(v), "", ""])
         table_dict["Gini Type"].extend(
             ["Overall", "Lifetime Income Group, $j$", "Age , $s$"]
         )
+        if "Measured Over" in table_dict:
+            table_dict["Measured Over"].extend(
+                [
+                    _HOUSEHOLDS if saved else _CELL_MEANS,
+                    _CELL_MEANS,
+                    _CELL_MEANS,
+                ]
+            )
         base_values = np.array(
             [
-                base_ineq.gini(),
+                saved[0]["gini"] if saved else base_ineq.gini(),
                 base_ineq.gini(type="ability"),
                 base_ineq.gini(type="age"),
             ]
@@ -466,7 +525,7 @@ def gini_table(
         if reform_ss:
             reform_values = np.array(
                 [
-                    reform_ineq.gini(),
+                    saved[1]["gini"] if saved else reform_ineq.gini(),
                     reform_ineq.gini(type="ability"),
                     reform_ineq.gini(type="age"),
                 ]
@@ -488,6 +547,11 @@ def wealth_moments_table(
     """
     Creates table with moments of the wealth distribution from the model
     and SCF data.
+
+    The model moments are over the model's age and lifetime income
+    groups. With ``household_solver = "egm"`` they are over the full
+    steady-state distribution of households, and the variance of log
+    wealth is over households with positive savings.
 
     Args:
         base_ss (dictionary): SS output from baseline run
@@ -516,13 +580,22 @@ def wealth_moments_table(
         "Data": [],
         "Model": [],
     }
-    base_ineq = Inequality(
-        base_ss["b_sp1"],
-        base_params.omega_SS,
-        base_params.lambdas,
-        base_params.S,
-        base_params.J,
-    )
+    if "dist" in base_ss:
+        # savings and population at each asset and shock node
+        savings, mass = base_ss["b_policy"], base_ss["dist"]
+        base_ineq = household_stoch.node_inequality(savings, mass)
+        var_of_logs = household_stoch.node_inequality(
+            savings, np.where(savings > 0, mass, 0.0)
+        ).var_of_logs()
+    else:
+        base_ineq = Inequality(
+            base_ss["b_sp1"],
+            base_params.omega_SS,
+            base_params.lambdas,
+            base_params.S,
+            base_params.J,
+        )
+        var_of_logs = base_ineq.var_of_logs()
     base_values = [
         1 - base_ineq.top_share(0.75),
         base_ineq.top_share(0.75) - base_ineq.top_share(0.5),
@@ -532,7 +605,7 @@ def wealth_moments_table(
         base_ineq.top_share(0.1) - base_ineq.top_share(0.01),
         base_ineq.top_share(0.01),
         base_ineq.gini(),
-        base_ineq.var_of_logs(),
+        var_of_logs,
     ]
     table_dict["Model"].extend(base_values)
     # Add moments from the data
@@ -1106,7 +1179,13 @@ def model_fit_table(
                 }
 
         params (OG-Core Specifications class): model parameters object
-        tpi_output (dict): output dictionary returned by ``TPI.run_TPI``
+        tpi_output (dict): output dictionary returned by ``TPI.run_TPI``.
+            The distributional moments are computed from the means by
+            age and lifetime income group. With
+            ``household_solver = "egm"`` they leave out dispersion
+            within those groups and are labeled "(age-type means)";
+            ``tpi_output["inequality"]`` holds measures over the full
+            distribution of households.
         t (int): period index used for model moment calculations.
             Defaults to ``0`` (first period of the transition path).
             Pass ``-1`` to use the last period, which approximates
@@ -1248,6 +1327,10 @@ def model_fit_table(
     all_grouped = {m for _, moments in MOMENT_GROUPS for m in moments}
     table_dict = {"Moment": [], "Data": [], "Model": []}
 
+    # With household_solver = "egm", the distributional moments leave
+    # out the dispersion within age and lifetime income groups
+    flag_cell_means = "inequality" in tpi_output
+
     for group_name, group_moments in MOMENT_GROUPS:
         group_entries = [m for m in group_moments if m in computed]
         if not group_entries:
@@ -1259,6 +1342,8 @@ def model_fit_table(
         # Indented moment rows
         for m in group_entries:
             data_val, model_val = computed[m]
+            if flag_cell_means and group_name == "Distributional moments":
+                m = f"{m} ({_CELL_MEANS.lower()})"
             table_dict["Moment"].append(f"  {m}")
             table_dict["Data"].append(data_val)
             table_dict["Model"].append(model_val)

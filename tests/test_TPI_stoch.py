@@ -14,10 +14,12 @@ import copy
 import os
 import pickle
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from distributed import Client, LocalCluster
-from ogcore import SS, TPI, household_stoch, pensions, tax, utils
+from ogcore import SS, TPI, household_stoch, output_plots, output_tables
+from ogcore import pensions, tax, utils
 from ogcore import aggregates as aggr
 from stoch_test_utils import egm_specs, hsv_calibration
 
@@ -135,6 +137,26 @@ def test_household_block_stays_at_steady_state(stationary):
     for k, v in ineq["b_s"].items():
         np.testing.assert_allclose(v, v[0], rtol=1e-9, err_msg=k)
     assert 0 < ineq["b_s"]["gini"][0] < 1
+    # top wealth shares lie on the Lorenz curve of wealth over the asset
+    # nodes: the node at the cutoff counts only in part
+    order = np.argsort(tp.b_grid.ravel())
+    mass = tp.moments["wealth_mass"][0].ravel()[order]
+    wealth = tp.b_grid.ravel()[order] * mass
+    population = np.concatenate(([0.0], np.cumsum(mass))) / mass.sum()
+    lorenz = np.concatenate(([0.0], np.cumsum(wealth))) / wealth.sum()
+    for k, share in (("top_10_share", 0.1), ("top_1_share", 0.01)):
+        np.testing.assert_allclose(
+            ineq["b_s"][k][0],
+            1 - np.interp(1 - share, population, lorenz),
+            rtol=1e-10,
+            err_msg=k,
+        )
+    # the whole node at the cutoff would give 27.58% and 4.05%
+    np.testing.assert_allclose(
+        [ineq["b_s"]["top_10_share"][0], ineq["b_s"]["top_1_share"][0]],
+        [0.26599, 0.03611],
+        atol=2e-4,
+    )
 
 
 def test_cohort_inputs_follow_diagonal():
@@ -678,6 +700,67 @@ def run_model(p):
     return ss, TPI.run_TPI(p)
 
 
+def assert_plots_use_distribution(p, tpi, p_reform=None, tpi_reform=None):
+    """
+    The inequality plots of time path output with the distribution of
+    households show the measures saved over that distribution (which
+    differ from those of the means by age and type), for each run, and
+    flag a measure the output holds only for those means.
+    """
+    runs = [(p, tpi)] + ([(p_reform, tpi_reform)] if tpi_reform else [])
+    kwargs = {
+        "reform_tpi": tpi_reform,
+        "reform_params": p_reform,
+        "num_years_to_plot": p.T,
+        "start_year": int(p.start_year),
+    }
+    saved_measures = [
+        ("b_s", "gini", None, "gini"),
+        ("b_s", "top_share", 0.1, "top_10_share"),
+        ("b_s", "top_share", 0.01, "top_1_share"),
+        ("c", "var_of_logs", None, "var_of_logs"),
+        ("before_tax_income", "var_of_logs", None, "var_of_logs"),
+    ]
+    for var, measure, pctiles, name in saved_measures:
+        fig = output_plots.inequality_plot(
+            tpi, p, var=var, ineq_measure=measure, pctiles=pctiles, **kwargs
+        )
+        lines = fig.axes[0].lines
+        assert len(lines) == len(runs)
+        for line, (_, run) in zip(lines, runs):
+            np.testing.assert_allclose(
+                line.get_ydata(), run["inequality"][var][name], rtol=1e-12
+            )
+        assert "age-type means" not in fig.axes[0].get_ylabel()
+        plt.close(fig)
+    # within-type dispersion: more unequal than the means by age and type
+    for run_p, run in runs:
+        for var in ("c", "before_tax_income"):
+            ineq = utils.Inequality(
+                run[var][0], run_p.omega[0], run_p.lambdas, run_p.S, run_p.J
+            )
+            saved = run["inequality"][var]["var_of_logs"][0]
+            assert saved > ineq.var_of_logs(), var
+    with pytest.warns(UserWarning, match="means by age and type"):
+        fig = output_plots.inequality_plot(tpi, p, var="c", **kwargs)
+    for line, (run_p, run) in zip(fig.axes[0].lines, runs):
+        gini = [
+            utils.Inequality(
+                run["c"][t], run_p.omega[t], run_p.lambdas, run_p.S, run_p.J
+            ).gini()
+            for t in range(p.T)
+        ]
+        np.testing.assert_allclose(line.get_ydata(), gini, rtol=1e-12)
+    assert fig.axes[0].get_ylabel().endswith("(age-type means)")
+    plt.close(fig)
+    table = output_tables.model_fit_table(
+        {"Gini coefficient, wealth": 0.8}, p, tpi
+    )
+    assert list(table["Moment"])[-1] == (
+        "  Gini coefficient, wealth (age-type means)"
+    )
+
+
 def model_specs(tmp_path, baseline=True, solver="egm", nz=1, **updates):
     """The HSV test calibration, saving output under tmp_path."""
     p = hsv_calibration()
@@ -721,6 +804,7 @@ def test_run_TPI_egm_outputs(tmp_path, monkeypatch, pension_system):
     for k in ("b_s", "c", "labor_income", "before_tax_income"):
         for v in tpi["inequality"][k].values():
             assert v.shape == (p.T,) and np.isfinite(v).all()
+    assert_plots_use_distribution(p, tpi)
     # effective labor L is not computed from mean hours
     assert np.abs(tpi["L"] / aggr.get_L(tpi["n"], p, "TPI") - 1).max() > 1e-3
     assert np.abs(tpi["euler_savings"]).max() < 1e-3
@@ -855,6 +939,17 @@ def test_shocks_tpi(tmp_path, one_state_runs):
         for k in ("Y", "K", "r", "w"):
             assert abs(tpi[k][-1] / ss[k] - 1) < 1e-4, k
         assert tpi["inequality"]["b_s"]["gini"].min() > 0
+    # standard tables and plots report the distribution of households,
+    # for the baseline and the reform
+    (p, ss, tpi), (p_r, ss_r, tpi_r) = runs["egm", True], runs["egm", False]
+    assert_plots_use_distribution(p, tpi, p_r, tpi_r)
+    table = output_tables.gini_table(ss, p, ss_r, p_r, var_list=["b_sp1"])
+    assert table["Measured Over"][0] == "Households"
+    np.testing.assert_allclose(
+        [table["Baseline"][0], table["Reform"][0]],
+        [x["inequality"]["b_sp1"]["gini"] for x in (ss, ss_r)],
+        rtol=1e-12,
+    )
     shocks = pct_changes(runs, "egm")
     one = pct_changes(one_state_runs, "egm")
     for k in MACRO_VARS:

@@ -15,7 +15,7 @@ import copy
 
 import numpy as np
 import pytest
-from ogcore import SS, household_stoch, tax
+from ogcore import SS, household_stoch, output_tables, tax, utils
 from ogcore import aggregates as aggr
 from ogcore.parameters import Specifications
 from stoch_test_utils import egm_specs, hsv_calibration
@@ -36,6 +36,17 @@ OTHER_AGGREGATES = [
     "theta",
 ]
 REL_TOL = 1e-3
+# variables whose inequality the steady-state output holds over the full
+# distribution of households and the standard tables report
+INEQUALITY_VARS = ["c", "b_sp1", "before_tax_income", "labor_income"]
+# measures of ineq_table and their names in the steady-state output
+INEQUALITY_MEASURES = {
+    "Gini Coefficient": "gini",
+    "Var of Logs": "var_of_logs",
+    "90/10 Ratio": "90/10 ratio",
+    "Top 10% Share": "top_10_share",
+    "Top 1% Share": "top_1_share",
+}
 
 
 @pytest.fixture(scope="module")
@@ -55,6 +66,15 @@ def ss_one_state():
 def ss_shocks():
     """Steady state with five shock states."""
     p = egm_specs(hsv_calibration(), nz=5)
+    return p, SS.run_SS(p)
+
+
+@pytest.fixture(scope="module")
+def ss_shocks_reform():
+    """Steady state with five shock states and a higher corporate tax."""
+    p = hsv_calibration()
+    p.update_specifications({"cit_rate": [[0.35]]})
+    p = egm_specs(p, nz=5)
     return p, SS.run_SS(p)
 
 
@@ -397,3 +417,221 @@ def test_shocks_full_calibration():
     ss = SS.run_SS(p)
     assert np.abs(ss["resource_constraint_error"]).max() < p.RC_SS
     assert ss["dist"][:, :, -1, :].sum() < 1e-10
+
+
+def cell_mean_inequality(ss, p, v):
+    """Inequality of the means by age and type, as without shocks."""
+    return utils.Inequality(ss[v], p.omega_SS, p.lambdas, p.S, p.J)
+
+
+def lorenz_curve(values, mass):
+    """
+    Lorenz curve over the nodes of the distribution: cumulative shares
+    of the population and of the variable, from the poorest node up.
+    """
+    order = np.argsort(values, axis=None)
+    mass = mass.ravel()[order]
+    total = values.ravel()[order] * mass
+    population = np.concatenate(([0.0], np.cumsum(mass))) / mass.sum()
+    lorenz = np.concatenate(([0.0], np.cumsum(total))) / total.sum()
+    return population, lorenz
+
+
+@pytest.mark.parametrize(
+    "v,policy", [("b_sp1", "b_policy"), ("c", "c_policy")]
+)
+def test_inequality_over_distribution(ss_shocks, v, policy):
+    """
+    The steady-state inequality measures are those of the policies at
+    the nodes of the distribution, weighted by the population there:
+    the Gini coefficient is one minus twice the area under the Lorenz
+    curve and top shares are read off that curve.
+    """
+    p, ss = ss_shocks
+    saved = ss["inequality"][v]
+    population, lorenz = lorenz_curve(ss[policy], ss["dist"])
+    area = ((lorenz[1:] + lorenz[:-1]) * np.diff(population)).sum() / 2
+    np.testing.assert_allclose(saved["gini"], 1 - 2 * area, rtol=1e-10)
+    for k, share in (("top_10_share", 0.1), ("top_1_share", 0.01)):
+        np.testing.assert_allclose(
+            saved[k], 1 - np.interp(1 - share, population, lorenz), rtol=1e-10
+        )
+    # dispersion within ages and types adds to inequality
+    assert saved["gini"] > cell_mean_inequality(ss, p, v).gini()
+
+
+def test_gini_table_over_distribution(ss_shocks, ss_shocks_reform):
+    """
+    With shocks, the overall Gini coefficients of gini_table are those
+    over the full distribution of households, in the baseline and the
+    reform; the Gini coefficients across types and across ages are
+    those of the means by age and type, and the table says which is
+    which.
+    """
+    (p, ss), (p_r, ss_r) = ss_shocks, ss_shocks_reform
+    table = output_tables.gini_table(
+        ss, p, ss_r, p_r, var_list=INEQUALITY_VARS + ["n"]
+    )
+    assert list(table.columns) == [
+        "Steady-State Variable",
+        "Gini Type",
+        "Measured Over",
+        "Baseline",
+        "Reform",
+        "% Change",
+    ]
+    overall = table[table["Gini Type"] == "Overall"].reset_index(drop=True)
+    assert list(overall["Measured Over"]) == 4 * ["Households"] + [
+        "Age-type means"
+    ]
+    # labor income is in the output but not in VAR_LABELS
+    assert overall["Steady-State Variable"][3] == "Labor income"
+    for col, run, run_p in (("Baseline", ss, p), ("Reform", ss_r, p_r)):
+        expected = [run["inequality"][v]["gini"] for v in INEQUALITY_VARS]
+        expected.append(cell_mean_inequality(run, run_p, "n").gini())
+        np.testing.assert_allclose(overall[col], expected, rtol=1e-12)
+    # the full distribution, not the means by age and type (0.031,
+    # 0.373 and 0.068)
+    np.testing.assert_allclose(
+        overall["Baseline"][:3], [0.0976, 0.3875, 0.1923], atol=1e-4
+    )
+    np.testing.assert_allclose(
+        overall["% Change"],
+        (overall["Reform"] / overall["Baseline"] - 1) * 100,
+    )
+    assert (overall["% Change"] != 0).all()
+    groups = table[table["Gini Type"] != "Overall"]
+    assert (groups["Measured Over"] == "Age-type means").all()
+    for i, v in enumerate(INEQUALITY_VARS + ["n"]):
+        ineq = cell_mean_inequality(ss, p, v)
+        np.testing.assert_allclose(
+            table["Baseline"][3 * i + 1 : 3 * i + 3],
+            [ineq.gini(type="ability"), ineq.gini(type="age")],
+            rtol=1e-12,
+        )
+
+
+def test_ineq_table_over_distribution(ss_shocks, ss_shocks_reform):
+    """
+    With shocks, ineq_table reports the measures saved in the
+    steady-state output, over the full distribution of households, for
+    the baseline and the reform; a variable without them is reported for
+    the means by age and type, and flagged.
+    """
+    (p, ss), (p_r, ss_r) = ss_shocks, ss_shocks_reform
+    var_list = INEQUALITY_VARS + ["n"]
+    table = output_tables.ineq_table(ss, p, ss_r, p_r, var_list=var_list)
+    measures = INEQUALITY_MEASURES
+    assert list(table["Inequality Measure"]) == len(var_list) * list(measures)
+    assert list(table["Measured Over"]) == (
+        20 * ["Households"] + 5 * ["Age-type means"]
+    )
+    for col, run, run_p in (("Baseline", ss, p), ("Reform", ss_r, p_r)):
+        expected = [
+            run["inequality"][v][k]
+            for v in INEQUALITY_VARS
+            for k in measures.values()
+        ]
+        assert np.isfinite(expected).all()
+        ineq = cell_mean_inequality(run, run_p, "n")
+        expected += [
+            ineq.gini(),
+            ineq.var_of_logs(),
+            ineq.ratio_pct1_pct2(0.90, 0.10),
+            ineq.top_share(0.1),
+            ineq.top_share(0.01),
+        ]
+        np.testing.assert_allclose(table[col], expected, rtol=1e-12)
+    np.testing.assert_allclose(
+        table["% Change"], (table["Reform"] / table["Baseline"] - 1) * 100
+    )
+
+
+def test_wealth_moments_table_over_distribution(ss_shocks):
+    """
+    With shocks, the wealth moments are over the full distribution of
+    households: the share of each population group is the rise of the
+    Lorenz curve of savings over the nodes of the distribution across
+    that group, and the Gini coefficient and variance of logs are those
+    saved in the steady-state output.
+    """
+    p, ss = ss_shocks
+    table = output_tables.wealth_moments_table(ss, p, data_moments=np.zeros(9))
+    model = table.set_index("Moment")["Model"]
+    saved = ss["inequality"]["b_sp1"]
+    population, lorenz = lorenz_curve(ss["b_policy"], ss["dist"])
+    cutoffs = [0.0, 0.25, 0.5, 0.7, 0.8, 0.9, 0.99, 1.0]
+    np.testing.assert_allclose(
+        model.iloc[:7],
+        np.diff(np.interp(cutoffs, population, lorenz)),
+        rtol=1e-9,
+    )
+    np.testing.assert_allclose(
+        [model["Gini Coefficient"], model["var(ln(Wealth))"]],
+        [saved["gini"], saved["var_of_logs"]],
+        rtol=1e-10,
+    )
+    # more concentrated than the means by age and type
+    means = cell_mean_inequality(ss, p, "b_sp1")
+    assert model["Gini Coefficient"] > means.gini()
+
+
+@pytest.mark.parametrize("shocks_first", [False, True])
+def test_inequality_tables_mixed_solvers(ss_root, ss_shocks, shocks_first):
+    """
+    Comparing a run that has the distribution of households with one
+    that does not, in either order, both are measured over the means by
+    age and type, and the tables say so.
+    """
+    runs = [(ss_root, hsv_calibration()), ss_shocks[::-1]]
+    if shocks_first:
+        runs.reverse()
+    (base, p_base), (reform, p_reform) = runs
+    for table_func in (output_tables.gini_table, output_tables.ineq_table):
+        table = table_func(base, p_base, reform, p_reform, var_list=["c"])
+        assert (table["Measured Over"] == "Age-type means").all()
+        np.testing.assert_allclose(
+            [table["Baseline"][0], table["Reform"][0]],
+            [
+                cell_mean_inequality(base, p_base, "c").gini(),
+                cell_mean_inequality(reform, p_reform, "c").gini(),
+            ],
+            rtol=1e-12,
+        )
+
+
+def test_inequality_tables_default_solver(ss_root):
+    """
+    Without the distribution of households, the tables keep their
+    columns and report the means by age and type.
+    """
+    p = hsv_calibration()
+    table = output_tables.gini_table(ss_root, p, var_list=["c"])
+    assert list(table.columns) == [
+        "Steady-State Variable",
+        "Gini Type",
+        "Baseline",
+    ]
+    ineq = cell_mean_inequality(ss_root, p, "c")
+    np.testing.assert_allclose(
+        table["Baseline"],
+        [ineq.gini(), ineq.gini(type="ability"), ineq.gini(type="age")],
+        rtol=1e-12,
+    )
+    table = output_tables.ineq_table(ss_root, p, var_list=["c"])
+    assert list(table.columns) == [
+        "Steady-State Variable",
+        "Inequality Measure",
+        "Baseline",
+    ]
+    np.testing.assert_allclose(
+        table["Baseline"],
+        [
+            ineq.gini(),
+            ineq.var_of_logs(),
+            ineq.ratio_pct1_pct2(0.90, 0.10),
+            ineq.top_share(0.1),
+            ineq.top_share(0.01),
+        ],
+        rtol=1e-12,
+    )
