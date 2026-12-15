@@ -1469,6 +1469,72 @@ def test_run_TPI_anderson_initial_wealth(tmpdir, dask_client):
     assert rc.max() < p.RC_TPI
 
 
+M3_GOV_TPI = {
+    "frisch": 0.41,
+    "cit_rate": [[0.21, 0.25, 0.35]],
+    "M": 3,
+    "I": 3,
+    "epsilon": [1.0, 1.0, 1.0],
+    "gamma": [0.3, 0.35, 0.4],
+    "gamma_g": [0.1, 0.05, 0.15],
+    "alpha_c": [0.2, 0.4, 0.4],
+    "c_min": [0.0, 0.0, 0.0],
+    "initial_guess_r_SS": 0.11,
+    "initial_guess_TR_SS": 0.07,
+    "alpha_I": [0.01],
+    "initial_Kg_ratio": 0.01,
+    "debt_ratio_ss": 1.5,
+    "io_matrix": np.vstack(
+        [np.eye(3), [[0.2, 0.5, 0.3], [0.6, 0.0, 0.4]]]
+    ).tolist(),
+    "TPI_outer_method": "anderson",
+    "nu": 0.2,
+}
+
+
+@pytest.mark.local
+def test_run_TPI_government_from_industries(tmpdir):
+    """
+    With government consumption and infrastructure bought from several
+    industries, the transition path converges with the Anderson outer
+    loop; the goods market of every industry clears in every period, the
+    government goods are priced from industry prices, and government
+    consumption feeding industry output agrees with the budget's.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params.update(M3_GOV_TPI)
+    p.update_specifications(test_params)
+    assert p.G_from_industries
+    SS.ENFORCE_SOLUTION_CHECKS = True
+    TPI.ENFORCE_SOLUTION_CHECKS = True
+    ss_outputs = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss_outputs, f)
+    tpi = TPI.run_TPI(p, client=None)
+    rc = np.abs(np.asarray(tpi["resource_constraint_error"])[: p.T - 1])
+    assert rc.max() < p.RC_TPI
+    # p_g is reported at the prices the last iteration started from
+    # (those of the budget, as p_i is) and p_m after its final update, so
+    # they agree to the outer loop's tolerance
+    p_m = np.asarray(tpi["p_m"])
+    assert np.allclose(
+        tpi["p_g"],
+        (p_m / p_m[:, -1:]) @ np.array([0.2, 0.5, 0.3]),
+        rtol=1e-4,
+    )
+    assert np.allclose(
+        tpi["p_Ig"] * tpi["I_g"], p.alpha_I[: p.T] * tpi["Y"], rtol=1e-8
+    )
+
+
 class _ReachedTPILoop(Exception):
     """Sentinel raised in place of the household inner loop."""
 
