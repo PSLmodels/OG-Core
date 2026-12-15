@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- `run_TPI` could fail to solve the transition with several industries: its starting guess for the wage and interest rate used total output, capital and labor with the last industry's factor shares, so when that industry's capital share was far from the economy's the solver diverged. The guess now uses the last industry's own output, capital and labor. Single-industry results are unchanged.
+- A non-finite (NaN) distance or error no longer counts as converged. On the transition, the loop stopped on a NaN distance and the checks after it passed NaN distances, resource-constraint errors and Euler errors, so a run could end without an error and with NaN paths. The loop now stops after two non-finite distances in a row, and the checks fail with a message saying the distance is not finite; the stall diagnosis no longer reports a NaN run as cycling. In the steady state, the resource-constraint check passed NaN, and the "lm" root finder reports success when every error is NaN; both now count as failure. Results that converged are unchanged.
+- With several industries, the transition could diverge when the last industry is small: during the iteration, any gap between the labor and capital households supply and what the guessed demand needs fell on industry M, moving the wage and interest rate by about one over its share. The firm block now solves the wage and interest rate so that industry M's first order conditions and every industry's capital-labor ratio hold and factor markets clear, in the steady state and on the transition; on the transition it scales consumption so that every industry shares the gap, and industry M's demand other than consumption is an outer-loop variable. The equilibrium is the same (with `zeta_K` = 1 the interest rate is the world rate and industry M takes the remaining capital, as before). With one industry, results are unchanged.
+
+### Added
+- `firm.solve_w_r`, `firm.get_factor_demands` and `firm.get_L_from_KLratio`, the firm block above.
+
 ## [0.25.3] - 2026-12-08
 
 ### Added
