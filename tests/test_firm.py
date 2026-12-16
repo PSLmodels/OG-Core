@@ -1257,3 +1257,83 @@ def test_solve_w_r_warns_when_not_finite(caplog):
             "TPI",
         )
     assert "not finite" in caplog.text
+
+
+def _three_industry_params(epsilon):
+    """Three industries with different technologies and taxes."""
+    p = Specifications()
+    p.update_specifications({"M": 3, "T": 160, "S": 40}, raise_errors=False)
+    rows = p.T + p.S
+    p.gamma = np.array([0.25, 0.4, 0.33])
+    p.gamma_g = np.array([0.1, 0.05, 0.12])
+    p.epsilon = np.array(epsilon)
+    p.Z = np.tile(np.array([1.1, 0.9, 1.3]), (rows, 1))
+    p.tau_b = np.tile(np.array([0.2, 0.15, 0.25]), (rows, 1))
+    p.delta_tau = np.tile(np.array([0.05, 0.04, 0.06]), (rows, 1))
+    p.inv_tax_credit = np.zeros((rows, 3))
+    p.io_matrix_K = np.array([0.2, 0.5, 0.3])
+    return p
+
+
+def _permuted(p, order):
+    q = copy.deepcopy(p)
+    for name in ("gamma", "gamma_g", "epsilon"):
+        setattr(q, name, getattr(p, name)[order])
+    for name in ("Z", "tau_b", "delta_tau", "inv_tax_credit"):
+        setattr(q, name, getattr(p, name)[:, order])
+    q.io_matrix_K = p.io_matrix_K[order]
+    return q
+
+
+@pytest.mark.parametrize("epsilon", [[1.0, 1.0, 1.0], [0.8, 1.0, 1.3]])
+@pytest.mark.parametrize("method", ["SS", "TPI"])
+def test_unit_cost_KLonly_is_dual_to_w_from_r(epsilon, method):
+    """get_w_from_r at the unit cost of a wage returns that wage."""
+    p = _three_industry_params(epsilon)
+    r = 0.04 if method == "SS" else np.linspace(0.03, 0.06, p.T)
+    w = 1.3 if method == "SS" else np.linspace(0.8, 1.5, p.T)
+    for m in range(p.M):
+        c = firm.get_unit_cost_KLonly(w, r, p, method, m)
+        assert np.allclose(firm.get_w_from_r(r, p, method, m, p_mm=c), w)
+
+
+@pytest.mark.parametrize("epsilon", [[1.0, 1.0, 1.0], [0.8, 1.0, 1.3]])
+@pytest.mark.parametrize("method", ["SS", "TPI"])
+def test_w_open_prices_the_numeraire_at_one_in_any_order(epsilon, method):
+    """The wage at the world rate makes the capital-good bundle cost one,
+    and does not depend on the order of the industries: neither does the
+    capital demanded at the world rate."""
+    p = _three_industry_params(epsilon)
+    r = 0.035 if method == "SS" else np.linspace(0.03, 0.05, p.T)
+    w = firm.get_w_open(r, p, method)
+    cost = sum(
+        p.io_matrix_K[m] * firm.get_unit_cost_KLonly(w, r, p, method, m)
+        for m in range(p.M)
+    )
+    assert np.allclose(cost, 1.0)
+    L = np.array([0.3, 0.5, 0.2])
+    if method == "TPI":
+        L = np.tile(L, (p.T, 1))
+
+    def K_open(q, L_m):
+        w_q = firm.get_w_open(r, q, method)
+        return sum(
+            firm.get_K(r, w_q, L_m[..., m], q, method, m) for m in range(q.M)
+        )
+
+    for order in ([2, 0, 1], [1, 2, 0]):
+        q = _permuted(p, np.array(order))
+        assert np.allclose(firm.get_w_open(r, q, method), w)
+        assert np.allclose(K_open(q, L[..., order]), K_open(p, L))
+
+
+def test_w_open_with_industry_M_as_numeraire_is_unchanged():
+    """With industry M as the numeraire (one industry, or none of the
+    others making capital goods) the wage is get_w_from_r for M."""
+    p = _three_industry_params([1.0, 1.0, 1.0])
+    p.io_matrix_K = np.array([0.0, 0.0, 1.0])
+    for method, r in (("SS", 0.04), ("TPI", np.linspace(0.03, 0.05, p.T))):
+        assert np.allclose(
+            firm.get_w_open(r, p, method),
+            firm.get_w_from_r(r, p, method, m=-1, p_mm=1.0),
+        )

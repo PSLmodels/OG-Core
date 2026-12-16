@@ -1094,7 +1094,7 @@ def SS_solver(
         new_borrowing_f,
     ) = fiscal.get_D_ss(r_gov_ss, Yss, p)
     logger.info(f"SS debt = {Dss}, {new_borrowing_f}")
-    w_open = firm.get_w_from_r(p.world_int_rate[-1], p, "SS", p_mm=p_m_ss[-1])
+    w_open = firm.get_w_open(p.world_int_rate[-1], p, "SS")
     K_demand_open_ss = np.zeros(p.M)
     for m in range(p.M):
         K_demand_open_ss[m] = firm.get_K(

@@ -451,6 +451,96 @@ def get_w_from_r(r, p, method, m=-1, p_mm=1.0):
     return p_mm * w
 
 
+def get_unit_cost_KLonly(w, r, p, method, m=-1):
+    r"""
+    Price at which industry m breaks even at wage w and interest rate r
+    when its production function uses only capital and labor: the cost
+    function dual to get_w_from_r, so that
+    ``get_w_from_r(r, p, method, m, p_mm=get_unit_cost_KLonly(w, r, p,
+    method, m))`` returns w.
+
+    .. math::
+        c_{m,t} = \frac{1}{Z_{m,t}}\left[\gamma_m\rho_{m,t}^{1-\varepsilon_m}
+        + (1-\gamma_m)w_t^{1-\varepsilon_m}\right]^\frac{1}{1-\varepsilon_m}
+
+    and, in the Cobb-Douglas case,
+    :math:`c_{m,t} = \frac{1}{Z_{m,t}}\left(\frac{\rho_{m,t}}{\gamma_m}
+    \right)^{\gamma_m}\left(\frac{w_t}{1-\gamma_m}\right)^{1-\gamma_m}`,
+    with :math:`\rho_{m,t}` the cost of capital.
+
+    Args:
+        w (array_like): the wage rate
+        r (array_like): the real interest rate
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' or 'TPI'
+        m (int): production industry index
+
+    Returns:
+        cost (array_like): the industry's unit cost
+    """
+    rho = get_cost_of_capital(r, p, method, m)
+    if method == "SS":
+        Z = p.Z[-1, m]
+    else:
+        Z = p.Z[: np.asarray(r).shape[0], m]
+    gamma = p.gamma[m]
+    epsilon = p.epsilon[m]
+    if epsilon == 1:
+        return ((rho / gamma) ** gamma * (w / (1 - gamma)) ** (1 - gamma)) / Z
+    return (
+        gamma * rho ** (1 - epsilon) + (1 - gamma) * w ** (1 - epsilon)
+    ) ** (1 / (1 - epsilon)) / Z
+
+
+def get_w_open(world_r, p, method):
+    r"""
+    Wage consistent with the world interest rate, for the capital demand
+    of the open economy: the wage at which the numeraire, made with
+    capital and labor at the world interest rate, costs one. The
+    numeraire is industry M's output, or, when several industries make
+    the private capital good, that good, a fixed bundle of industries'
+    output (``io_matrix_K``):
+
+    .. math::
+        \sum_{m=1}^{M}\pi_{I+3,m}\,c_m(w^{open}_t, r^*_t) = 1
+
+    with :math:`c_m` the unit cost of get_unit_cost_KLonly. Every
+    industry in the bundle enters, so the result does not depend on the
+    order of the industries; with industry M as the numeraire it is
+    get_w_from_r for industry M.
+
+    Args:
+        world_r (array_like): the world interest rate
+        p (OG-Core Specifications object): model parameters
+        method (str): 'SS' or 'TPI'
+
+    Returns:
+        w_open (array_like): the wage at the world interest rate
+    """
+    weights = np.asarray(p.io_matrix_K, dtype=float)
+    if not np.any(weights[:-1] != 0):
+        return get_w_from_r(world_r, p, method, m=-1, p_mm=1.0)
+    world_r = np.asarray(world_r, dtype=float)
+    inds = np.flatnonzero(weights)
+
+    def excess(w):
+        cost = sum(
+            weights[m] * get_unit_cost_KLonly(w, world_r, p, method, m)
+            for m in inds
+        )
+        return cost - 1.0
+
+    # the bundle's cost rises with the wage: bisect on the log wage
+    lo = np.full(world_r.shape, -30.0)
+    hi = np.full(world_r.shape, 30.0)
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        above = excess(np.exp(mid)) > 0
+        hi = np.where(above, mid, hi)
+        lo = np.where(above, lo, mid)
+    return np.exp(0.5 * (lo + hi))
+
+
 def get_K_KLonly(L, r, p, method, m=-1):
     r"""
     Generates vector of aggregate capital when the production function
@@ -771,7 +861,7 @@ def get_L_from_KLratio(Y, KLratio, K_g, p, method, m=-1):
     return L
 
 
-def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method, p_M=1.0):
+def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method):
     r"""
     Find capital and labor demand by industry at a given interest rate
     and wage.  Industries :math:`m<M` produce the output demanded of
@@ -801,8 +891,6 @@ def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method, p_M=1.0):
         p (OG-Core Specifications object): model parameters
         method (str): adjusts calculation dimensions based on 'SS' or
             'TPI'
-        p_M (array_like): price of industry M's output (one when it is
-            the numeraire)
 
     Returns:
         (tuple): demands by industry and capital stocks:
@@ -822,10 +910,11 @@ def get_factor_demands(r, w, L, B, D_d, Y_vec, K_g, p, method, p_M=1.0):
     else:
         world_r = p.world_int_rate[: p.T]
         zeta_K = p.zeta_K[: p.T]
-    # Find wage rate consistent with open economy interest rate
-    # this is an approximation - assumes only KL in rest of world
-    # production function
-    w_open = get_w_from_r(world_r, p, method, p_mm=p_M)
+    # Find wage rate consistent with open economy interest rate: the wage
+    # at which the numeraire costs one at the world interest rate, with
+    # every industry that makes it (an approximation: capital and labor
+    # only, as in get_w_from_r)
+    w_open = get_w_open(world_r, p, method)
     K_vec = np.zeros_like(Y_vec)
     L_vec = np.zeros_like(Y_vec)
     Y_vec = Y_vec.copy()
@@ -970,7 +1059,6 @@ def solve_w_r(
             K_g,
             p,
             method,
-            p_M=p_m[..., -1] if p.K_from_industries else 1.0,
         )
         r_M = np.squeeze(
             get_r(Y_vec_r[..., -1], K_vec[..., -1], p_m, p, method, -1)
