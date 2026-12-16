@@ -1898,7 +1898,7 @@ def test_SS_capital_from_other_industries(zeta_K):
     assert not np.isclose(ss["p_m"][-1], 1.0)
     assert np.abs(ss["resource_constraint_error"]).max() < 1e-6
     r_world = p.world_int_rate[-1]
-    w_open = firm.get_w_from_r(r_world, p, "SS", p_mm=ss["p_m"][-1])
+    w_open = firm.get_w_open(r_world, p, "SS")
     K_open = sum(
         firm.get_K(r_world, w_open, ss["L_m"][m], p, "SS", m)
         for m in range(p.M)
