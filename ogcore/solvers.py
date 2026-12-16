@@ -3,10 +3,10 @@
 ``run_TPI``'s outer loop computes an implied path ``G(x)`` from the current
 guess ``x`` of the macro/price series ``{r_p, r, w, p_m, BQ[, TR]}``; the
 update rule maps ``(x, G(x), history) -> x_next``. The default ``"picard"``
-rule is the damped step ``x_next = (1 - nu) x + nu G(x)`` -- the model's
-historical functional iteration (see the ``nu`` parameter) -- and ``run_TPI``
-keeps its original ``convex_combo`` path for ``"picard"``, so the default
-behavior (and golden outputs) are unchanged.
+rule is the damped step ``x_next = (1 - xi_tpi) x + xi_tpi G(x)`` -- the
+model's historical functional iteration (see the ``xi_tpi`` parameter) --
+and ``run_TPI`` keeps its original ``convex_combo`` path for ``"picard"``,
+so the default behavior (and golden outputs) are unchanged.
 
 The ``"anderson"`` rule instead uses the recent residual history
 ``f = G(x) - x`` to take larger, better-directed (superlinear) steps, selected
@@ -203,7 +203,7 @@ def diagnose_stall(dist_vec, iteration, window, tol=0.05, deterioration=2.0):
     means the path is drifting away -- a diverging economy, typically
     an inconsistent fiscal block; a bounce around the earlier best
     means the outer loop is cycling around the solution, typically
-    ``nu`` too large for the problem.
+    ``xi_tpi`` too large for the problem.
 
     Args:
         dist_vec (Numpy array): per-iteration outer-loop distances,

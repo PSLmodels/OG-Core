@@ -1451,7 +1451,7 @@ def test_run_TPI_anderson_initial_wealth(tmpdir, dask_client):
     )
     test_params = TEST_PARAM_DICT.copy()
     test_params.update(param_updates_iw)
-    test_params.update({"TPI_outer_method": "anderson", "nu": 0.2})
+    test_params.update({"TPI_outer_method": "anderson", "xi_tpi": 0.2})
     p.update_specifications(test_params)
     SS.ENFORCE_SOLUTION_CHECKS = True
     ss_outputs = SS.run_SS(p, client=dask_client)
