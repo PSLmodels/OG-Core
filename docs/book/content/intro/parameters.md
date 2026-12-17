@@ -237,7 +237,7 @@ _Out-of-Range Action:_ error
 
 
 ####  `io_matrix`  
-_Description:_ Input-output matrix used to map production outputs into consumption goods using a fixed coefficient model.  This matrix has dimensions I x M, where I is the number of distinct consumption goods and M is the number of distinct production goods.  The sum each row of this matrix must be 1.  
+_Description:_ Input-output matrix used to map production outputs into consumption and government goods using a fixed coefficient model. This matrix has M columns and I, I + 2 or I + 3 rows. The first I rows give the industry shares of each consumption good. If present, row I + 1 gives the industry shares of government consumption, row I + 2 those of public infrastructure investment, and row I + 3 those of private capital goods (row I + 3 needs the two government rows before it); without these rows, government consumption, infrastructure investment and private capital goods are all bought from industry M. With row I + 3, the private capital good is the numeraire, so the price of industry M's output (p_m) is no longer one. Entries are nonnegative and each row must sum to 1.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 1.0  
 _Out-of-Range Action:_ error  
@@ -873,6 +873,30 @@ _Out-of-Range Action:_ error
 
 
 ## Open Economy Parameters
+
+####  `import_shares`  
+_Description:_ Share of each final-demand category that is imported, in the order of the input-output matrix rows: consumption goods, government consumption, public infrastructure investment, private capital goods. Imports displace the industries in that category's input-output row. Exports, in the composition export_shares, are net exports plus imports. Imports are valued at domestic industry prices (perfect substitutes for domestic output). Used only with several industries; with no imports, exports from industry M only and no fixed_exports (the defaults), the whole foreign balance is industry M's net exports.  
+_Notes:_ Measure as imports over domestic value added plus imports of each final-demand column of a social accounting matrix, at basic prices.  
+_Value Type:_ float  
+_Valid Range:_ min = 0.0 and max = 0.95  
+_Out-of-Range Action:_ error  
+
+
+####  `export_shares`  
+_Description:_ Quantity of each industry's output per unit of exports (M entries summing to 1). Exports are in this composition and their value is net exports plus imports (see import_shares). A vector whose length is not M (the default) puts exports on industry M.  
+_Notes:_ Measure as the domestic value added by industry of the export column of a social accounting matrix. These are quantity shares: if model prices differ from one where the data are measured, divide each value by its price and rescale to sum to 1.  
+_Value Type:_ float  
+_Valid Range:_ min = 0.0 and max = 1.0  
+_Out-of-Range Action:_ error  
+
+
+####  `fixed_exports`  
+_Description:_ Quantity of each industry's output exported regardless of the foreign balance (for example sales under long-term contracts), in model units, by period (rows) and industry (columns). Total exports are these plus the balancing exports in the composition export_shares, whose value is net exports plus imports less the value of these. Rows beyond those given repeat the last row, which the steady state uses. Zero (the default) leaves all exports to the balance of payments. Used only with several industries; nonzero values turn on foreign trade by industry.  
+_Notes:_ Detrended like other quantities (per effective worker); a path constant in levels falls by the growth of population and productivity each period.  
+_Value Type:_ float  
+_Valid Range:_ min = 0.0 and max = 100.0  
+_Out-of-Range Action:_ error  
+
 
 ####  `world_int_rate_annual`  
 _Description:_ Exogenous annual world interest rate to be used when modeling a small open economy. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.  
