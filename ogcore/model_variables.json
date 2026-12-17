@@ -414,7 +414,7 @@
       "toGDP_label": ""
     },
     "p_m": {
-        "desc": "Price of output in each industry. Normalized so that price of industry M output is 1 ($p_{m,t}=1$)",
+        "desc": "Price of output in each industry. Normalized so that the numeraire costs 1: industry M output by default ($p_{M,t}=1$), or the private capital good when several industries make it ($\\sum_m \\pi_{I+3,m}p_{m,t}=1$)",
         "section": "Prices",
         "type": "array-like",
         "TPI dimensions": "TxM",
@@ -429,6 +429,24 @@
         "TPI dimensions": "TxI",
         "SS dimensions": "I",
         "label": "Consumption good prices ($p_{i,t}$)",
+        "toGDP_label": ""
+    },
+    "p_g": {
+        "desc": "Price of the government consumption composite good",
+        "section": "Prices",
+        "type": "array-like",
+        "TPI dimensions": "T",
+        "SS dimensions": "scalar",
+        "label": "Government consumption good price ($p_{g,t}$)",
+        "toGDP_label": ""
+    },
+    "p_Ig": {
+        "desc": "Price of the infrastructure investment composite good",
+        "section": "Prices",
+        "type": "array-like",
+        "TPI dimensions": "T",
+        "SS dimensions": "scalar",
+        "label": "Infrastructure investment good price ($p_{I_g,t}$)",
         "toGDP_label": ""
     },
     "p_tilde": {

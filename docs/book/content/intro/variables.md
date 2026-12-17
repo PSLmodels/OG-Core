@@ -264,7 +264,7 @@ _SS dimensions:_ scalar
 
 
 ####  `p_m`  
-_Description:_ Price of output in each industry. Normalized so that price of industry M output is 1 ($p_{m,t}=1$)  
+_Description:_ Price of output in each industry. Normalized so that the numeraire costs 1: industry M output by default ($p_{M,t}=1$), or the private capital good when several industries make it ($\sum_m \pi_{I+3,m}p_{m,t}=1$)  
 _TPI dimensions:_ TxM  
 _SS dimensions:_ M  
 
@@ -273,6 +273,18 @@ _SS dimensions:_ M
 _Description:_ Price of output in each industry  
 _TPI dimensions:_ TxI  
 _SS dimensions:_ I  
+
+
+####  `p_g`  
+_Description:_ Price of the government consumption composite good  
+_TPI dimensions:_ T  
+_SS dimensions:_ scalar  
+
+
+####  `p_Ig`  
+_Description:_ Price of the infrastructure investment composite good  
+_TPI dimensions:_ T  
+_SS dimensions:_ scalar  
 
 
 ####  `p_tilde`  
