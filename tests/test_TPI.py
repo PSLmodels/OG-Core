@@ -1473,6 +1473,40 @@ class _ReachedTPILoop(Exception):
     """Sentinel raised in place of the household inner loop."""
 
 
+@pytest.mark.local
+def test_run_TPI_warns_on_negative_G(tmpdir, monkeypatch):
+    """
+    run_TPI warns when the budget closure rule needs negative government
+    spending somewhere on the time path.
+    """
+    baseline_dir = os.path.join(tmpdir, "baseline")
+    p = Specifications(
+        baseline=True,
+        baseline_dir=baseline_dir,
+        output_base=baseline_dir,
+        num_workers=1,
+    )
+    test_params = TEST_PARAM_DICT.copy()
+    test_params["alpha_T"] = [0.3]  # more than revenue can pay for
+    p.update_specifications(test_params)
+    p.maxiter = 1  # one iteration is enough to reach the check
+
+    monkeypatch.setattr(SS, "ENFORCE_SOLUTION_CHECKS", False)
+    monkeypatch.setattr(TPI, "ENFORCE_SOLUTION_CHECKS", False)
+    ss_outputs = SS.run_SS(p, client=None)
+    utils.mkdirs(os.path.join(p.baseline_dir, "SS"))
+    with open(os.path.join(p.baseline_dir, "SS", "SS_vars.pkl"), "wb") as f:
+        pickle.dump(ss_outputs, f)
+    warnings = []
+    monkeypatch.setattr(
+        TPI.logger, "warning", lambda msg, *args: warnings.append(str(msg))
+    )
+    tpi_vars = TPI.run_TPI(p, client=None)
+
+    assert (tpi_vars["G"] < 0).any()
+    assert any("Government spending is negative" in w for w in warnings)
+
+
 def test_run_TPI_serial_no_client(tmpdir, monkeypatch):
     """
     Regression test: TPI.run_TPI(p, client=None) must reach the TPI loop.
