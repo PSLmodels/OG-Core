@@ -501,6 +501,29 @@ def test_twist_doughnut_net_taxes_once(file_inputs, monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "file_inputs",
+    [file_in1, file_in2],
+    ids=["s<S", "s==S"],
+)
+def test_twist_doughnut_chi_n_by_group(file_inputs):
+    # A household faces its own group's chi_n: the errors match those of
+    # a model in which every group has that group's weights, and differ
+    # when the weights are another group's
+    *args, p = _twist_doughnut_args(file_inputs)
+    j = args[11]
+    by_age = p.chi_n[:, :, 0]
+    scale = 1 + 0.1 * np.arange(p.J)
+
+    def errors(chi_n):
+        p.chi_n = chi_n
+        return np.array(TPI.twist_doughnut(*args, p))
+
+    by_group = errors(by_age[:, :, np.newaxis] * scale)
+    assert np.array_equal(by_group, errors(by_age * scale[j]))
+    assert not np.allclose(by_group, errors(by_age * scale[j - 1]))
+
+
+@pytest.mark.parametrize(
     "tax_func_type",
     ["DEP", "DEP_totalinc", "GS", "HSV", "linear", "mono", "mono2D"],
     ids=["DEP", "DEP_totalinc", "GS", "HSV", "linear", "mono", "mono2D"],

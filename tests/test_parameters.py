@@ -3,6 +3,7 @@ import json
 import tempfile
 import pytest
 import numpy as np
+import paramtools
 from ogcore.parameters import Specifications, revision_warnings_errors
 
 # get path to puf if puf.csv in ogcore/ directory
@@ -829,3 +830,87 @@ def test_pension_regimes_validation_db_ndc(regimes, match):
     p = Specifications()
     with pytest.raises(ValueError, match=match):
         p.update_specifications({"pension_regimes": regimes})
+
+
+CHI_N_80 = np.linspace(20.0, 90.0, 80)
+CHI_N_BY_J = np.linspace(1.0, 1.6, 7)
+
+
+@pytest.mark.parametrize(
+    "chi_n,expected",
+    [
+        ([5.0], np.full((1, 80, 7), 5.0)),
+        ([5.0, 6.0], np.full((2, 80, 7), [[[5.0]], [[6.0]]])),
+        (CHI_N_80, np.tile(CHI_N_80.reshape(1, 80, 1), (1, 1, 7))),
+        (
+            np.outer(CHI_N_80, CHI_N_BY_J),
+            np.outer(CHI_N_80, CHI_N_BY_J).reshape(1, 80, 7),
+        ),
+        (
+            np.outer([1.0, 2.0, 3.0], CHI_N_80),
+            np.tile(
+                np.outer([1.0, 2.0, 3.0], CHI_N_80).reshape(3, 80, 1),
+                (1, 1, 7),
+            ),
+        ),
+        (
+            np.multiply.outer([1.0, 2.0], np.outer(CHI_N_80, CHI_N_BY_J)),
+            np.multiply.outer([1.0, 2.0], np.outer(CHI_N_80, CHI_N_BY_J)),
+        ),
+    ],
+    ids=["scalar", "T", "S", "S x J", "T x S", "T x S x J"],
+)
+def test_chi_n_expanded_to_TxSxJ(chi_n, expected):
+    # the last period entered is held for the rest of the time path
+    specs = Specifications()
+    specs.update_specifications({"chi_n": np.asarray(chi_n).tolist()})
+    assert specs.chi_n.shape == (specs.T + specs.S, specs.S, specs.J)
+    num_periods = expected.shape[0]
+    assert np.array_equal(specs.chi_n[:num_periods], expected)
+    assert np.all(specs.chi_n[num_periods:] == expected[-1])
+
+
+def test_chi_n_interpolated_by_group_when_S_below_80():
+    # each group's 80 ages are interpolated as a single vector would be
+    by_group = Specifications()
+    by_group.S = 20
+    by_group.chi_n = np.outer(CHI_N_80**1.5, CHI_N_BY_J)
+    by_group._expand_chi_n()
+    for j, scale in enumerate(CHI_N_BY_J):
+        one_group = Specifications()
+        one_group.S = 20
+        one_group.chi_n = CHI_N_80**1.5 * scale
+        one_group._expand_chi_n()
+        assert by_group.chi_n.shape == (one_group.T + 20, 20, 7)
+        assert np.allclose(
+            by_group.chi_n[:, :, j], one_group.chi_n[:, :, j], rtol=1e-12
+        )
+
+
+def test_chi_n_when_J_changes():
+    # an expanded chi_n that is the same for every group fits a new J
+    specs = Specifications()
+    before = specs.chi_n[0, :, 0].copy()
+    specs.J = 2
+    specs._expand_chi_n()
+    assert specs.chi_n.shape == (specs.T + specs.S, specs.S, 2)
+    assert np.array_equal(specs.chi_n[-1, :, 1], before)
+    # one that differs across groups has to be given again
+    specs.chi_n = np.outer(CHI_N_80, [1.0, 2.0])
+    specs._expand_chi_n()
+    specs.J = 3
+    with pytest.raises(ValueError, match="income groups"):
+        specs._expand_chi_n()
+
+
+@pytest.mark.parametrize("shape", [(80, 3), (3, 7), (2, 40, 7)])
+def test_chi_n_wrong_shape_raises(shape):
+    specs = Specifications()
+    with pytest.raises(ValueError, match="chi_n has shape"):
+        specs.update_specifications({"chi_n": np.ones(shape).tolist()})
+
+
+def test_chi_n_out_of_range_still_an_error():
+    specs = Specifications()
+    with pytest.raises(paramtools.ValidationError):
+        specs.update_specifications({"chi_n": (-CHI_N_80).tolist()})

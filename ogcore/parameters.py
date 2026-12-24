@@ -122,6 +122,87 @@ def _rename_deprecated_params(revision):
     return revision
 
 
+def _chi_n_to_3d(chi_n, S, J):
+    """
+    Give a ``chi_n`` input its three dimensions: model period, age, and
+    lifetime income group. A dimension the input does not vary over has
+    length one; ``Specifications._expand_chi_n`` extends it.
+
+    Args:
+        chi_n (array_like): one value; one value per age; one value per
+            period (a list of any other length); an age by income group
+            array; a period by age array; or a period by age by income
+            group array. Ages may be the model's S ages or 80 ages,
+            which are interpolated to S.
+        S (int): number of model ages
+        J (int): number of lifetime income groups
+
+    Returns:
+        chi_n (Numpy array): 3D array
+
+    Raises:
+        ValueError: if the shape is none of the above
+
+    """
+    chi_n = np.asarray(chi_n, dtype=float)
+    shape = chi_n.shape
+    ages = (S, 80)
+    if chi_n.ndim == 3 and shape[1] in (1, *ages):
+        return chi_n
+    if chi_n.size == 1:
+        return chi_n.reshape(1, 1, 1)
+    if chi_n.ndim == 1:
+        # one value per age, or a time path that is constant across ages
+        by_age = shape[0] in ages
+        return chi_n.reshape((1, -1, 1) if by_age else (-1, 1, 1))
+    if chi_n.ndim == 2:
+        # A period by age array is checked first, so that an array that
+        # could be either (S equal to J) keeps that meaning
+        if shape[1] in ages:
+            return chi_n[:, :, np.newaxis]
+        if shape[0] in ages and shape[1] in (1, J):
+            return chi_n[np.newaxis, :, :]
+    raise ValueError(
+        f"chi_n has shape {shape}. Please give one value per age (S), or "
+        "an S x J, T x S, or T x S x J array, "
+        f"where S = {S} (or 80) and J = {J}"
+    )
+
+
+def _nest_chi_n(revision, S, J):
+    """
+    Write any ``chi_n`` in a revision as a 3D nested list, the form
+    ParamTools checks it against, so that a value for each age can still
+    be entered as a flat list.
+
+    Args:
+        revision (dict): `PARAM: VALUE` pairs
+        S (int): number of model ages if the revision does not set it
+        J (int): number of lifetime income groups if the revision does
+            not set it
+
+    Returns:
+        revision (dict): the revision with a 3D ``chi_n``; the caller's
+            dict is left unchanged
+
+    """
+    if "chi_n" not in revision:
+        return revision
+
+    def unwrap(value):
+        # ParamTools also takes a value as [{"value": value}]
+        if isinstance(value, list) and value and isinstance(value[0], dict):
+            return value[0]["value"]
+        return value
+
+    S = int(np.squeeze(unwrap(revision.get("S", S))))
+    J = int(np.squeeze(unwrap(revision.get("J", J))))
+    revision = dict(revision)
+    chi_n = _chi_n_to_3d(unwrap(revision["chi_n"]), S, J)
+    revision["chi_n"] = chi_n.tolist()
+    return revision
+
+
 class Specifications(paramtools.Parameters):
     """
     Inherits ParamTools Parameters abstract base class.
@@ -295,30 +376,6 @@ class Specifications(paramtools.Parameters):
                 np.ones(self.T + self.S - self.BW) * self.frac_tax_payroll[-1],
             )
 
-        # Interpolate chi_n and create omega_SS_80 if necessary
-        if self.S < 80 and self.chi_n.shape[-1] == 80:
-            self.age_midp_80 = np.linspace(20.5, 99.5, 80)
-            reshape_chi_n = np.zeros((self.T + self.S, self.S))
-            for t in range(self.T + self.S):
-                if self.chi_n.ndim == 1:
-                    self.chi_n_interp = si.interp1d(
-                        self.age_midp_80,
-                        np.squeeze(self.chi_n),
-                        kind="cubic",
-                    )
-                else:
-                    self.chi_n_interp = si.interp1d(
-                        self.age_midp_80,
-                        np.squeeze(self.chi_n[t, :]),
-                        kind="cubic",
-                    )
-                self.newstep = 80.0 / self.S
-                self.age_midp_S = np.linspace(
-                    20 + 0.5 * self.newstep, 100 - 0.5 * self.newstep, self.S
-                )
-                reshape_chi_n[t, :] = self.chi_n_interp(self.age_midp_S)
-            self.chi_n = reshape_chi_n
-
         # Extend parameters that may vary over the time path
         tp_param_list = [
             "alpha_G",
@@ -460,12 +517,7 @@ class Specifications(paramtools.Parameters):
             param_in, dims=(self.T, self.S, self.J), item="e"
         )
         setattr(self, "e", param_out)
-        # Extrapolate chi_n over T + S
-        param_in = getattr(self, "chi_n")
-        param_out = extrapolate_array(
-            param_in, dims=(self.T + self.S, self.S), item="chi_n"
-        )
-        setattr(self, "chi_n", param_out)
+        self._expand_chi_n()
 
         # make sure zeta matrix sums to one (e.g., default off due to rounding)
         self.zeta = self.zeta / self.zeta.sum()
@@ -546,6 +598,44 @@ class Specifications(paramtools.Parameters):
 
         # Create time series of stationarized UBI transfers
         self.ubi_nom_array = self.get_ubi_nom_objs()
+
+    def _expand_chi_n(self):
+        """
+        Expand ``chi_n`` to a (T + S) x S x J array, interpolating it
+        across ages if it is given for 80 ages and the model has fewer.
+
+        Returns:
+            None
+
+        Raises:
+            ValueError: if ``chi_n`` does not fit the model's S and J
+
+        """
+        chi_n = _chi_n_to_3d(self.chi_n, self.S, self.J)
+        # If J has changed since chi_n was last expanded, collapse an
+        # array that is the same for every group so that it can be
+        # expanded to the new J
+        if chi_n.shape[2] != self.J and np.all(chi_n == chi_n[:, :, :1]):
+            chi_n = chi_n[:, :, :1]
+        if self.S < 80 and chi_n.shape[1] == 80:
+            step = 80.0 / self.S
+            chi_n = si.interp1d(
+                np.linspace(20.5, 99.5, 80), chi_n, kind="cubic", axis=1
+            )(np.linspace(20 + 0.5 * step, 100 - 0.5 * step, self.S))
+        if chi_n.shape[1] not in (1, self.S) or chi_n.shape[2] not in (
+            1,
+            self.J,
+        ):
+            raise ValueError(
+                f"chi_n has {chi_n.shape[1]} ages and {chi_n.shape[2]} "
+                f"income groups, but S = {self.S} and J = {self.J}"
+            )
+        num_periods = self.T + self.S
+        chi_n = chi_n[:num_periods]
+        last = np.repeat(chi_n[-1:], num_periods - chi_n.shape[0], axis=0)
+        self.chi_n = np.broadcast_to(
+            np.concatenate((chi_n, last)), (num_periods, self.S, self.J)
+        ).copy()
 
     def get_ubi_nom_objs(self):
         """
@@ -1080,6 +1170,7 @@ class Specifications(paramtools.Parameters):
             # a JSON string or a path to a JSON file
             revision = self.read_params(revision)
         revision = _rename_deprecated_params(revision)
+        revision = _nest_chi_n(revision, self.S, self.J)
         # Pension regimes are a list of dicts, which paramtools cannot
         # validate, so set them aside and check them in
         # _build_cohort_pension_arrays (called by compute_default_params)

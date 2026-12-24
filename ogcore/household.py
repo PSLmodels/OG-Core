@@ -37,6 +37,25 @@ def _get_e_long(p):
     return e_long
 
 
+def get_chi_n(p, j):
+    """
+    Utility weights on the disutility of labor for one lifetime income
+    group.
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+        j (int): index of lifetime income group
+
+    Returns:
+        chi_n (Numpy array): weights by model period and age. A
+            ``p.chi_n`` without an income group dimension, as in
+            parameter objects saved by earlier versions, applies to
+            every group.
+
+    """
+    return p.chi_n[:, :, j] if np.ndim(p.chi_n) == 3 else p.chi_n
+
+
 def marg_ut_cons(c, sigma):
     r"""
     Compute the marginal utility of consumption.
@@ -72,7 +91,7 @@ def marg_ut_labor(n, chi_n, p):
     Compute the marginal disutility of labor.
 
     .. math::
-        MDU_{l} = \chi^n_{s}\biggl(\frac{b}{\tilde{l}}\biggr)
+        MDU_{l} = \chi^n_{j,s,t}\biggl(\frac{b}{\tilde{l}}\biggr)
         \biggl(\frac{n_{j,s,t}}{\tilde{l}}\biggr)^{\upsilon-1}
         \Biggl[1-\biggl(\frac{n_{j,s,t}}{\tilde{l}}\biggr)^\upsilon
         \Biggr]^{\frac{1-\upsilon}{\upsilon}}

@@ -128,7 +128,7 @@ def euler_equation_solver(guesses, *args):
         tr,
         ubi,
         theta,
-        p.chi_n[-1, :],
+        household.get_chi_n(p, j)[-1, :],
         p.etr_params[-1],
         p.mtrx_params[-1],
         None,

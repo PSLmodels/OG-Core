@@ -1188,6 +1188,24 @@ def test_euler_equation_solver(input_tuple, ubi_j, p, expected):
     assert np.allclose(np.array(test_list), np.array(expected))
 
 
+@pytest.mark.parametrize("j", [0, 3, 6])
+def test_euler_equation_solver_chi_n_by_group(j):
+    # A household faces its own group's chi_n
+    guesses, r, w, bq, rm, tr, _, factor, _ = input_tuple
+    p = Specifications()
+    by_age = p.chi_n[:, :, 0]
+    scale = 1 + 0.1 * np.arange(p.J)
+
+    def errors(chi_n):
+        p.chi_n = chi_n
+        args = (r, w, 1.0, 1.0, bq, rm, tr, np.zeros(p.S), factor, j, p)
+        return np.array(SS.euler_equation_solver(guesses, *args))
+
+    by_group = errors(by_age[:, :, np.newaxis] * scale)
+    assert np.array_equal(by_group, errors(by_age * scale[j]))
+    assert not np.allclose(by_group, errors(by_age * scale[j - 1]))
+
+
 param_updates1 = {"initial_guess_r_SS": 0.035}
 filename1 = "run_SS_baseline_outputs.pkl"
 param_updates2 = {

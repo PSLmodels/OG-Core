@@ -590,11 +590,14 @@ def plot_chi_n(
     fig, ax = plt.subplots()
     for y in years_to_plot:
         for i, p in enumerate(p_list):
-            plt.plot(
-                age,
-                p.chi_n[y - p.start_year, :],
-                label=labels[i] + " " + str(y),
-            )
+            # one line, or one for each lifetime income group if they differ
+            chi_n = p.chi_n[y - p.start_year].reshape(p.S, -1)
+            if np.all(chi_n == chi_n[:, :1]):
+                plt.plot(age, chi_n[:, 0], label=f"{labels[i]} {y}")
+            else:
+                for j in range(p.J):
+                    plt.plot(age, chi_n[:, j], label=f"{labels[i]} {y}, j={j}")
+                plt.legend()
     if include_title:
         plt.title("Utility Weight on the Disutility of Labor Supply")
     plt.xlabel("Age, $s$")

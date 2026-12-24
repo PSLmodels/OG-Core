@@ -552,7 +552,7 @@ def firstdoughnutring(
         np.array([tr]),
         np.array([ubi]),
         theta[j],
-        p.chi_n[0, -1],
+        household.get_chi_n(p, j)[0, -1],
         p.etr_params[0][-1],
         p.mtrx_params[0][-1],
         None,
@@ -647,7 +647,9 @@ def twist_doughnut(
     p_tilde_s = p_tilde[t : t + length]
     p_i_s = p_i[t : t + length, :]
     n_s = n_guess
-    chi_n_s = np.diag(p.chi_n[t : t + p.S, :], max(p.S - length, 0))
+    chi_n_s = np.diag(
+        household.get_chi_n(p, j)[t : t + p.S, :], max(p.S - length, 0)
+    )
     rho_s = np.diag(p.rho[t : t + p.S, :, j], max(p.S - length, 0))
     # Both first order conditions need the household's net taxes, which
     # include the pension; compute them once per evaluation and pass them

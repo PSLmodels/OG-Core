@@ -185,6 +185,17 @@ def test_plot_chi_n():
     plt.close()
 
 
+def test_plot_chi_n_by_group():
+    # one line if the income groups share chi_n, else one for each group
+    p = Specifications()
+    fig = parameter_plots.plot_chi_n([p])
+    assert len(fig.axes[0].lines) == 1
+    p.chi_n = p.chi_n * np.linspace(1.0, 1.5, p.J)
+    fig = parameter_plots.plot_chi_n([p])
+    assert len(fig.axes[0].lines) == p.J
+    plt.close("all")
+
+
 def test_plot_chi_n_save_fig(tmpdir):
     p = Specifications()
     parameter_plots.plot_chi_n([p], path=tmpdir)
