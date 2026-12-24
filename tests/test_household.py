@@ -1433,7 +1433,7 @@ def test_FOC_labor_includes_fdc():
         zeros,
         zeros,
         zeros,
-        p.chi_n[-1],
+        household.get_chi_n(p, j)[-1],
         p.etr_params[-1],
         p.mtrx_params[-1],
         None,

@@ -59,7 +59,8 @@ _Out-of-Range Action:_ error
 
 
 ####  `chi_n`  
-_Description:_ Household utility weight on on disutility of labor supply.  
+_Description:_ Household utility weight on disutility of labor supply.  
+_Notes:_ Varies by period, age, and lifetime income group. Can be entered with one value per age, as an age by income group array, as a period by age array, or as a period by age by income group array.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 10000.0  
 _Out-of-Range Action:_ error  

@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- The disutility of labor weight `chi_n` can now differ by lifetime income group (issue #1321). `Specifications` expands it to a (T + S) x S x J array (it was (T + S) x S), so code that indexes `p.chi_n` directly must be updated; the new `household.get_chi_n` returns the weights for one group and also reads the older shape. `chi_n` can be entered with one value per age, as before, or as an S x J, T x S, or T x S x J array. The T x S form is also new for `update_specifications`, which until now accepted only a flat list. Results are unchanged when `chi_n` does not vary by group.
+
 ## [0.25.4] - 2026-12-15
 
 ### Fixed
