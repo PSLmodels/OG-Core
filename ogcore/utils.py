@@ -903,9 +903,9 @@ def avg_by_bin(x, y, weights=None, bins=10, eql_pctl=True):
             bin_edges = np.linspace(x.min(), x.max(), bins + 1)
             for bin in range(bins):
                 if bin == 0:
-                    bin_ind = x >= bin_edges[bin] & x <= bin_edges[bin + 1]
+                    bin_ind = (x >= bin_edges[bin]) & (x <= bin_edges[bin + 1])
                 else:
-                    bin_ind = x > bin_edges[bin] & x <= bin_edges[bin + 1]
+                    bin_ind = (x > bin_edges[bin]) & (x <= bin_edges[bin + 1])
                 x_binned[bin] = np.average(
                     x[bin_ind], weights=weights[bin_ind]
                 )
@@ -929,9 +929,9 @@ def avg_by_bin(x, y, weights=None, bins=10, eql_pctl=True):
         weights_binned = np.zeros(bin_num)
         for bin in range(bin_num):
             if bin == 0:
-                bin_ind = x >= bins[bin] & x <= bins[bin + 1]
+                bin_ind = (x >= bins[bin]) & (x <= bins[bin + 1])
             else:
-                bin_ind = x > bins[bin] & x <= bins[bin + 1]
+                bin_ind = (x > bins[bin]) & (x <= bins[bin + 1])
             x_binned[bin] = np.average(x[bin_ind], weights=weights[bin_ind])
             y_binned[bin] = np.average(y[bin_ind], weights=weights[bin_ind])
             weights_binned[bin] = weights[bin_ind].sum()

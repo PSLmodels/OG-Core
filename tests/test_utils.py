@@ -1057,3 +1057,39 @@ def test_D3_to_df_errors():
         utils.D3_to_df({"c_path": np.zeros((2, 3, 2))}, var="missing")
     with pytest.raises(ValueError):
         utils.D3_to_df({"c_path": np.zeros((2, 3))}, var="c_path")
+
+
+@pytest.mark.parametrize(
+    "bins,eql_pctl,x_exp,y_exp,w_exp",
+    [
+        (
+            5,
+            False,
+            [1.5, 3.5, 5.5, 7.5, 9.5],
+            [3.0, 7.0, 11.0, 15.0, 19.0],
+            [2.0, 2.0, 2.0, 2.0, 2.0],
+        ),
+        (
+            [0.0, 3.0, 6.0, 10.0],
+            False,
+            [2.0, 5.0, 8.5],
+            [4.0, 10.0, 17.0],
+            [3.0, 3.0, 4.0],
+        ),
+    ],
+    ids=["equal width bins", "bin edges given"],
+)
+def test_avg_by_bin_edges(bins, eql_pctl, x_exp, y_exp, w_exp):
+    """
+    avg_by_bin with equal-width bins (eql_pctl=False) or explicit bin
+    edges. The first bin includes its lower edge, the others do not.
+    """
+    x = np.arange(1.0, 11.0)
+    y = 2 * x
+    weights = np.ones(10)
+    x_binned, y_binned, weights_binned = utils.avg_by_bin(
+        x, y, weights=weights, bins=bins, eql_pctl=eql_pctl
+    )
+    assert np.allclose(x_binned, x_exp)
+    assert np.allclose(y_binned, y_exp)
+    assert np.allclose(weights_binned, w_exp)
