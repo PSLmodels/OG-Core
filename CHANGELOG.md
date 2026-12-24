@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Retries a household solve with dense finite differences when the solve with the sparse FOC Jacobian (`use_sparse_FOC_jac`) returns without converging. Before, only a solve that raised fell back to dense finite differences; one that stopped short ("not making good progress") went only to the Levenberg-Marquardt retry, and when that also stopped short the household's Euler errors were left large without warning. In a Japan calibration this left Euler errors of 0.2-0.7 (savings) and up to 2 (labor) for one or two cohorts in each transition run, while the resource constraint was still met; with the dense retry they are below 1e-11. Adds `TPI._retry_dense_if_failed` and a test.
+
 ## [0.25.4] - 2026-12-15
 
 ### Fixed
