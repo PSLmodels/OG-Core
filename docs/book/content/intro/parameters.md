@@ -336,7 +336,7 @@ _Valid Choices:_[True, False]
 
 ####  `tau_p`  
 _Description:_ Pension system contribution tax rate under a notional defined contribution system.  
-_Notes:_ A single base value; changes by birth cohort or calendar year are entered through pension_regimes. Contributions are credited at the rate the household's cohort faced at the age they were made.  
+_Notes:_ A single base value, the same for every lifetime income group; changes by birth cohort or calendar year are entered through pension_regimes, where the rate may be a single number or a list with one value per lifetime income group. Internally expanded to an array by model period, age, and lifetime income group. Contributions are credited at the rate the household's cohort and income group faced at the age they were made.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 1.0  
 _Out-of-Range Action:_ error  
@@ -725,7 +725,7 @@ _Out-of-Range Action:_ error
 
 ####  `tau_payroll`  
 _Description:_ Linear payroll tax rate. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.  
-_Notes:_ Set to zero as default since tax functions include income and payroll taxes. Can be specified to vary by type J and over year T.  
+_Notes:_ Set to zero as default since tax functions include income and payroll taxes. Can be specified to vary by type J and over year T. Changes by birth cohort are entered through pension_regimes, where the rate may be a single number or a list with one value per lifetime income group; this is how a change in the rate that exempts workers above some age is modeled. Internally expanded to an array by model period, age, and lifetime income group.  
 _Value Type:_ float  
 _Valid Range:_ min = 0.0 and max = 0.99  
 _Out-of-Range Action:_ error  
