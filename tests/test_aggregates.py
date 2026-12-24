@@ -1838,6 +1838,31 @@ def test_get_payroll_tax_revenue():
     assert pr_tpi.shape == (p.T,)
     assert np.allclose(pr_tpi, expected_tpi)
 
+    # the rate may also vary by age (set by birth cohort through
+    # pension_regimes): T x S x J
+    by_J = p.tau_payroll
+    p.tau_payroll = by_J[:, np.newaxis, :] * np.array([1.0, 0.5]).reshape(
+        1, 2, 1
+    )
+    pr_tpi = aggr.get_payroll_tax_revenue(
+        w_tpi, n_tpi, e_tpi, omega_tpi, iit_payroll_tpi, p, "TPI"
+    )
+    expected_tpi = (
+        p.tau_payroll
+        * w_tpi.reshape(p.T, 1, 1)
+        * e_tpi[: p.T]
+        * n_tpi[: p.T]
+        * omega_tpi[: p.T]
+    ).sum(axis=(1, 2))
+    assert np.allclose(pr_tpi, expected_tpi)
+    # an array by age with the same rate at every age gives the result
+    # of the array by period and group
+    p.tau_payroll = np.repeat(by_J[:, np.newaxis, :], p.S, axis=1)
+    pr_ss_3d = aggr.get_payroll_tax_revenue(
+        w_ss, n_ss, e_ss, omega_ss, iit_payroll_ss, p, "SS"
+    )
+    assert np.allclose(pr_ss_3d, expected_ss)
+
 
 test_data = [
     (
@@ -2254,3 +2279,35 @@ def test_get_fdc_fund_reserves_time_path(r_p, spread, ratio, Z0):
     )
     assert np.isclose(revenue[-1], revenue_ss)
     assert np.isclose(transfer[-1], transfer_ss)
+
+
+def test_get_fdc_payroll_transfer():
+    """
+    With fdc_from_payroll, the government pays the population-weighted
+    contributions to the FDC fund, in the steady state and on the time
+    path; otherwise it pays nothing.
+    """
+    from ogcore import pensions
+
+    p_f = Specifications()
+    p_f.update_specifications({"fdc_tau": 0.08})
+    n = np.full((p_f.S, p_f.J), 0.4)
+    fdc = pensions.fdc_ss(0.04, 1.2, p_f.e[-1], n, p_f)
+    T = p_f.T
+    n_mat = np.full((T + p_f.S, p_f.S, p_f.J), 0.4)
+    path = pensions.fdc_tpi(
+        np.full(T + p_f.S, 0.04), np.full(T + p_f.S, 1.2), n_mat, p_f
+    )
+    assert aggr.get_fdc_payroll_transfer(fdc, p_f, "SS") == 0.0
+    assert aggr.get_fdc_payroll_transfer(path, p_f, "TPI") == 0.0
+    p_f.fdc_from_payroll = True
+    assert aggr.get_fdc_payroll_transfer(None, p_f, "SS") == 0.0
+    X = aggr.get_fdc_payroll_transfer(fdc, p_f, "SS")
+    assert X > 0
+    assert np.isclose(X, (p_f.omega_SS * fdc.contrib).sum())
+    X_path = aggr.get_fdc_payroll_transfer(path, p_f, "TPI")
+    assert X_path.shape == (T,)
+    assert np.allclose(X_path, (p_f.omega[:T] * path.contrib).sum((1, 2)))
+    assert np.isclose(X_path[-1], X, rtol=1e-6)
+    with pytest.raises(ValueError):
+        aggr.get_fdc_payroll_transfer(fdc, p_f, "total_ss")
