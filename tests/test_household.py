@@ -1203,6 +1203,20 @@ def test_constraint_checker_TPI(bssmat, nssmat, cssmat, ltilde):
     assert True
 
 
+@pytest.mark.parametrize(
+    "shape", [(3, 2), (4, 3, 2)], ids=["steady state", "time path"]
+)
+def test_check_negative_consumption(shape):
+    c_dist = np.ones(shape)
+    c_dist[(0,) * len(shape)] = 0.0  # zero is not negative
+    household.check_negative_consumption(c_dist, "Solution")
+    c_dist[(1,) * len(shape)] = -0.5
+    c_dist[(2,) + (1,) * (len(shape) - 1)] = -0.1
+    where = "t=1, s=1, j=1" if len(shape) == 3 else "s=1, j=1"
+    with pytest.raises(RuntimeError, match=f"in 2 elements.*at {where}"):
+        household.check_negative_consumption(c_dist, "Solution")
+
+
 c_s = np.array([2.0, 3.0, 5.0, 7.0]).reshape(4, 1)
 p_i = np.array([1.1, 0.8, 1.0])
 p_tilde = np.array([2.3])
