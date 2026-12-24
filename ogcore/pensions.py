@@ -99,6 +99,8 @@ def pension_earn_caps(p):
 
     The hybrid DB-NDC system pays a defined benefit on labor income up
     to the first cutoff and a notional defined contribution benefit on
+    labor income between the two. The hybrid DB-FDC system pays the
+    same defined benefit and collects funded defined contributions on
     labor income between the two. With ``pension_earn_cap`` True, the
     Defined Benefits system counts only labor income up to the first
     cutoff toward the benefit, and the Notional Defined Contribution
@@ -133,10 +135,10 @@ def cohort_array(name, p, by_j=False):
 
     After ``Specifications.compute_default_params`` the cohort pension
     parameters (``retire``, ``avg_earn_num_years``, ``yr_contrib``,
-    ``tau_p``, ``k_ret``, ``indR``, ``fdc_tau``, ``r_fdc_wedge``) are
+    ``k_ret``, ``indR``, ``r_fdc_wedge``) are
     (T + S) x S arrays holding, for the household of age s in period t,
-    the value that applies to its birth cohort, and ``alpha_db`` is
-    (T + S) x S x J.
+    the value that applies to its birth cohort, and ``alpha_db``,
+    ``tau_p``, and ``fdc_tau`` are (T + S) x S x J.
     This helper also accepts the forms a caller may set by hand: a
     single number is broadcast to the full shape, and an array without
     the age dimension (a path by period, or by period and lifetime
@@ -170,6 +172,85 @@ def cohort_array(name, p, by_j=False):
         f"{name} must be a number or an array of shape {shape} (or the "
         f"same without the age dimension), got shape {arr.shape}"
     )
+
+
+def _rate_array_by_j(name, p):
+    """
+    A contribution rate (``tau_p`` or ``fdc_tau``) by period, age, and
+    lifetime income group.
+
+    ``Specifications`` builds these rates as (T + S) x S x J arrays.
+    This helper also accepts the forms a caller may set by hand or that
+    an object pickled before the rate varied by income group holds: a
+    single number, a (T + S) x S array by period and age (the same rate
+    for every group), and a (T + S) x J array by period and group (the
+    same rate at every age). When S equals J, a two-dimensional array
+    is read as by period and age.
+
+    Args:
+        name (str): attribute name on ``p``
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        arr (Numpy array): (T + S) x S x J contribution rates
+    """
+    arr = np.asarray(getattr(p, name), dtype=float)
+    if arr.shape == (p.T + p.S, p.S):
+        return np.broadcast_to(arr[:, :, np.newaxis], arr.shape + (p.J,))
+    return cohort_array(name, p, by_j=True)
+
+
+def fdc_tau_array(p):
+    """
+    The funded defined contribution rate ``fdc_tau`` by period, age,
+    and lifetime income group, from any of the forms
+    ``_rate_array_by_j`` accepts.
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        arr (Numpy array): (T + S) x S x J contribution rates
+    """
+    return _rate_array_by_j("fdc_tau", p)
+
+
+def tau_p_array(p):
+    """
+    The notional defined contribution rate ``tau_p`` by period, age,
+    and lifetime income group, from any of the forms
+    ``_rate_array_by_j`` accepts.
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        arr (Numpy array): (T + S) x S x J contribution rates
+    """
+    return _rate_array_by_j("tau_p", p)
+
+
+def _rate_of_group(rates, j, p):
+    """
+    Select lifetime income group ``j`` from the last dimension of an
+    array of contribution rates.
+
+    Args:
+        rates (Numpy array): rates, with lifetime income group as the
+            last dimension
+        j (int or None): lifetime income group, None for the
+            lambda-weighted average over groups
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        rates_j (Numpy array): contiguous array of rates without the
+            income group dimension
+    """
+    if j is None:
+        rates_j = rates @ np.asarray(p.lambdas, dtype=float).ravel()
+    else:
+        rates_j = rates[..., j]
+    return np.ascontiguousarray(rates_j, dtype=float)
 
 
 def cohort_path(arr, t, per_rmn, p):
@@ -500,12 +581,17 @@ def pension_amount(
         pension = pension * replacement_rate_adjustment(
             pension, t, j, method, p
         )
+    elif p.pension_system == "Hybrid DB-FDC":
+        pension = DB_FDC_hybrid_amount(w, e, n, t, j, method, p)
+        pension = pension * replacement_rate_adjustment(
+            pension, t, j, method, p
+        )
     else:
         raise ValueError(
             "pension_system must be one of the following: "
             "'US-Style Social Security', 'Defined Benefits', "
             "'Notional Defined Contribution', 'Points System', "
-            "'Hybrid DB-NDC'"
+            "'Hybrid DB-NDC', 'Hybrid DB-FDC'"
         )
     return pension
 
@@ -863,17 +949,20 @@ def NDC_amount(
     .. math::
         pension_{j,s,t} = \biggl[\sum_{u=E}^{R-1}\tau^{p}_{u,t-s+u}
             w_{t-s+u}e_{j,u,t-s+u}n_{j,u,t-s+u}
-            \prod_{a=u+1}^{R-1}(1 + g_{NDC,t-s+a})
+            \prod_{a=u+1}^{R}(1 + g_{NDC,t-s+a})
             \biggr]\delta_{R,s,t} \quad \forall s \geq R
 
     where the retirement age $R$ and the conversion coefficient
     $\delta_{R,s,t}$ (through ``k_ret`` and ``indR``) are those of the
     household's own birth cohort at the age and period the benefit is
-    paid, and the contribution rate $\tau^{p}_{u,t-s+u}$ is the one the
-    cohort faced at each working age u, all read from the period-by-age
-    arrays that ``pension_regimes`` builds. Each contribution earns
-    the rate credited in each period between the contribution and
-    retirement, $g_{NDC,t}$, and the conversion coefficient discounts
+    paid, and the contribution rate $\tau^{p}_{j,u,t-s+u}$ is the one the
+    cohort faced at each working age u (it may also differ by lifetime
+    income group), all read from the period-by-age arrays that
+    ``pension_regimes`` builds. Each contribution earns
+    the rate credited in each period from the one after the
+    contribution through the retirement period, $g_{NDC,t}$ (the
+    balance is valued in the period of the first payment, as the
+    conversion coefficient assumes), and the conversion coefficient discounts
     payments at the rate in the period the household retires.
 
     Args:
@@ -918,7 +1007,8 @@ def NDC_amount(
     credit = np.ascontiguousarray(ndc_rates.credit, dtype=float)
     discount = ndc_rates.discount
     S_ret = cohort_array("retire", p).astype(int)
-    tau_p = cohort_array("tau_p", p)
+    # by period, age, and lifetime income group
+    tau_p = tau_p_array(p)
     indR = cohort_array("indR", p)
     k_ret = cohort_array("k_ret", p)
     # g_y is a scalar but the numba loops index it; the steady-state
@@ -943,7 +1033,7 @@ def NDC_amount(
             t = 0
         # this household's own cohort parameters, by age
         S_ret_u = cohort_path(S_ret, t, per_rmn, p)
-        tau_p_u = cohort_path(tau_p, t, per_rmn, p)
+        tau_p_u = _rate_of_group(cohort_path(tau_p, t, per_rmn, p), j, p)
         # the household is age S - per_rmn in period t, so it reaches
         # retirement age R in period t - (S - per_rmn) + R
         t_birth = t - (p.S - per_rmn)
@@ -996,6 +1086,7 @@ def NDC_amount(
                 # the steady state (rates do not vary), or a household
                 # born in period 0
                 t_birth = 0
+            tau_p_u = _rate_of_group(tau_p_u, j, p)
             t_ret_u = None if row == -1 else t_birth + S_ret_u
             NDC = NDC_1dim_loop(
                 w,
@@ -1039,7 +1130,7 @@ def NDC_amount(
                 S_ret[row],
                 p.S,
                 g_y_arr,
-                tau_p[row],
+                np.ascontiguousarray(tau_p[row]),
                 credit,
                 0 if row == -1 else row,
                 delta_ret(
@@ -1098,6 +1189,49 @@ def NDC_amount(
     return NDC
 
 
+def hybrid_earn_cutoffs(p):
+    """
+    The two earnings cutoffs of the hybrid systems (``Hybrid DB-NDC``
+    and ``Hybrid DB-FDC``), from ``pension_earn_caps``, checked to be
+    ordered in every period and at every age.
+
+    Args:
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        cut1, cut2 (Numpy arrays): the cutoffs in model units of labor
+            income, by period and age ((T + S) x S once
+            ``Specifications`` builds them; a single value or a path by
+            period, as a caller may set by hand, is also accepted)
+
+    Raises:
+        ValueError: if ``dc_earn_cap_factor`` is less than
+            ``db_earn_cap_factor`` in any period
+    """
+    cut1, cut2 = pension_earn_caps(p)
+    n_per = max(cut1.shape[0], cut2.shape[0])
+    n_age = max(cut1.shape[1], cut2.shape[1])
+    rows = np.arange(n_per)[:, np.newaxis]
+    cols = np.arange(n_age)[np.newaxis, :]
+    c1_full = cut1[
+        np.minimum(rows, cut1.shape[0] - 1),
+        np.minimum(cols, cut1.shape[1] - 1),
+    ]
+    c2_full = cut2[
+        np.minimum(rows, cut2.shape[0] - 1),
+        np.minimum(cols, cut2.shape[1] - 1),
+    ]
+    if np.any(c2_full < c1_full):
+        t_bad, s_bad = np.argwhere(c2_full < c1_full)[0]
+        raise ValueError(
+            "dc_earn_cap_factor must be at least db_earn_cap_factor "
+            f"in every period and at every age: in period {t_bad} at "
+            f"age period {s_bad}, the cutoffs are {c1_full[t_bad, s_bad]} "
+            f"and {c2_full[t_bad, s_bad]}"
+        )
+    return cut1, cut2
+
+
 def DB_NDC_hybrid_amount(w, e, n, r, ndc_rates, t, j, method, p):
     r"""
     Calculate public pension from a hybrid defined benefit and notional
@@ -1153,30 +1287,7 @@ def DB_NDC_hybrid_amount(w, e, n, r, ndc_rates, t, j, method, p):
         ValueError: if ``dc_earn_cap_factor`` is less than
             ``db_earn_cap_factor`` in any period
     """
-    # cutoffs in model units of labor income, by period and age
-    # ((T + S) x S once Specifications builds them; a single value or a
-    # path by period, as a caller may set by hand, is also accepted)
-    cut1, cut2 = pension_earn_caps(p)
-    n_per = max(cut1.shape[0], cut2.shape[0])
-    n_age = max(cut1.shape[1], cut2.shape[1])
-    rows = np.arange(n_per)[:, np.newaxis]
-    cols = np.arange(n_age)[np.newaxis, :]
-    c1_full = cut1[
-        np.minimum(rows, cut1.shape[0] - 1),
-        np.minimum(cols, cut1.shape[1] - 1),
-    ]
-    c2_full = cut2[
-        np.minimum(rows, cut2.shape[0] - 1),
-        np.minimum(cols, cut2.shape[1] - 1),
-    ]
-    if np.any(c2_full < c1_full):
-        t_bad, s_bad = np.argwhere(c2_full < c1_full)[0]
-        raise ValueError(
-            "dc_earn_cap_factor must be at least db_earn_cap_factor "
-            f"in every period and at every age: in period {t_bad} at "
-            f"age period {s_bad}, the cutoffs are {c1_full[t_bad, s_bad]} "
-            f"and {c2_full[t_bad, s_bad]}"
-        )
+    cut1, cut2 = hybrid_earn_cutoffs(p)
     DB = DB_amount(w, e, n, t, j, method, p, earn_lo=0.0, earn_hi=cut1)
     NDC = NDC_amount(
         w,
@@ -1192,6 +1303,54 @@ def DB_NDC_hybrid_amount(w, e, n, r, ndc_rates, t, j, method, p):
         earn_hi=cut2,
     )
     return DB + NDC
+
+
+def DB_FDC_hybrid_amount(w, e, n, t, j, method, p):
+    r"""
+    Calculate public pension from a hybrid defined benefit and funded
+    defined contribution system.
+
+    This system has the same structure as the hybrid DB-NDC system
+    (``DB_NDC_hybrid_amount``), with a funded defined contribution (FDC)
+    account in place of the notional one. Labor income
+    $w_t e_{j,s,t} n_{j,s,t}$ is split into two bands at the cutoffs
+    $f_{1,t} \bar{y}$ and $f_{2,t} \bar{y}$ of ``pension_earn_caps``.
+    Income up to $f_{1,t} \bar{y}$ earns a defined benefit computed
+    with the ``DB_amount`` formula and parameters on that capped
+    income, which this function returns. Income between
+    $f_{1,t} \bar{y}$ and $f_{2,t} \bar{y}$ pays the FDC contribution
+    rate ``fdc_tau`` into the household's individual account, which
+    buys an annuity at retirement (``fdc_earn_bands`` sets this band
+    under this system). The annuity is paid by the FDC fund, not the
+    government, so it is not part of this public pension; the household
+    receives it through the FDC pillar. Income above $f_{2,t} \bar{y}$
+    earns no benefit:
+
+    .. math::
+        pension_{j,s,t} = pension^{DB}_{j,s,t}\bigl(\min\{w e n,
+            f_1 \bar{y}\}\bigr) \quad \forall s \geq R
+
+    Args:
+        w (array_like): real wage rate
+        e (Numpy array): effective labor units
+        n (Numpy array): labor supply; same shapes as accepted by
+            ``DB_amount``
+        t (int): model period of the first element of ``n``
+        j (int): index of lifetime income group, None if all groups
+        method (str): adjusts calculation dimensions based on 'SS',
+            'TPI', or 'TPI_scalar'
+        p (OG-Core Specifications object): model parameters
+
+    Returns:
+        pension (Numpy array): defined benefit pension amount for each
+            household
+
+    Raises:
+        ValueError: if ``dc_earn_cap_factor`` is less than
+            ``db_earn_cap_factor`` in any period
+    """
+    cut1, _ = hybrid_earn_cutoffs(p)
+    return DB_amount(w, e, n, t, j, method, p, earn_lo=0.0, earn_hi=cut1)
 
 
 def PS_amount(w, e, n, j, factor, p):
@@ -1310,7 +1469,7 @@ def deriv_theta(r, w, e, Y, per_rmn, factor, t, j, p):
         d_theta = deriv_DB(w, e, per_rmn, t, j, p)
         d_theta = d_theta[-per_rmn:]
     elif p.pension_system == "Notional Defined Contribution":
-        d_theta = deriv_NDC(r, w, e, Y, per_rmn, p)
+        d_theta = deriv_NDC(r, w, e, Y, per_rmn, p, j)
     elif p.pension_system == "Points System":
         d_theta = deriv_PS(w, e, per_rmn, factor, p)
     else:
@@ -1323,15 +1482,15 @@ def deriv_theta(r, w, e, Y, per_rmn, factor, t, j, p):
     return d_theta
 
 
-def deriv_NDC(r, w, e, Y, per_rmn, p):
+def deriv_NDC(r, w, e, Y, per_rmn, p, j=None):
     r"""
     Change in NDC pension benefits for another unit of labor supply
 
     .. math::
         \frac{\partial \theta_{j,u,t+u-s}}{\partial n_{j,s,t}} =
             \begin{cases}
-            \tau^{p}_{t}w_{t}e_{j,s}(1+g_{NDC,t})^{u - s}\delta_{R,t},
-            & \text{if}\ s<R-1 \\
+            \tau^{p}_{j,t}w_{t}e_{j,s}(1+g_{NDC})^{R - s}\delta_{R},
+            & \text{if}\ s<R \\
             0, & \text{if}\ s \geq R \\
             \end{cases}
 
@@ -1342,6 +1501,9 @@ def deriv_NDC(r, w, e, Y, per_rmn, p):
         Y (array_like): GDP
         per_rmn (int): number of periods remaining in the model
         p (OG-Core Specifications object): model parameters
+        j (int or None): index of lifetime income group, which sets
+            the contribution rate (None, the default, for the
+            lambda-weighted average rate)
 
     Returns:
         d_theta (Numpy array): change in NDC pension benefits for
@@ -1349,7 +1511,7 @@ def deriv_NDC(r, w, e, Y, per_rmn, p):
     """
     # steady-state retirement age and contribution rate
     S_ret = int(cohort_array("retire", p)[-1, -1])
-    tau_p = float(cohort_array("tau_p", p)[-1, -1])
+    tau_p = _rate_of_group(tau_p_array(p)[-1, -1], j, p).item()
     if per_rmn == 1:
         d_theta = 0
     elif per_rmn < (p.S - S_ret + 1):
@@ -1972,8 +2134,16 @@ def deriv_PS_loop(w, e, S, S_ret, per_rmn, d_theta, vpoint, factor):
 def deriv_NDC_loop(
     w, e, per_rmn, S, S_ret, tau_p, g_ndc_value, delta_ret_value, d_theta
 ):
-    """
+    r"""
     Change in NDC pension benefits for another unit of labor supply
+
+    The benefit rises with labor supply at working age s by
+
+    .. math::
+        \tau^{p}w_{s}e_{s}(1 + g_{NDC})^{R - s}\delta_{R}
+
+    since a contribution at age s is credited in each period from
+    s + 1 through the retirement period R.
 
     Args:
         w (array_like): real wage rate
@@ -1999,7 +2169,7 @@ def deriv_NDC_loop(
             * w[s - (S - per_rmn)]
             * e[s - (S - per_rmn)]
             * delta_ret_value
-            * (1 + g_ndc_value) ** (S_ret - s - 1)
+            * (1 + g_ndc_value) ** (S_ret - s)
         )
 
     return d_theta
@@ -2369,10 +2539,11 @@ def NDC_1dim_loop(
     system for one household over its lifetime.
 
     The contribution made at working age s earns the rate credited in
-    each later period up to the period before retirement:
+    each later period through the retirement period R, in which the
+    first benefit is paid:
 
     .. math::
-        \prod_{a=s+1}^{R-1}(1 + g_{NDC,t_0 + a})
+        \prod_{a=s+1}^{R}(1 + g_{NDC,t_0 + a})
 
     where $t_0$ is the household's period of birth (age 0).
 
@@ -2413,7 +2584,9 @@ def NDC_1dim_loop(
         if u < R:
             continue
         NDC_s = 0.0
-        growth = 1.0
+        # the balance is credited through the retirement period R, in
+        # which the first benefit is paid
+        growth = 1.0 + g_age[R]
         for s in range(R - 1, -1, -1):
             # TODO: update so can take g_y from period t
             if earn_lo is None:
@@ -2465,7 +2638,8 @@ def NDC_2dim_loop(
         S (int): number of periods in the model
         g_y (array_like): GDP growth rate
         tau_p (Numpy array): contribution rate of the household of each
-            age s, length S
+            age s, length S (the same for every lifetime income group)
+            or size S x J
         g_ndc (Numpy array): calendar path of the credited rate
         t_cross (int): model period of the cross section
         delta_ret (Numpy array): conversion coefficient for the NDC
@@ -2490,7 +2664,8 @@ def NDC_2dim_loop(
         if u < R:
             continue
         NDC_s = np.zeros(NDC.shape[1])
-        growth = 1.0
+        # credited through the retirement period, t_cross - u + R
+        growth = 1.0 + g_ndc[min(max(t_cross - u + R, 0), n_g - 1)]
         for s in range(R - 1, -1, -1):
             if earn_lo is None:
                 x = e[s, :] * n[s, :]
@@ -2538,10 +2713,10 @@ def NDC_3dim_loop(
     at age s of a household aged u at time t was made in period
     t - (u - s), at that period's wage, labor supply, and contribution
     rate, and earns the rates credited in periods t - (u - s) + 1
-    through t - (u - R) - 1. Histories that predate the time path use
-    the period-0 wage, contribution rate, and credited rate and the
-    model's initial labor supply, so this reproduces what the
-    per-cohort household solves compute.
+    through t - (u - R), the retirement period. Histories that predate
+    the time path use the period-0 wage, contribution rate, and
+    credited rate and the model's initial labor supply, so this
+    reproduces what the per-cohort household solves compute.
 
     Args:
         w_path (Numpy array): real wage rate path, length T
@@ -2553,8 +2728,8 @@ def NDC_3dim_loop(
         S (int): number of periods in the model
         J (int): number of lifetime income groups
         g_y (scalar): growth rate of technology
-        tau_p (Numpy array): contribution rate by period and age,
-            size T x S
+        tau_p (Numpy array): contribution rate by period, age, and
+            lifetime income group, size T x S x J
         g_ndc (Numpy array): calendar path of the credited rate
         delta_ret (Numpy array): conversion coefficient for the NDC
             pension amount by period and age, size T x S
@@ -2588,21 +2763,15 @@ def NDC_3dim_loop(
                 n_preTP[s_idx, :],
             )
             contrib = np.zeros(R)
-            growth = 1.0
+            # credited through the retirement period, t - (u - R)
+            growth = 1.0 + g_ndc[min(max(t - (u - R), 0), n_g - 1)]
             for i in range(R - 1, -1, -1):
                 s = s_idx[i]
                 if earn_lo is None:
-                    contrib[i] = (
-                        tau_p[rows[i], s]
-                        * w_hist[i]
-                        / np.exp(g_y * (u - s))
-                        * growth
-                    )
+                    contrib[i] = w_hist[i] / np.exp(g_y * (u - s)) * growth
                 else:
                     # the wage enters through the band of labor income
-                    contrib[i] = (
-                        tau_p[rows[i], s] / np.exp(g_y * (u - s)) * growth
-                    )
+                    contrib[i] = growth / np.exp(g_y * (u - s))
                 idx = min(max(tau[i], 0), n_g - 1)
                 growth *= 1.0 + g_ndc[idx]
             x = e_ss[s_idx, :] * n_hist
@@ -2614,6 +2783,10 @@ def NDC_3dim_loop(
                     x[i, :] = earnings_band_at(
                         x[i, :], earn_lo, earn_hi, tau[i], s_idx[i]
                     )
+            # each group's contribution rate in the period and at the
+            # age of each contribution
+            for i in range(R):
+                x[i, :] = tau_p[rows[i], s_idx[i], :] * x[i, :]
             L = contrib[:, None] * x
             NDC[t, u, :] = delta_ret[t, u] * L.sum(axis=0)
 
@@ -2678,7 +2851,12 @@ def fdc_earn_bands(p):
     ``avg_labor_inc_t1_model_units``. The upper cutoff is the cap
     shared with the other defined contribution systems,
     ``dc_earn_cap_factor`` times ``avg_labor_inc_t1_model_units``,
-    when ``pension_earn_cap`` is True, and infinite otherwise. The
+    when ``pension_earn_cap`` is True, and infinite otherwise. Under
+    the hybrid DB-FDC system (``pension_system`` 'Hybrid DB-FDC'), the
+    band is instead the one between the two cutoffs of
+    ``pension_earn_caps``, as for the notional band of the hybrid
+    DB-NDC system, whatever ``fdc_earn_floor_factor`` and
+    ``pension_earn_cap``. The
     cutoff at period t and age s is the one that applies to the cohort
     of that household; it applies to the labor income the household
     earns in that period.
@@ -2692,6 +2870,9 @@ def fdc_earn_bands(p):
             factor set by hand as a single value or a path by period
             gives one column, applied at every age)
     """
+    if getattr(p, "pension_system", None) == "Hybrid DB-FDC":
+        # the FDC band of the hybrid system lies between its two cutoffs
+        return tuple(np.ascontiguousarray(c) for c in hybrid_earn_cutoffs(p))
     avg_inc = float(p.avg_labor_inc_t1_model_units)
     lo = _period_age(getattr(p, "fdc_earn_floor_factor", 0.0)) * avg_inc
     if getattr(p, "pension_earn_cap", False):
@@ -2793,11 +2974,11 @@ def fdc_lifetime_loop(y, tau, lo, hi, r, rho, R, g_y, a0, A0, S):
 
     The account therefore earns the return in every period from the
     period after each contribution through the retirement period R
-    itself, one period more than the notional defined contribution
-    system credits. At age $\max(R, a_0)$ the balance buys an annuity,
-    $P = A/\ddot{a}$; a household already retired at a0 holds a
-    remaining balance that is re-annuitized on the rates given. After
-    that $H_s = A_s - P_s$, $P_{s+1} = P_s e^{-g_y}$, and the holdings
+    itself, the same window over which the notional defined
+    contribution system credits. At age $\max(R, a_0)$ the balance buys
+    an annuity, $P = A/\ddot{a}$; a household already retired at a0
+    holds a remaining balance that is re-annuitized on the rates given.
+    After that $H_s = A_s - P_s$, $P_{s+1} = P_s e^{-g_y}$, and the holdings
     of those who die stay in the annuity pool:
 
     .. math::
@@ -2900,7 +3081,8 @@ def fdc_lifetime(w, e, n, r_p, t_birth, j, p, a0=0, A0=0.0, by_age=False):
     element, which gives the steady state.
 
     The contribution rate ``fdc_tau`` and the retirement age are the
-    household's own cohort values (from ``pension_regimes``), the
+    household's own cohort values (from ``pension_regimes``; the rate
+    may also differ by lifetime income group), the
     earnings band cutoffs are those the cohort faces in the period the
     income is earned, and the annuity is priced on the mortality of income
     group j along the cohort's life and on the path of the FDC return
@@ -2922,8 +3104,8 @@ def fdc_lifetime(w, e, n, r_p, t_birth, j, p, a0=0, A0=0.0, by_age=False):
         t_birth (int or None): model period in which the household is
             age 0, None for the steady state
         j (int or None): lifetime income group, which sets the
-            mortality rates that price the annuity (None for the
-            lambda-weighted average)
+            contribution rate and the mortality rates that price the
+            annuity (None for the lambda-weighted averages)
         p (OG-Core Specifications object): model parameters
         a0 (int): first age computed, for a household already alive
             when the time path begins
@@ -2957,9 +3139,9 @@ def fdc_lifetime(w, e, n, r_p, t_birth, j, p, a0=0, A0=0.0, by_age=False):
     lo, hi = fdc_earn_bands(p)
     lo_age = _cohort_diag(lo, t_birth, S)
     hi_age = _cohort_diag(hi, t_birth, S)
-    tau_arr = cohort_array("fdc_tau", p)
+    tau_arr = fdc_tau_array(p)
     rows = _cohort_rows(t_birth, tau_arr.shape[0], S)
-    tau_age = np.ascontiguousarray(tau_arr[rows, ages])
+    tau_age = _rate_of_group(tau_arr[rows, ages, :], j, p)
     retire_arr = cohort_array("retire", p)
     retire_age = retire_arr[
         _cohort_rows(t_birth, retire_arr.shape[0], S), ages

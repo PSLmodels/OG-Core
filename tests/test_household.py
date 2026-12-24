@@ -1274,7 +1274,7 @@ def test_get_ci(c_s, p_i, p_tilde, tau_c, alpha_c, c_min, method, expected):
 
 def _fdc_on_specs(tau=0.05):
     p = Specifications()
-    p.update_specifications({"fdc_tau": tau})
+    p.update_specifications({"fdc_tau": tau, "pension_FOC_linkage": True})
     return p
 
 
@@ -1529,3 +1529,75 @@ def test_fdc_labor_wedge_partial_lifetime():
             cons[a0:], 1.0, part, rho[a0:], 0.97, p
         )
         assert np.allclose(wedge, full[a0:])
+
+
+@pytest.mark.parametrize("linkage", [True, False], ids=["linked", "unlinked"])
+def test_fdc_labor_wedge_linkage(linkage):
+    """
+    With pension_FOC_linkage false, the wedge is only the contribution
+    cost, -MU_s dC_s; the value of the annuity the contribution buys
+    is left out. With it true, that value is added.
+    """
+    from ogcore import pensions
+    from types import SimpleNamespace
+
+    S, R = 10, 6
+    p = SimpleNamespace(S=S, sigma=2.0, g_y=0.02, pension_FOC_linkage=linkage)
+    rho = np.linspace(0.01, 0.3, S)
+    rho[-1] = 1.0
+    C, A, P, H, dC, m = pensions.fdc_lifetime_loop(
+        np.linspace(0.5, 1.0, S),
+        np.full(S, 0.1),
+        np.zeros(S),
+        np.full(S, np.inf),
+        np.full(S, 0.05),
+        rho,
+        R,
+        0.02,
+        0,
+        0.0,
+        S,
+    )
+    fdc = pensions.FDCLifetime(C, A, P, H, dC, m, R)
+    cons = np.linspace(0.6, 0.9, S)
+    wedge = household.fdc_labor_wedge(cons, 1.0, fdc, rho, 0.97, p)
+    cost = -household.marg_ut_cons(cons, p.sigma) * dC
+    if linkage:
+        assert np.all(wedge[:R] > cost[:R])
+    else:
+        assert np.allclose(wedge, cost)
+
+
+@pytest.mark.parametrize("linkage", [False, True])
+def test_fdc_from_payroll_household(linkage):
+    """
+    With fdc_from_payroll, the government pays the contribution: the
+    household's net flow is only the benefit it receives, and the
+    labor FOC has no contribution cost, only the accrual term when
+    pension_FOC_linkage is true.
+    """
+    p = _fdc_on_specs(0.1)
+    p.update_specifications({"pension_FOC_linkage": linkage})
+    j = 0
+    n = np.full(p.S, 0.4)
+    e = np.squeeze(p.e[-1, :, j])
+    cons = np.linspace(0.5, 1.0, p.S)
+    rho = np.squeeze(p.rho[-1, :, j])
+    fdc = household.get_fdc(0.04, 1.0, n, e, j, p, "SS")
+    paid = household.fdc_labor_wedge(cons, 1.0, fdc, rho, p.beta[j], p)
+    cost = -household.marg_ut_cons(cons, p.sigma) * fdc.dcontrib_dn
+    assert np.any(cost < 0)
+    p.fdc_from_payroll = True
+    assert household.fdc_from_payroll(p)
+    # the accounts themselves do not change
+    fdc2 = household.get_fdc(0.04, 1.0, n, e, j, p, "SS")
+    assert np.allclose(fdc2.contrib, fdc.contrib)
+    assert np.allclose(fdc2.benefit, fdc.benefit)
+    assert np.allclose(household.fdc_net_flow(fdc2, p), -fdc.benefit)
+    assert np.allclose(household.fdc_net_flow(fdc2), fdc.contrib - fdc.benefit)
+    wedge = household.fdc_labor_wedge(cons, 1.0, fdc2, rho, p.beta[j], p)
+    assert np.allclose(wedge, paid - cost)
+    if linkage:
+        assert np.all(wedge[: fdc.R] > 0)
+    else:
+        assert np.all(wedge == 0)

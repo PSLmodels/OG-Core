@@ -1683,7 +1683,9 @@ def _fdc_tpi_run(
     )
     with open(os.path.join(CUR_PATH, "testing_params.json")) as f:
         p.update_specifications(json.load(f))
-    p.update_specifications({"fdc_tau": tau, **(updates or {})})
+    p.update_specifications(
+        {"fdc_tau": tau, "pension_FOC_linkage": True, **(updates or {})}
+    )
     utils.mkdirs(os.path.join(out, "SS"))
     ss = SS.run_SS(p, client=None)
     with open(os.path.join(out, "SS", "SS_vars.pkl"), "wb") as f:
@@ -1716,6 +1718,78 @@ def test_run_TPI_funded_defined_contribution(tmpdir):
     assert np.abs(tp_r["resource_constraint_error"]).max() < 1e-4
     assert tp_r["F"][0] == 0.0
     assert np.isclose(tp_r["F"][-1], ss_r["F"], rtol=1e-3)
+
+
+@pytest.mark.local
+def test_run_TPI_fdc_introduced_for_younger_cohorts(tmpdir):
+    """
+    A reform that introduces funded defined contribution accounts only
+    for cohorts aged 40 or younger in the start year (through
+    pension_regimes): older cohorts never contribute, younger working
+    cohorts contribute from the first period, the fund starts empty,
+    and the path solves and converges to the reform steady state.
+    """
+    _, _, no_fdc_out = _fdc_tpi_run(tmpdir, 0.0, enforce=False)
+    p0 = Specifications()
+    regimes = [
+        {"year": p0.start_year, "max_age_at_start": 40, "fdc_tau": 0.05}
+    ]
+    ss, tp, _ = _fdc_tpi_run(
+        tmpdir,
+        0.0,
+        baseline_dir=no_fdc_out,
+        updates={"pension_regimes": regimes},
+        tag="_regimes",
+    )
+    assert np.abs(tp["resource_constraint_error"]).max() < 1e-4
+    assert tp["F"][0] == 0.0
+    assert np.isclose(tp["F"][-1], ss["F"], rtol=1e-3)
+    # with S = 40 model periods, a period is two years and age 40 is
+    # model age 10
+    contrib0 = tp["fdc_contrib"][0]
+    assert np.all(contrib0[11:] == 0.0)
+    assert np.all(contrib0[:11] > 0.0)
+
+
+@pytest.mark.local
+def test_run_TPI_fdc_from_payroll_by_income_group(tmpdir):
+    """
+    A reform that introduces funded defined contribution accounts paid
+    for by the government (fdc_from_payroll), with the highest lifetime
+    income group left out (a rate of zero for it in pension_regimes):
+    the path solves and converges to the reform steady state, the
+    government's payment to the fund equals the contributions credited
+    in each period, and the group left out holds no account.
+    """
+    _, _, no_fdc_out = _fdc_tpi_run(tmpdir, 0.0, enforce=False)
+    p0 = Specifications()
+    with open(os.path.join(CUR_PATH, "testing_params.json")) as f:
+        p0.update_specifications(json.load(f))
+    rates = [0.05] * (p0.J - 1) + [0.0]
+    regimes = [{"year": p0.start_year, "fdc_tau": rates}]
+    ss, tp, _ = _fdc_tpi_run(
+        tmpdir,
+        0.0,
+        baseline_dir=no_fdc_out,
+        updates={
+            "pension_regimes": regimes,
+            "fdc_from_payroll": True,
+            "pension_FOC_linkage": False,
+        },
+        tag="_payroll",
+    )
+    assert np.abs(tp["resource_constraint_error"]).max() < 1e-4
+    assert tp["F"][0] == 0.0
+    assert np.isclose(tp["F"][-1], ss["F"], rtol=1e-3)
+    T = tp["fdc_contrib"].shape[0]
+    assert np.allclose(
+        tp["fdc_payroll_transfer"],
+        (tp["fdc_contrib"] * p0.omega[:T]).sum((1, 2)),
+    )
+    assert np.all(tp["fdc_payroll_transfer"] > 0.0)
+    assert np.all(tp["fdc_contrib"][:, :, -1] == 0.0)
+    assert np.all(tp["fdc_holdings"][:, :, -1] == 0.0)
+    assert tp["fdc_contrib"][:, :, 0].sum() > 0.0
 
 
 def _check_fdc_fund_reserve_path(tp, ss, p_growth, tG1):
@@ -1780,3 +1854,42 @@ def test_run_TPI_fdc_return_wedge(tmpdir):
     assert tp_r["fdc_fund_reserves"][0] == 0.0
     assert ss_r["fdc_fund_revenue"] > 0.0
     _check_fdc_fund_reserve_path(tp_r, ss_r, growth, tG1)
+
+
+def _stuck_residual(x):
+    # f(x) = x^3 - 2x + 2 has its only real root near x = -1.77. From
+    # x = 0, Newton steps cycle between 0 and 1 and Levenberg-Marquardt
+    # stops at the local minimum of f^2 near x = 0.82, which is not a root.
+    return np.array([x[0] ** 3 - 2.0 * x[0] + 2.0])
+
+
+@pytest.mark.parametrize("method", ["hybr", "lm"])
+def test_retry_root_if_failed_fresh_start(method):
+    """
+    A household problem stuck at a point that is not a root, from the
+    previous iteration's solution, is re-solved from the fresh starting
+    point; without one, the best stuck result is returned.
+    """
+    p = SimpleNamespace(FOC_root_method=method, mindist_TPI=1e-10)
+    x0 = [0.0]
+    first = TPI.opt.root(_stuck_residual, x0, method=method)
+    assert np.abs(first.fun).max() > 0.1
+    stuck = TPI._retry_root_if_failed(first, _stuck_residual, x0, (), p)
+    assert np.abs(stuck.fun).max() > 0.1
+    fixed = TPI._retry_root_if_failed(
+        first, _stuck_residual, x0, (), p, fresh_x0=[-2.0]
+    )
+    assert np.abs(fixed.fun).max() < 1e-10
+    assert np.isclose(fixed.x[0], -1.7692923542386314)
+
+
+def test_retry_root_if_failed_converged_untouched():
+    """A converged result is returned as is, without any retry."""
+    p = SimpleNamespace(FOC_root_method="hybr", mindist_TPI=1e-10)
+    sol = TPI.opt.root(_stuck_residual, [-2.0], method="hybr")
+    assert (
+        TPI._retry_root_if_failed(
+            sol, _stuck_residual, [-2.0], (), p, fresh_x0=[0.0]
+        )
+        is sol
+    )
