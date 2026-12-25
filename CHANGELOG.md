@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Adds the parameter `pension_avg_earn_years_best` (default false), which bases the defined benefit pension on the `avg_earn_num_years` years of highest labor income before retirement instead of the last ones (issue #1320). It applies to the 'Defined Benefits', 'Hybrid DB-NDC' and 'Hybrid DB-FDC' systems; US-style Social Security already uses the highest years. Years are ranked by labor income as it enters the benefit, after any earnings cap. Results are unchanged when it is false.
+
 ## [0.25.4] - 2026-12-15
 
 ### Fixed

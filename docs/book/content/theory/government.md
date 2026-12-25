@@ -416,7 +416,7 @@ The defined benefit system pension amount is given as:
   ```
 
 where the sum runs over the household's own earnings history (the wage, effective labor units, and labor supply at each working age $u$ were those of period $t-s+u$), and:
-  - $ny$ are the number of years over which average earnings are calculated (`avg_earn_num_years`)
+  - $ny$ are the number of years over which average earnings are calculated (`avg_earn_num_years`). By default these are the last $ny$ years before $R$. Setting the boolean parameter `pension_avg_earn_years_best` to `True` uses the $ny$ years of highest labor income before $R$ instead, so the sum runs over those years. Years are ranked by labor income as it enters the sum, after any earnings cap.
   - $Cy$ are the number of years of contributions (`yr_contrib`).  In our model, there is no exit from the labor force, so workers will contribute for $R$ years, but $Cy$ could be some number less than $R$ if there is a maximum number of years of contributions one can accrue under the DB system.
   - $\alpha^{DB}_{j,s,t}$ is the replacement rate per year of contribution (`alpha_db`), which may vary across lifetime income groups.
   - $R$, $ny$, $Cy$, and $\alpha^{DB}$ are the values that apply to the household's birth cohort $t-s$ at the age and period in which the benefit is paid. With no `pension_regimes`, $R$, $ny$, and $Cy$ are the same for every cohort and $\alpha^{DB}_{j,t}$ is a path by the calendar year of payment, so a change in it affects the benefits of current retirees as well as those of future retirees. A regime with a `max_age_at_start` instead changes the formula only for the cohorts it covers, so the benefits of those already retired are unchanged.

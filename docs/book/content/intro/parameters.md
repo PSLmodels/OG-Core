@@ -459,10 +459,17 @@ _Out-of-Range Action:_ error
 
 ####  `avg_earn_num_years`  
 _Description:_ Number of years used to compute average earnings for pension benefits.  
-_Notes:_ US-style Social Security AIME is computed using average earnings from the highest earnings years for the number of years specified here; the defined benefit system averages the last years before retirement. A single base value; changes by birth cohort or calendar year are entered through pension_regimes.  
+_Notes:_ US-style Social Security AIME is computed using average earnings from the highest earnings years for the number of years specified here; the defined benefit system averages the last years before retirement, or the highest earnings years when pension_avg_earn_years_best is true. A single base value; changes by birth cohort or calendar year are entered through pension_regimes.  
 _Value Type:_ int  
 _Valid Range:_ min = 1 and max = retirement_age  
 _Out-of-Range Action:_ error  
+
+
+####  `pension_avg_earn_years_best`  
+_Description:_ Whether the defined benefit pension is based on the avg_earn_num_years years of highest labor income before retirement (true) or on the last avg_earn_num_years years before retirement (false).  
+_Notes:_ Used when pension_system is 'Defined Benefits', 'Hybrid DB-NDC' or 'Hybrid DB-FDC'. US-style Social Security always uses the highest earnings years. Years are ranked by labor income as it enters the benefit, after any earnings cap. One value applies to every birth cohort.  
+_Value Type:_ bool  
+_Valid Choices:_[True, False]  
 
 
 ####  `AIME_bkt_1`  

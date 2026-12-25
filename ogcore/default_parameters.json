@@ -4587,7 +4587,7 @@
         "param_notation": "$\\texttt{avg_earn_num_years}$",
         "section_1": "Fiscal Policy Parameters",
         "section_2": "Government Pension Parameters",
-        "notes": "US-style Social Security AIME is computed using average earnings from the highest earnings years for the number of years specified here; the defined benefit system averages the last years before retirement. A single base value; changes by birth cohort or calendar year are entered through pension_regimes.",
+        "notes": "US-style Social Security AIME is computed using average earnings from the highest earnings years for the number of years specified here; the defined benefit system averages the last years before retirement, or the highest earnings years when pension_avg_earn_years_best is true. A single base value; changes by birth cohort or calendar year are entered through pension_regimes.",
         "type": "int",
         "value": [
             {
@@ -4598,6 +4598,29 @@
             "range": {
                 "min": 1,
                 "max": "retirement_age"
+            }
+        }
+    },
+    "pension_avg_earn_years_best": {
+        "title": "Average the highest earnings years for defined benefit pensions",
+        "description": "Whether the defined benefit pension is based on the avg_earn_num_years years of highest labor income before retirement (true) or on the last avg_earn_num_years years before retirement (false).",
+        "short_description": "Defined benefit averages the highest, not the last, earnings years",
+        "param_notation": "$\\texttt{pension_avg_earn_years_best}$",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Government Pension Parameters",
+        "notes": "Used when pension_system is 'Defined Benefits', 'Hybrid DB-NDC' or 'Hybrid DB-FDC'. US-style Social Security always uses the highest earnings years. Years are ranked by labor income as it enters the benefit, after any earnings cap. One value applies to every birth cohort.",
+        "type": "bool",
+        "value": [
+            {
+                "value": false
+            }
+        ],
+        "validators": {
+            "choice": {
+                "choices": [
+                    true,
+                    false
+                ]
             }
         }
     },

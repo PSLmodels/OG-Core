@@ -1771,8 +1771,159 @@ def test_pension_earn_cap_missing_attribute_is_off():
     assert np.allclose(_pension(p, "SS", w, n, ndc_rates, t, j, e), expected)
 
 
+def _best_years_by_hand(w, e, n, R, ny, g_y, u, cap=np.inf):
+    """Average of the ny highest real earnings before R, as of age u."""
+    earned = [min(w[s] * e[s] * n[s], cap) for s in range(R)]
+    real = sorted(x / np.exp(g_y * (u - s)) for s, x in enumerate(earned))
+    return sum(real[-ny:]) / ny
+
+
+@pytest.mark.parametrize("cap", [np.inf, 0.45], ids=["no cap", "cap"])
+def test_DB_best_years_by_hand(cap):
+    """
+    With best_years True, DB_1dim_loop averages the highest earnings
+    before retirement, after any cap, and not the last ones.
+    """
+    S, R, ny, g_y = 7, 5, 2, 0.03
+    band = (
+        ()
+        if np.isinf(cap)
+        else (np.zeros((2 * S, S)), np.full((2 * S, S), cap))
+    )
+    args = (
+        w,
+        e,
+        n,
+        np.full(S, R),
+        S,
+        np.array([g_y]),
+    )
+    rates = (np.full(S, ny), np.full(S, 0.2), np.full(S, 4))
+    best = pensions.DB_1dim_loop(
+        *args, np.zeros(S), *rates, *band, best_years=True
+    )
+    last = pensions.DB_1dim_loop(*args, np.zeros(S), *rates, *band)
+    expected = np.array(
+        [
+            (
+                4 * 0.2 * _best_years_by_hand(w, e, n, R, ny, g_y, u, cap)
+                if u >= R
+                else 0.0
+            )
+            for u in range(S)
+        ]
+    )
+    assert np.allclose(best, expected)
+    # earnings peak early here, so the last years pay less
+    assert np.all(best[R:] > last[R:])
+
+
+def _best_years_params(best, **changes):
+    p = Specifications()
+    p.update_specifications(
+        {
+            "pension_system": "Defined Benefits",
+            "alpha_db": [[0.02]],
+            "yr_contrib": 35,
+            "avg_earn_num_years": 10,
+            "pension_avg_earn_years_best": best,
+            **changes,
+        }
+    )
+    return p
+
+
+def test_DB_best_years_cohort_and_cross_section_agree():
+    """
+    With hours cut ten years before retirement, each household's own
+    path (used in the household problem) and the full time path (used in
+    the aggregates) give the same benefits based on the highest years,
+    for cohorts born before and after the time path begins.
+    """
+    p = _best_years_params(True)
+    T, j = 2 * p.S, 2
+    S_ret = pensions.pension_periods(p)[2][-1, -1]
+    n_age = np.where(np.arange(p.S) < S_ret - 10, 0.5, 0.1)
+    n = np.tile(n_age.reshape(1, p.S, 1), (T, 1, p.J))
+    p.n_preTP = n[0]
+    w = np.linspace(1.0, 1.2, T)
+    e = p.e[-1, :, :]
+    full = pensions.DB_amount(w, e, n, 0, None, "TPI", p)
+    # born S - 20 periods before the time path begins
+    old = pensions.DB_amount(w[:20], e[-20:, j], n[0, -20:, j], 0, j, "TPI", p)
+    assert np.allclose(old, np.diagonal(full[:, :, j], offset=p.S - 20)[:20])
+    # born in period 5
+    young = pensions.DB_amount(
+        w[5 : 5 + p.S], e[:, j], n[0, :, j], 5, j, "TPI", p
+    )
+    assert np.allclose(young, np.diagonal(full[5:, :, j])[: p.S])
+    last = pensions.DB_amount(
+        w, e, n, 0, None, "TPI", _with_n_preTP(_best_years_params(False), n[0])
+    )
+    assert np.all(full >= last - 1e-12)
+    assert np.any(full > last + 1e-6)
+
+
+def _with_n_preTP(p, n_preTP):
+    p.n_preTP = n_preTP
+    return p
+
+
+def test_DB_best_years_steady_state_shapes_agree():
+    """
+    The steady-state benefit is the same for one income group at a time
+    and for all groups at once, and the highest years are found
+    separately for each group.
+    """
+    p = _best_years_params(True)
+    e = p.e[-1, :, :]
+    n = 0.4 - 0.25 * np.linspace(0, 1, p.S).reshape(p.S, 1) ** np.arange(
+        1, p.J + 1
+    )
+    together = pensions.DB_amount(1.2, e, n, None, None, "SS", p)
+    for j in range(p.J):
+        alone = pensions.DB_amount(1.2, e[:, j], n[:, j], None, j, "SS", p)
+        assert np.allclose(alone, together[:, j])
+
+
+def test_DB_best_years_whole_career():
+    """
+    When the averaging window is the whole working life, the highest and
+    the last years are the same years.
+    """
+    pensions_paid = []
+    for best in (True, False):
+        p = _best_years_params(best)
+        # one model period is one year at the default S
+        career = int(pensions.pension_periods(p)[2][-1, -1])
+        p.update_specifications({"avg_earn_num_years": career})
+        assert pensions.pension_periods(p)[0][-1, -1] == career
+        w, n, _, t, j, e = _cap_inputs(p, "SS")
+        pensions_paid.append(pensions.DB_amount(w, e, n, t, j, "SS", p))
+    assert np.allclose(*pensions_paid)
+
+
+def test_DB_best_years_default_off():
+    """
+    The option is off by default, and Specifications objects pickled
+    before it existed average the last years.
+    """
+    assert not Specifications().pension_avg_earn_years_best
+    p = _best_years_params(False)
+    w, n, _, t, j, e = _cap_inputs(p, "SS")
+    n = n[::-1]  # labor supply falls with age, so the two rules differ
+    last = pensions.DB_amount(w, e, n, t, j, "SS", p)
+    best = pensions.DB_amount(w, e, n, t, j, "SS", _best_years_params(True))
+    assert np.any(best > last + 1e-6)
+    del p.pension_avg_earn_years_best
+    assert np.allclose(pensions.DB_amount(w, e, n, t, j, "SS", p), last)
+
+
 @pytest.mark.local
-def test_SS_solve_defined_benefits(tmp_path):
+@pytest.mark.parametrize(
+    "best_years", [False, True], ids=["last years", "best years"]
+)
+def test_SS_solve_defined_benefits(tmp_path, best_years):
     """
     The steady state must solve with the Defined Benefits pension system
     and produce positive aggregate pension outlays (Issue #1014 asked for
@@ -1788,7 +1939,8 @@ def test_SS_solve_defined_benefits(tmp_path):
             "pension_system": "Defined Benefits",
             "alpha_db": [[0.02]],
             "yr_contrib": 35,
-            "avg_earn_num_years": 40,
+            "avg_earn_num_years": 40 if not best_years else 10,
+            "pension_avg_earn_years_best": best_years,
         }
     )
     p.baseline_dir = p.output_base = str(tmp_path)
