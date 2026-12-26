@@ -771,6 +771,9 @@ def DB_amount(w, e, n, t, j, method, p, earn_lo=None, earn_hi=None):
     and $Cy$ are the same for everyone and $\alpha^{DB}_{j,t}$ varies
     only by lifetime income group and the calendar year of payment.
 
+    With ``pension_avg_earn_years_best`` True, the sum runs over the $ny$
+    periods of highest labor income before $R$ instead of the last $ny$.
+
     Args:
         w (array_like): real wage rate
         e (Numpy array): effective labor units
@@ -802,6 +805,9 @@ def DB_amount(w, e, n, t, j, method, p, earn_lo=None, earn_hi=None):
     """
     ny, cy, S_ret = pension_periods(p)
     alpha_db = cohort_array("alpha_db", p, by_j=True)
+    # Specifications objects pickled before pension_avg_earn_years_best
+    # existed average the last years
+    best_years = bool(getattr(p, "pension_avg_earn_years_best", False))
     # g_y is a scalar parameter, but the numba loops index it, so pass
     # it as a 1-element array.
     g_y_arr = np.atleast_1d(np.asarray(p.g_y, dtype=float)).ravel()
@@ -850,6 +856,7 @@ def DB_amount(w, e, n, t, j, method, p, earn_lo=None, earn_hi=None):
             earn_lo,
             earn_hi,
             t - (p.S - per_rmn),
+            best_years,
         )
         DB = DB[-per_rmn:]
 
@@ -885,6 +892,7 @@ def DB_amount(w, e, n, t, j, method, p, earn_lo=None, earn_hi=None):
                 # period of age 0 (the band arrays of 'SS' and
                 # 'TPI_scalar' have a single value)
                 t if row is None else 0,
+                best_years,
             )
 
         elif np.ndim(n) == 2:
@@ -909,6 +917,7 @@ def DB_amount(w, e, n, t, j, method, p, earn_lo=None, earn_hi=None):
                 earn_lo,
                 earn_hi,
                 max(row, 0),
+                best_years,
             )
 
         elif np.ndim(n) == 3:
@@ -934,6 +943,7 @@ def DB_amount(w, e, n, t, j, method, p, earn_lo=None, earn_hi=None):
                 # the loop counts periods from the first row of n
                 _path_from(earn_lo, t),
                 _path_from(earn_hi, t),
+                best_years,
             )
 
     return DB
@@ -2297,6 +2307,7 @@ def DB_1dim_loop(
     earn_lo=None,
     earn_hi=None,
     t_birth=0,
+    best_years=False,
 ):
     """
     Calculate public pension from a defined benefits system for one
@@ -2326,25 +2337,39 @@ def DB_1dim_loop(
             the earnings band; only labor income below it counts
         t_birth (int): model period in which the household is age 0,
             so earnings at age s were made in period t_birth + s
+        best_years (bool): average the avg_earn_num_years periods of
+            highest labor income before retirement, valued as they enter
+            the benefit, instead of the last ones (the default)
 
     Returns:
         DB (Numpy array): pension amount for each household
     """
+    total, u_last, R_last, ny_last = 0.0, -1, -1, -1
     for u in range(S):
         R = S_ret[u]
         if u < R:
             continue
         ny = avg_earn_num_years[u]
-        L_inc_avg = 0.0
-        for s in range(R - ny, R):
-            if earn_lo is None:
-                L_inc_avg += w[s] * e[s] * n[s] / np.exp(g_y[-1] * (u - s))
-            else:
-                x = earnings_band_at(
-                    w[s] * e[s] * n[s], earn_lo, earn_hi, t_birth + s, s
-                )
-                L_inc_avg += x / np.exp(g_y[-1] * (u - s))
-        DB[u] = yr_contr[u] * alpha_db[u] * L_inc_avg / ny
+        if best_years and R == R_last and ny == ny_last:
+            # Growth is constant, so the same years are the highest at
+            # every age u: rescale their sum instead of ranking again
+            total = total / np.exp(g_y[-1] * (u - u_last))
+        else:
+            first = 0 if best_years else R - ny
+            L_inc = np.zeros(R - first)
+            for s in range(first, R):
+                if earn_lo is None:
+                    x = w[s] * e[s] * n[s]
+                else:
+                    x = earnings_band_at(
+                        w[s] * e[s] * n[s], earn_lo, earn_hi, t_birth + s, s
+                    )
+                L_inc[s - first] = x / np.exp(g_y[-1] * (u - s))
+            if best_years:
+                L_inc = np.sort(L_inc)[R - ny :]
+            total = L_inc.sum()
+        u_last, R_last, ny_last = u, R, ny
+        DB[u] = yr_contr[u] * alpha_db[u] * total / ny
 
     return DB
 
@@ -2364,6 +2389,7 @@ def DB_2dim_loop(
     earn_lo=None,
     earn_hi=None,
     t_cross=0,
+    best_years=False,
 ):
     """
     Calculate public pension from a defined benefits system for a
@@ -2393,6 +2419,9 @@ def DB_2dim_loop(
             the earnings band; only labor income below it counts
         t_cross (int): model period of the cross section; the
             household of age u earned at age s in period t_cross - u + s
+        best_years (bool): average the avg_earn_num_years periods of
+            highest labor income before retirement, valued as they enter
+            the benefit, instead of the last ones (the default)
 
     Returns:
         DB (Numpy array): pension amount for each household
@@ -2403,12 +2432,11 @@ def DB_2dim_loop(
         if u < R:
             continue
         ny = avg_earn_num_years[u]
-        L_inc_avg = np.zeros(DB.shape[1])
-        for s in range(R - ny, R):
+        first = 0 if best_years else R - ny
+        L_inc = np.zeros((R - first, DB.shape[1]))
+        for s in range(first, R):
             if earn_lo is None:
-                L_inc_avg += (
-                    w[s] * e[s, :] * n[s, :] / np.exp(g_y[-1] * (u - s))
-                )
+                x = w[s] * e[s, :] * n[s, :]
             else:
                 x = earnings_band_at(
                     w[s] * e[s, :] * n[s, :],
@@ -2417,8 +2445,14 @@ def DB_2dim_loop(
                     t_cross - u + s,
                     s,
                 )
-                L_inc_avg += x / np.exp(g_y[-1] * (u - s))
-        DB[u, :] = yr_contr[u] * alpha_db[u, :] * L_inc_avg / ny
+            L_inc[s - first, :] = x / np.exp(g_y[-1] * (u - s))
+        for j in range(DB.shape[1]):
+            if best_years:
+                # each group has its own highest years
+                L_inc_sum = np.sort(L_inc[:, j])[R - ny :].sum()
+            else:
+                L_inc_sum = L_inc[:, j].sum()
+            DB[u, j] = yr_contr[u] * alpha_db[u, j] * L_inc_sum / ny
 
     return DB
 
@@ -2438,6 +2472,7 @@ def DB_3dim_loop(
     yr_contr,
     earn_lo=None,
     earn_hi=None,
+    best_years=False,
 ):
     r"""
     Calculate public pension from a defined benefits system over the
@@ -2479,6 +2514,9 @@ def DB_3dim_loop(
         earn_hi (Numpy array): upper cutoff, by model period and age, of
             the earnings band; only labor income below it counts
             Both arrays start in the period of the first row of n.
+        best_years (bool): average the avg_earn_num_years periods of
+            highest labor income before retirement, valued as they enter
+            the benefit, instead of the last ones (the default)
 
     Returns:
         DB (Numpy array): pension amount for each household, size TxSxJ
@@ -2491,7 +2529,7 @@ def DB_3dim_loop(
             if u < R:
                 continue
             ny = avg_earn_num_years[t, u]
-            s_idx = np.arange(R - ny, R)
+            s_idx = np.arange(0 if best_years else R - ny, R)
             tau = t - (u - s_idx)
             w_hist = w_path[np.clip(tau, 0, T - 1)]
             n_hist = np.where(
@@ -2506,11 +2544,16 @@ def DB_3dim_loop(
                 # band of labor income, with the cutoffs in effect in
                 # the period of each earning
                 x = w_hist[:, None] * x
-                for i in range(ny):
+                for i in range(s_idx.size):
                     x[i, :] = earnings_band_at(
                         x[i, :], earn_lo, earn_hi, tau[i], s_idx[i]
                     )
                 L = x / np.exp(g_y * (u - s_idx))[:, None]
+            if best_years:
+                # each group has its own highest years
+                for j in range(J):
+                    L[:, j] = np.sort(L[:, j])
+                    L[: R - ny, j] = 0.0
             DB[t, u, :] = (
                 (L.sum(axis=0) / ny) * yr_contr[t, u] * alpha_db[t, u, :]
             )
