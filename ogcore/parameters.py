@@ -92,11 +92,27 @@ RENAMED_PARAMS = {
 SCALARS_NOW_TIME_PATHS = ["delta_g_annual"]
 
 
+def _unwrap_value(value):
+    """
+    Return the value itself when it is given the way ParamTools writes
+    it, ``[{"value": value}]``; any other input is returned as is.
+    """
+    if (
+        isinstance(value, list)
+        and len(value) == 1
+        and isinstance(value[0], dict)
+        and "value" in value[0]
+    ):
+        return value[0]["value"]
+    return value
+
+
 def _scalars_to_time_paths(revision):
     """
     Turn a single number given for a parameter that now varies over the
     time path (``SCALARS_NOW_TIME_PATHS``) into a one-year path, which
-    is extended to the whole time path like any other.
+    is extended to the whole time path like any other. The number may
+    also be given as ``[{"value": number}]``.
 
     Args:
         revision (dict): `PARAM: VALUE` pairs
@@ -108,13 +124,13 @@ def _scalars_to_time_paths(revision):
     names = [
         name
         for name in SCALARS_NOW_TIME_PATHS
-        if name in revision and np.ndim(revision[name]) == 0
+        if name in revision and np.ndim(_unwrap_value(revision[name])) == 0
     ]
     if not names:
         return revision
     revision = dict(revision)
     for name in names:
-        revision[name] = [float(revision[name])]
+        revision[name] = [float(_unwrap_value(revision[name]))]
     return revision
 
 

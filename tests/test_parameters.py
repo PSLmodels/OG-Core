@@ -84,7 +84,9 @@ def test_alpha_FA_extended_over_time_path():
 
 
 @pytest.mark.parametrize(
-    "value", [0.05, [0.05], np.float64(0.05)], ids=["number", "list", "numpy"]
+    "value",
+    [0.05, [0.05], np.float64(0.05), [{"value": 0.05}], [{"value": [0.05]}]],
+    ids=["number", "list", "numpy", "value form", "value form, list"],
 )
 def test_delta_g_annual_single_number(value):
     # delta_g_annual varies over the time path; a single number, as
