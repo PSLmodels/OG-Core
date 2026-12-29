@@ -548,12 +548,17 @@ def get_K_g(K_g0, I_g, p, method):
     Law of motion for the government capital stock
 
     .. math::
-        K_{g,t+1} = \frac{(1 - \delta_g)K_{g,t} + (1 - \phi_g)I_{g,t}}
+        K_{g,t+1} = \frac{(1 - \delta_{g,t})K_{g,t} + (1 - \phi_g)I_{g,t}}
             {(1 + \tilde{g}_{n,t+1})e^{g_y}}
 
-    where :math:`\phi_g` (``infra_investment_leakage_rate``) is the fraction
+    where :math:`\delta_{g,t}` (``delta_g``) is the depreciation rate of
+    public capital in period :math:`t`, which may vary over the time path
+    (raising it in one period destroys that share of the stock during the
+    period, so the stock is lower from the next period), and
+    :math:`\phi_g` (``infra_investment_leakage_rate``) is the fraction
     of infrastructure investment lost to leakage. When :math:`\phi_g = 0`,
-    there is no leakage and the formula reduces to the baseline.
+    there is no leakage and the formula reduces to the baseline. The
+    steady state uses the rate of the last period.
 
     Args:
         K_g0 (scalar): initial stock of public capital
@@ -566,16 +571,21 @@ def get_K_g(K_g0, I_g, p, method):
 
     """
     phi_g = p.infra_investment_leakage_rate
+    # a path over the time path; a single number (for example from a
+    # parameters object saved before the rate could vary over time)
+    # applies in every period
+    delta_g = np.atleast_1d(p.delta_g)
     if method == "TPI":
         K_g = np.zeros(p.T)
         K_g[0] = K_g0
         for t in range(p.T - 1):  # TODO: numba jit this
             growth = (1 + p.g_n[t]) * np.exp(p.g_y)
             K_g[t + 1] = (
-                (1 - p.delta_g) * K_g[t] + (1 - phi_g) * I_g[t]
+                (1 - delta_g[min(t, delta_g.size - 1)]) * K_g[t]
+                + (1 - phi_g) * I_g[t]
             ) / growth
     else:  # SS
         growth = (1 + p.g_n_ss) * np.exp(p.g_y)
-        K_g = (1 - phi_g) * I_g / (growth - (1 - p.delta_g))
+        K_g = (1 - phi_g) * I_g / (growth - (1 - delta_g[-1]))
 
     return K_g

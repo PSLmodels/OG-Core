@@ -881,10 +881,12 @@ Note that the budget closure rule (described in Section ref{`SecUnbalGBCcloseRul
 
   ```{math}
   :label: EqUnbalGBC_Kgmt
-    K_{g,m,t+1} = (1 - \delta_g) K_{g,m,t} + (1 - \phi_g) I_{g,m,t} \quad\forall m,t
+    K_{g,m,t+1} = (1 - \delta_{g,t}) K_{g,m,t} + (1 - \phi_g) I_{g,m,t} \quad\forall m,t
   ```
 
-  where $\delta_g$ is the depreciation rate on infrastructure and $\phi_g$ (`infra_investment_leakage_rate`) is the fraction of infrastructure investment lost to leakage (e.g., corruption or other frictions). The stock of public capital in each industry $m$ complements labor and private capital in the production function of the representative firm, in Equation {eq}`EqFirmsCESprodfun`.
+  where $\delta_{g,t}$ (`delta_g_annual`) is the depreciation rate on infrastructure in period $t$ and $\phi_g$ (`infra_investment_leakage_rate`) is the fraction of infrastructure investment lost to leakage (e.g., corruption or other frictions). The stock of public capital in each industry $m$ complements labor and private capital in the production function of the representative firm, in Equation {eq}`EqFirmsCESprodfun`.
+
+  The depreciation rate may vary over the time path. Raising it in period $t$ destroys that share of the public capital stock during period $t$, which models war or disaster damage to infrastructure: the stock, and so production, is lower from period $t+1$. Raising government infrastructure investment $\alpha_{I,t}$ in the following periods then models the rebuilding, financed like any other spending under the fiscal closure rule. For example, `delta_g_annual` set to `[0.02, 0.32, 0.02]` destroys an extra 30 percent of the stock during the second year of the time path. The last value of the path continues for the rest of the time path and in the steady state, so a path that models a one-time loss ends at the normal rate and leaves the steady state unchanged. As with every change on the time path, households and firms foresee the loss from the first period. Only public capital is destroyed; private capital depreciates at its usual rate.
 
   Aggregate spending on UBI at time $t$ is the sum of UBI payments across all households at time $t$:
 
