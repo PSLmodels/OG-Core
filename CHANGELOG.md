@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.25.4] - 2026-12-14
+## [0.25.7] - 2026-12-29
 
 ### Adds
 - Adds government debt contracted abroad at its own interest rate, addressing Issue #1125 (concessional debt from official lenders), and usable for any government debt contracted abroad, concessional or commercial. The new time-varying parameter `alpha_D_ext` (default 0.0) sets this debt as a share of GDP, and `r_D_ext_annual` (default 0.0, time varying, converted to a model-period rate `r_D_ext`) its real interest rate. Each period the government receives the new external borrowing and pays its interest, in the budget constraint of the steady state and the time path (`fiscal.D_G_path`, `fiscal.get_G_ss`, and the balanced-budget case of `fiscal.get_TR`), and the interest is paid abroad at `r_D_ext` in the resource constraint. The debt is held only by foreigners and is separate from the market debt `D`: it does not enter households' portfolio return `r_p`, and `debt_ratio_ss`, the closure rule and `zeta_D` refer to market debt.
@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Updates
 - The debt-elastic premium on `r_gov` (`r_gov_DY`, `r_gov_DY2`) is evaluated at all government debt, market debt plus debt contracted abroad. With `alpha_D_ext` at its default of zero this is the market-debt ratio, so results are unchanged.
 - The debt-to-GDP ratio in `output_tables.macro_table_SS` and in the calibration moments counts debt contracted abroad, and `output_plots.plot_all` adds it to the debt-to-GDP plot when it is not zero. Both are unchanged when `alpha_D_ext` is zero.
+
+## [0.25.4] - 2026-12-15
+
+### Fixed
+- A household problem on the transition path whose root finder stopped at a point that is not a root, starting from its solution in the previous time path iteration, could stay stuck there in every later iteration even though a root exists, and the time path then failed its final Euler error check (for example, a cohort alive at t=0 with negative consumption and Euler errors of order 1e7, in a hybrid DB-NDC baseline whose existing cohorts' defined benefits depend on their last two years of earnings). `TPI._retry_root_if_failed` now takes a `fresh_x0` starting point: if neither the configured root finder nor the Levenberg-Marquardt retry reaches a root from the previous iteration's solution, the household problem is re-solved from `fresh_x0` (with the configured root finder and then `lm`), and the result with the smallest maximum residual is kept. `TPI.inner_loop` takes a new optional argument `ss_guesses`, the steady-state savings and labor supply of the income group by age, which `TPI.run_TPI` passes so that the fresh start is the steady state at the household's ages, for the oldest household in period 0, the households alive at t=0, and those born on the time path. Household problems that converge are unchanged.
+- Adds `test_retry_root_if_failed_fresh_start` and `test_retry_root_if_failed_converged_untouched` to `tests/test_TPI.py`.
 
 ## [0.25.3] - 2026-12-08
 
@@ -965,6 +971,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Any earlier versions of OG-USA can be found in the [`OG-Core`](https://github.com/PSLmodels/OG-Core) repository [release history](https://github.com/PSLmodels/OG-Core/releases) from [v.0.6.4](https://github.com/PSLmodels/OG-Core/releases/tag/v0.6.4) (Jul. 20, 2021) or earlier.
 
 
+[0.25.7]: https://github.com/PSLmodels/OG-Core/compare/v0.25.6...v0.25.7
 [0.25.4]: https://github.com/PSLmodels/OG-Core/compare/v0.25.3...v0.25.4
 [0.25.3]: https://github.com/PSLmodels/OG-Core/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/PSLmodels/OG-Core/compare/v0.25.1...v0.25.2
