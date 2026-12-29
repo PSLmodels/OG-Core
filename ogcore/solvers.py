@@ -220,12 +220,16 @@ def diagnose_stall(dist_vec, iteration, window, tol=0.05, deterioration=2.0):
 
     Returns:
         diagnosis (str or None): None while the loop is progressing
-            (or the check is disabled), otherwise "diverging" or
+            (or the check is disabled, or a distance is not finite),
+            otherwise "diverging" or
             "oscillating"
     """
     if window <= 0 or iteration < 2 * window:
         return None
     recent = dist_vec[iteration - window : iteration]
+    if not np.all(np.isfinite(dist_vec[:iteration])):
+        # a non-finite distance is not a stall (run_TPI reports it)
+        return None
     earlier_best = dist_vec[: iteration - window].min()
     if recent.min() < (1.0 - tol) * earlier_best:
         return None

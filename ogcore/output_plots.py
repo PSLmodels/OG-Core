@@ -428,6 +428,18 @@ def ss_3Dplot(
         return plt
 
 
+def _gdp_ratio(tpi, v, T):
+    """
+    Ratio of a variable to GDP over the first T periods. Government
+    consumption and infrastructure investment are valued at their
+    prices, as in the model-fit table; outputs from before those prices
+    existed are valued at one.
+    """
+    price_key = {"G": "p_g", "I_g": "p_Ig"}.get(v)
+    price = tpi[price_key][:T] if price_key in tpi else 1.0
+    return price * tpi[v][:T] / tpi["Y"][:T]
+
+
 def plot_gdp_ratio(
     base_tpi,
     base_params,
@@ -482,14 +494,9 @@ def plot_gdp_ratio(
             "{} is not in the list of variable labels".format(v)
         )
         if plot_type == "levels":
-            plot_var_base = (
-                base_tpi[v][: base_params.T] / base_tpi["Y"][: base_params.T]
-            )
+            plot_var_base = _gdp_ratio(base_tpi, v, base_params.T)
             if reform_tpi:
-                plot_var_reform = (
-                    reform_tpi[v][: base_params.T]
-                    / reform_tpi["Y"][: base_params.T]
-                )
+                plot_var_reform = _gdp_ratio(reform_tpi, v, base_params.T)
                 plt.plot(
                     year_vec,
                     plot_var_base[
@@ -513,13 +520,8 @@ def plot_gdp_ratio(
                     label=ToGDP_LABELS[v],
                 )
         else:  # if plotting differences in ratios
-            var_base = (
-                base_tpi[v][: base_params.T] / base_tpi["Y"][: base_params.T]
-            )
-            var_reform = (
-                reform_tpi[v][: base_params.T]
-                / reform_tpi["Y"][: base_params.T]
-            )
+            var_base = _gdp_ratio(base_tpi, v, base_params.T)
+            var_reform = _gdp_ratio(reform_tpi, v, base_params.T)
             plot_var = var_reform - var_base
             plt.plot(
                 year_vec,

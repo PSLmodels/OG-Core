@@ -362,6 +362,41 @@ def test_plot_gdp_ratio_pct_diff_label():
     plt.close()
 
 
+def test_plot_gdp_ratio_government_in_value():
+    """
+    Government consumption and infrastructure are plotted as shares of
+    GDP in value, at their prices, as in the model-fit table; outputs
+    without those prices are valued at one.
+    """
+    T = base_params.T
+    tpi = {
+        "G": np.full(T, 0.2),
+        "I_g": np.full(T, 0.05),
+        "Y": np.full(T, 1.0),
+        "p_g": np.full(T, 1.5),
+        "p_Ig": np.full(T, 0.8),
+    }
+    fig = output_plots.plot_gdp_ratio(
+        tpi,
+        base_params,
+        var_list=["G", "I_g"],
+        start_year=int(base_params.start_year),
+    )
+    lines = fig.axes[0].get_lines()
+    assert np.allclose(lines[0].get_ydata(), 1.5 * 0.2)
+    assert np.allclose(lines[1].get_ydata(), 0.8 * 0.05)
+    plt.close()
+    no_prices = {k: v for k, v in tpi.items() if k not in ("p_g", "p_Ig")}
+    fig = output_plots.plot_gdp_ratio(
+        no_prices,
+        base_params,
+        var_list=["G"],
+        start_year=int(base_params.start_year),
+    )
+    assert np.allclose(fig.axes[0].get_lines()[0].get_ydata(), 0.2)
+    plt.close()
+
+
 def test_ability_bar():
     fig = output_plots.ability_bar(
         base_tpi,

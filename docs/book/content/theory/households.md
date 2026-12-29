@@ -67,7 +67,7 @@ In this section, we describe what is arguably the most important economic agent 
     \tilde{p}_{t} = \prod_{i=1}^I\left(\frac{[1 + \tau^{c}_{i,t}]\tilde{p}_{i,t}}{\alpha_i}\right)^{\alpha_i} \quad\forall t
   ```
 
-  Consumption goods are determined from production goods through a fixed $I\times M$ coefficient matrix, $\Pi^I$. Each element, $\pi_{i,m}$, of $\Pi^I$ represents the fraction of good $i$ that is made up of output from industry $m$. It follows that the prices of consumption goods can be expressed as a function of the prices of production goods and the fixed coefficient matrix $\Pi^I$.
+  Household consumption goods, government consumption, and infrastructure investment are determined from production goods through a fixed-coefficient input-output matrix, $\Pi$, with $M$ columns and either $I$ or $I+2$ rows. The first $I$ rows map output from the $M$ industries into the $I$ household consumption goods. For $1\leq i\leq I$, each element $\pi_{i,m}$ is the share of consumption good $i$ produced by industry $m$. If present, row $I+1$ contains the industry shares used to produce the government consumption good, and row $I+2$ contains the industry shares used to produce the infrastructure investment good. Without these two rows, both goods are produced entirely by industry $M$ ($\pi_{I+1,M}=\pi_{I+2,M}=1$), as in earlier versions of the model. The elements in each row sum to one. It follows that the prices of household consumption goods can be expressed as functions of production-good prices and the first $I$ rows of $\Pi$.
   ```{math}
   :label: EqHH_pi
     \tilde{p}_{i,t} = \sum_{m=1}^M \pi_{i,m}\tilde{p}_{m,t} \quad\forall i,t
@@ -379,7 +379,7 @@ In this section, we describe what is arguably the most important economic agent 
 
   [^ConsDeriv]: See section {ref}`SecAppDerivHHcons` in the {ref}`Chap_Deriv` Chapter for the derivation of the household industry-specific consumption demand.
 
-  [^Numeraire]: We can normalize the model by any of the $I$ consumption good prices $\tilde{p}_{i,t}$, any of the $M$ industry-specific princes $\tilde{p}_{m,t}$, or we could normalize the model by the composite good price $\tilde{p}_t$. We choose to normalize by the $M$th industry good price $\tilde{p}_{M,t}$ because that industry is the only one the output of which can be used as investment, government spending, or government debt. Furthermore, this nicely nests the case of one industry in which all the other industries share in consumption is set to zero $\alpha_m=0$ for $m=1,2,...M-1$.
+  [^Numeraire]: We can normalize the model by any of the $I$ consumption good prices $\tilde{p}_{i,t}$, any of the $M$ industry-specific princes $\tilde{p}_{m,t}$, or we could normalize the model by the composite good price $\tilde{p}_t$. We choose to normalize by the $M$th industry good price $\tilde{p}_{M,t}$ because that industry is the only one the output of which can be used as private investment or government debt. Furthermore, this nicely nests the case of one industry in which all the other industries share in consumption is set to zero $\alpha_m=0$ for $m=1,2,...M-1$.
 
   [^sav_util_note]: Savings enters the period utility function to provide a "warm glow" bequest motive.
 

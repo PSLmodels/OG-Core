@@ -17,7 +17,7 @@ import numpy as np
 """
 
 
-def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
+def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0, p_g=None, p_Ig=None):
     r"""
     Calculate the time paths of debt and government spending
 
@@ -25,20 +25,21 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
         \begin{split}
             &e^{g_y}\left(1 + \tilde{g}_{n,t+1}\right)\hat{D}_{t+1}
             + \hat{Rev}_t + \hat{\Psi}_t - \hat{\Phi}_t
-            = (1 + r_{gov,t})\hat{D}_t + \hat{G}_t
+            = (1 + r_{gov,t})\hat{D}_t
+            + p_{g,t}\hat{G}_t + p_{I_g,t}\hat{I}_{g,t}
             + \hat{TR}_t + \hat{UBI}_t \quad\forall t \\
-            &\hat{G}_t = g_{g,t}\:\alpha_{g}\: \hat{Y}_t \\
+            &p_{g,t}\hat{G}_t = g_{g,t}\:\alpha_{g}\: \hat{Y}_t \\
             &\text{where}\quad g_{g,t} =
             \begin{cases}
             1 \quad\text{if}\quad t < T_{G1} \\
             \frac{e^{g_y}(1+\tilde{g}_{n,t+1})[\rho_{d}\alpha_{D}
             \hat{Y}_{t}+(1-\rho_{d})\hat{D}_{t}]-(1+r_{gov,t})
-            \hat{D}_{t}-\hat{TR}_{t}-\hat{UBI}_t+\hat{Rev}_{t}}
-            {\alpha_g \hat{Y}_t}
+            \hat{D}_{t}-p_{I_g,t}\hat{I}_{g,t}-\hat{TR}_{t}-\hat{UBI}_t
+            +\hat{Rev}_{t}}{\alpha_g \hat{Y}_t}
             \quad\text{if}\quad T_{G1}\leq t<T_{G2} \\
             \frac{e^{g_y}(1+\tilde{g}_{n,t+1})\alpha_{D}\hat{Y}_{t}
-            -(1+r_{gov,t})\hat{D}_{t}-\hat{TR}_{t}-\hat{UBI}_t
-            +\hat{Rev}_{t}}{\alpha_g \hat{Y}_t}
+            -(1+r_{gov,t})\hat{D}_{t}-p_{I_g,t}\hat{I}_{g,t}-\hat{TR}_{t}
+            -\hat{UBI}_t+\hat{Rev}_{t}}{\alpha_g \hat{Y}_t}
             \quad\text{if}\quad t \geq T_{G2}
             \end{cases} \\
             &\text{and}\quad g_{tr,t} = 1 \quad\forall t \\
@@ -68,6 +69,12 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
             (negative for a deficit the government covers), and from
             ``tG1`` on the spread (not tax revenue); it enters the
             budget constraint wherever tax revenue $\hat{Rev}_t$ does
+        p_g (array_like): price of the government consumption good
+            over the time path, $p_{g,t}$; None (the default) means one
+            in every period, as when industry M supplies all of it
+        p_Ig (array_like): price of the public infrastructure
+            investment good over the time path, $p_{I_g,t}$; None (the
+            default) means one in every period
 
     Returns:
         (tuple): fiscal variable path output:
@@ -92,6 +99,8 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
         Gbaseline,
         D0_baseline,
     ) = dg_fixed_values
+    p_g = np.ones(p.T) if p_g is None else np.asarray(p_g)[: p.T]
+    p_Ig = np.ones(p.T) if p_Ig is None else np.asarray(p_Ig)[: p.T]
     # FDC fund revenue is not tax revenue, but it enters the budget
     # constraint in the same way
     total_tax_revenue = np.asarray(total_tax_revenue, dtype=float).copy()
@@ -110,11 +119,13 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
     if p.baseline_spending:
         G = p.alpha_bs_G[: p.T] * Gbaseline[: p.T]
     else:
-        G = p.alpha_G[: p.T] * Y[: p.T]
+        # alpha_G is a share of GDP in value, so the quantity of the
+        # government consumption good is that value over its price
+        G = p.alpha_G[: p.T] * Y[: p.T] / p_g
 
     if p.budget_balance:
         D = np.zeros(p.T + 1)
-        G = p.alpha_G[: p.T] * Y[: p.T]
+        G = p.alpha_G[: p.T] * Y[: p.T] / p_g
         D_f = np.zeros(p.T)
         D_d = np.zeros(p.T)
         r_gov = get_r_gov(r[: p.T], np.zeros(p.T), p, method="TPI")
@@ -128,8 +139,8 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
         while t < p.T - 1:
             D[t] = (1 / growth[t]) * (
                 (1 + r_gov[t - 1]) * D[t - 1]
-                + G[t - 1]
-                + I_g[t - 1]
+                + p_g[t - 1] * G[t - 1]
+                + p_Ig[t - 1] * I_g[t - 1]
                 + TR[t - 1]
                 + UBI_outlays[t - 1]
                 + agg_pension_outlays[t - 1]
@@ -145,10 +156,10 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
                     + total_tax_revenue[t]
                     + foreign_aid[t]
                     - agg_pension_outlays[t]
-                    - I_g[t - 1]
+                    - p_Ig[t - 1] * I_g[t - 1]
                     - TR[t]
                     - UBI_outlays[t]
-                )
+                ) / p_g[t]
             elif t >= p.tG2:
                 G[t] = (
                     growth[t + 1] * (p.debt_ratio_ss * Y[t])
@@ -156,10 +167,10 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
                     + total_tax_revenue[t]
                     + foreign_aid[t]
                     - agg_pension_outlays[t]
-                    - I_g[t - 1]
+                    - p_Ig[t - 1] * I_g[t - 1]
                     - TR[t]
                     - UBI_outlays[t]
-                )
+                ) / p_g[t]
             t += 1
 
         # in final period, growth rate has stabilized, so we can replace
@@ -167,8 +178,8 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
         t = p.T - 1
         D[t] = (1 / growth[t]) * (
             (1 + r_gov[t - 1]) * D[t - 1]
-            + G[t - 1]
-            + I_g[t - 1]
+            + p_g[t - 1] * G[t - 1]
+            + p_Ig[t - 1] * I_g[t - 1]
             + TR[t - 1]
             + UBI_outlays[t - 1]
             + agg_pension_outlays[t - 1]
@@ -182,14 +193,14 @@ def D_G_path(r, dg_fixed_values, p, fdc_fund_revenue=0.0):
             + total_tax_revenue[t]
             + foreign_aid[t]
             - agg_pension_outlays[t]
-            - I_g[t - 1]
+            - p_Ig[t - 1] * I_g[t - 1]
             - TR[t]
             - UBI_outlays[t]
-        )
+        ) / p_g[t]
         D[t + 1] = (1 / growth[t + 1]) * (
             (1 + r_gov[t]) * D[t]
-            + G[t]
-            + I_g[t - 1]
+            + p_g[t] * G[t]
+            + p_Ig[t - 1] * I_g[t - 1]
             + TR[t]
             + UBI_outlays[t]
             + agg_pension_outlays[t]
@@ -285,14 +296,16 @@ def get_G_ss(
     debt_service,
     p,
     fdc_fund_revenue=0.0,
+    p_g=1.0,
+    p_Ig=1.0,
 ):
     r"""
     Calculate the steady-state values of government spending.
 
     .. math::
-            \bar{G} = \bar{Rev} + \bar{\Psi} - \bar{\Phi} + \overline{FA}
+            p_g\bar{G} = \bar{Rev} + \bar{\Psi} - \bar{\Phi} + \overline{FA}
             + \bar{D}\bigl[(1 + \bar{g}_n)e^{g_y} - (1 + \bar{r}_{gov})\bigr]
-            - \bar{I}_g - \bar{TR} - \overline{UBI}
+            - p_{I_g}\bar{I}_g - \bar{TR} - \overline{UBI}
 
     Args:
         Y (scalar): aggregate output
@@ -315,21 +328,33 @@ def get_G_ss(
             $\bar{\Psi}$ paid to the government when the spread is
             positive, or a transfer $\bar{\Phi}$ from the government
             when it is negative
+        p_g (scalar): price of the government consumption good
+            (one, the default, when industry M supplies all of it)
+        p_Ig (scalar): price of the public infrastructure investment
+            good (one, the default, when industry M supplies all of it)
 
     Returns:
-        G (tuple): steady-state government spending
+        G (scalar): steady-state quantity of the government
+            consumption good
 
     """
     if p.budget_balance:
-        G = p.alpha_G[-1] * Y
+        # alpha_G is a share of GDP in value
+        G = p.alpha_G[-1] * Y / p_g
     else:
         G = (
             total_tax_revenue
             + fdc_fund_revenue
             + new_borrowing
             + foreign_aid
-            - (agg_pension_outlays + TR + debt_service + UBI_outlays + I_g)
-        )
+            - (
+                agg_pension_outlays
+                + TR
+                + debt_service
+                + UBI_outlays
+                + p_Ig * I_g
+            )
+        ) / p_g
 
     return G
 
@@ -364,6 +389,8 @@ def get_TR(
     p,
     method,
     fdc_fund_revenue=0.0,
+    p_g=1.0,
+    p_Ig=1.0,
 ):
     r"""
     Function to compute aggregate transfers.  Note that this excludes
@@ -403,6 +430,11 @@ def get_TR(
             amount above its ceiling; at the end of period ``tG1 - 1``
             it pays its whole reserve to the government (or the
             government covers its deficit)
+        p_g (array_like): price of the government consumption good
+            (one, the default, when industry M supplies all of it)
+        p_Ig (array_like): price of the public infrastructure
+            investment good (one, the default, when industry M supplies
+            all of it)
 
     Returns:
         new_TR (array_like): new value of aggregate government transfers
@@ -414,9 +446,9 @@ def get_TR(
             + fdc_fund_revenue
             + foreign_aid
             - agg_pension_outlays
-            - G
+            - p_g * G
             - UBI_outlays
-            - I_g
+            - p_Ig * I_g
         )
     elif p.baseline_spending:
         new_TR = p.alpha_bs_T[-1] * TR
@@ -472,7 +504,7 @@ def get_r_gov(r, DY_ratio, p, method, t=0):
     return r_gov
 
 
-def get_I_g(Y, Ig_baseline, p, method="SS"):
+def get_I_g(Y, Ig_baseline, p, method="SS", p_Ig=1.0):
     r"""
     Find investment in public capital
 
@@ -480,7 +512,7 @@ def get_I_g(Y, Ig_baseline, p, method="SS"):
         I_{g,t} =
         \begin{cases}
             \alpha_{bs,I,t}I_{g,t}^{baseline}, & \text{if baseline spending}\\
-            \alpha_{I,t}Y_{t}, & \text{otherwise}
+            \alpha_{I,t}Y_{t}/p_{I_g,t}, & \text{otherwise}
         \end{cases}
 
     Args:
@@ -489,9 +521,14 @@ def get_I_g(Y, Ig_baseline, p, method="SS"):
             the baseline simulation, used only if baseline_spending=True
         p (OG-Core Specifications object): model parameters
         method (str): either 'SS' for steady-state or 'TPI' for transition path
+        p_Ig (scalar or array_like): price of the public infrastructure
+            investment good, $p_{I_g,t}$ (one, the default, when
+            industry M supplies all of it); alpha_I is a share of GDP in
+            value, so the quantity invested is that value over this
+            price
 
     Returns
-        I_g (array_like): investment in public capital
+        I_g (array_like): quantity of investment in public capital
     """
     if p.baseline_spending:
         if method == "SS":
@@ -500,9 +537,12 @@ def get_I_g(Y, Ig_baseline, p, method="SS"):
             I_g = p.alpha_bs_I[: p.T] * Ig_baseline[: p.T]
     else:
         if method == "SS":
-            I_g = p.alpha_I[-1] * Y
+            I_g = p.alpha_I[-1] * Y / p_Ig
         else:
-            I_g = p.alpha_I[: p.T] * Y[: p.T]
+            p_Ig = np.asarray(p_Ig)
+            if p_Ig.ndim > 0:
+                p_Ig = p_Ig[: p.T]
+            I_g = p.alpha_I[: p.T] * Y[: p.T] / p_Ig
 
     return I_g
 
