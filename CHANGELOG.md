@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - The depreciation rate of public capital (`delta_g_annual`) may vary over the time path, like `alpha_G` and `alpha_I`, so a scenario can destroy part of the public capital stock in a given year, as war or disaster damage to infrastructure, and rebuild it through public investment (`alpha_I`). For example `[0.02, 0.32, 0.02]` destroys an extra 30 percent of the stock during the second year; the last value continues for the rest of the time path and in the steady state. A single number still loads, as the same rate in every year, so existing parameter files and results are unchanged. Adds tests and documents the use and its limits (timing of the loss, foresight, model periods longer than a year) in the parameter and government chapters.
 
+## [0.25.4] - 2026-12-15
+
+### Fixed
+- A household problem on the transition path whose root finder stopped at a point that is not a root, starting from its solution in the previous time path iteration, could stay stuck there in every later iteration even though a root exists, and the time path then failed its final Euler error check (for example, a cohort alive at t=0 with negative consumption and Euler errors of order 1e7, in a hybrid DB-NDC baseline whose existing cohorts' defined benefits depend on their last two years of earnings). `TPI._retry_root_if_failed` now takes a `fresh_x0` starting point: if neither the configured root finder nor the Levenberg-Marquardt retry reaches a root from the previous iteration's solution, the household problem is re-solved from `fresh_x0` (with the configured root finder and then `lm`), and the result with the smallest maximum residual is kept. `TPI.inner_loop` takes a new optional argument `ss_guesses`, the steady-state savings and labor supply of the income group by age, which `TPI.run_TPI` passes so that the fresh start is the steady state at the household's ages, for the oldest household in period 0, the households alive at t=0, and those born on the time path. Household problems that converge are unchanged.
+- Adds `test_retry_root_if_failed_fresh_start` and `test_retry_root_if_failed_converged_untouched` to `tests/test_TPI.py`.
+
 ## [0.25.3] - 2026-12-08
 
 ### Added
@@ -956,6 +962,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Any earlier versions of OG-USA can be found in the [`OG-Core`](https://github.com/PSLmodels/OG-Core) repository [release history](https://github.com/PSLmodels/OG-Core/releases) from [v.0.6.4](https://github.com/PSLmodels/OG-Core/releases/tag/v0.6.4) (Jul. 20, 2021) or earlier.
 
 
+[0.25.4]: https://github.com/PSLmodels/OG-Core/compare/v0.25.3...v0.25.4
 [0.25.3]: https://github.com/PSLmodels/OG-Core/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/PSLmodels/OG-Core/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/PSLmodels/OG-Core/compare/v0.25.0...v0.25.1
