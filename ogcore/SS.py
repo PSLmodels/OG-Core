@@ -1665,6 +1665,10 @@ def run_SS(p, client=None):
     """
     Solve for steady-state equilibrium of OG-Core.
 
+    Dask's Active Memory Manager is paused while the steady state is
+    solved and started again afterwards (see
+    ``utils.pause_memory_manager``).
+
     Args:
         p (OG-Core Specifications object): model parameters
         client (Dask client object): client
@@ -1673,6 +1677,17 @@ def run_SS(p, client=None):
         output (dictionary): dictionary with steady-state solution
             results
 
+    """
+    was_running = utils.pause_memory_manager(client)
+    try:
+        return _run_SS(p, client)
+    finally:
+        utils.resume_memory_manager(client, was_running)
+
+
+def _run_SS(p, client=None):
+    """
+    Solve for steady-state equilibrium of OG-Core (see ``run_SS``).
     """
     # For initial guesses of w, r, TR, and factor, we use values that
     # are close to some steady state values.
