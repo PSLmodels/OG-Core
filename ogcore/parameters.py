@@ -32,8 +32,13 @@ COHORT_PENSION_PARAMS = (
     "dc_earn_cap_factor",
     "fdc_earn_floor_factor",
     "r_fdc_wedge",
+    "tau_payroll",
 )
-COHORT_PENSION_PARAMS_J = ("alpha_db",)
+COHORT_PENSION_PARAMS_J = ("alpha_db", "tau_p", "fdc_tau", "tau_payroll")
+# Parameters in COHORT_PENSION_PARAMS_J whose base value is a single
+# number, shared by every lifetime income group; they vary by group
+# only through pension_regimes.
+COHORT_PENSION_PARAMS_J_SCALAR_BASE = ("tau_p", "fdc_tau")
 # Cohort pension parameters whose base value is a path by model period.
 # A list of two or more values is used as given; a single value is held
 # constant over the path, except for those in
@@ -126,6 +131,21 @@ ALLOCATION_PARAMS = ["eta", "eta_RM"]
 PHI_FT_SUM_TOL = 1e-9
 
 
+def _unwrap_value(value):
+    """
+    Return the value itself when it is given the way ParamTools writes
+    it, ``[{"value": value}]``; any other input is returned as is.
+    """
+    if (
+        isinstance(value, list)
+        and len(value) == 1
+        and isinstance(value[0], dict)
+        and "value" in value[0]
+    ):
+        return value[0]["value"]
+    return value
+
+
 def _sj_to_time_path(revision, S, T, J):
     """
     Give a 2-D value of a parameter in ``TIME_VARYING_SJ_PARAMS`` the
@@ -133,7 +153,8 @@ def _sj_to_time_path(revision, S, T, J):
     parameter could vary over time still validate: an S x J matrix
     becomes a single period, which ``extrapolate_array`` holds constant
     over the time path, and a T x S or (T+S) x S path is split equally
-    across the J ability types, as ``extrapolate_array`` does.
+    across the J ability types, as ``extrapolate_array`` does. The value
+    may also be given as ``[{"value": value}]``.
 
     Args:
         revision (dict): `PARAM: VALUE` pairs
@@ -147,9 +168,12 @@ def _sj_to_time_path(revision, S, T, J):
     """
     reshaped = {}
     for name in TIME_VARYING_SJ_PARAMS:
-        if name not in revision or np.ndim(revision[name]) != 2:
+        if name not in revision:
             continue
-        value = np.asarray(revision[name], dtype=float)
+        value = _unwrap_value(revision[name])
+        if np.ndim(value) != 2:
+            continue
+        value = np.asarray(value, dtype=float)
         if value.shape[0] == S:
             reshaped[name] = value[np.newaxis, :, :].tolist()
         elif value.shape[0] in (T, T + S):
@@ -419,7 +443,6 @@ class Specifications(paramtools.Parameters):
             "replacement_rate_adjust",
             "income_tax_filer",
             "wealth_tax_filer",
-            "tau_payroll",
         ]
         for item in tp_param_list3:
             param_in = np.asarray(getattr(self, item))
@@ -796,8 +819,9 @@ class Specifications(paramtools.Parameters):
         Returns:
             base (Numpy array): a 1-element array for the scalar
                 parameters, a (T + S) x J array for those that vary by
-                lifetime income group, and a length T + S path for those
-                in COHORT_PENSION_PARAMS_PATH
+                lifetime income group (for ``tau_p`` and ``fdc_tau``,
+                the single base value in every element), and a length
+                T + S path for those in COHORT_PENSION_PARAMS_PATH
 
         Raises:
             ValueError: for a year-varying ``retirement_age`` (changes
@@ -805,6 +829,9 @@ class Specifications(paramtools.Parameters):
 
         """
         base = np.asarray(self.to_array(name), dtype=float)
+        if name in COHORT_PENSION_PARAMS_J_SCALAR_BASE:
+            # a single base value, the same for every group
+            return np.full((self.T + self.S, self.J), base.reshape(-1)[0])
         if name in COHORT_PENSION_PARAMS_J:
             base = base.reshape(base.shape[0], -1) if base.ndim > 1 else base
             # as in compute_default_params for the J x time parameters:
@@ -854,7 +881,8 @@ class Specifications(paramtools.Parameters):
         as entered: a single number for ``retirement_age``,
         ``avg_earn_num_years``, ``yr_contrib``, ``tau_p``, ``k_ret``,
         ``indR``, and ``fdc_tau``, a path by calendar year of payment and
-        lifetime income group for ``alpha_db``, and a path by calendar
+        lifetime income group for ``alpha_db``, a path by calendar year
+        and lifetime income group for ``tau_payroll``, and a path by calendar
         year for ``db_earn_cap_factor``, ``dc_earn_cap_factor``,
         ``fdc_earn_floor_factor`` (a single value giving the path
         value / e^{g_y t}), and ``r_fdc_wedge`` (a single value held
@@ -864,8 +892,9 @@ class Specifications(paramtools.Parameters):
         it applies, an optional ``max_age_at_start`` (the oldest age,
         in years, at that calendar year to which it applies; None means
         everyone, including those already retired), and the new values
-        of the parameters it sets (for ``alpha_db``, a single number or
-        a list with one value per lifetime income group; for the
+        of the parameters it sets (for ``alpha_db``, ``tau_p``,
+        ``fdc_tau``, and ``tau_payroll``, a single number or a list with
+        one value per lifetime income group; for the
         earnings cap factors, a single number indexed like a single base
         value, value / e^{g_y t}; for ``r_fdc_wedge``, a single number
         held constant). A regime that
@@ -885,10 +914,10 @@ class Specifications(paramtools.Parameters):
 
         After this method runs, ``retire`` is the (T + S) x S integer
         array of the model period at which each household becomes
-        eligible for the public pension, ``alpha_db`` is a
-        (T + S) x S x J array, and ``avg_earn_num_years``,
-        ``yr_contrib`` (both still in years), ``tau_p``, ``k_ret``,
-        ``indR``, ``fdc_tau``, ``db_earn_cap_factor``,
+        eligible for the public pension, ``alpha_db``, ``tau_p``,
+        ``fdc_tau``, and ``tau_payroll`` are (T + S) x S x J arrays, and
+        ``avg_earn_num_years``, ``yr_contrib`` (both still in years),
+        ``k_ret``, ``indR``, ``db_earn_cap_factor``,
         ``dc_earn_cap_factor``, ``fdc_earn_floor_factor``, and
         ``r_fdc_wedge`` are (T + S) x S arrays.
         ``retirement_age`` keeps its single base value. The pension
@@ -989,6 +1018,10 @@ class Specifications(paramtools.Parameters):
 
         """
         checks = []
+        # fdc_tau is by period, age, and lifetime income group
+        fdc_on = np.asarray(self.fdc_tau) > 0
+        if fdc_on.ndim == 3:
+            fdc_on = fdc_on.any(axis=2)
         hybrid = self.pension_system in ("Hybrid DB-NDC", "Hybrid DB-FDC")
         if hybrid:
             checks.append(
@@ -1001,7 +1034,7 @@ class Specifications(paramtools.Parameters):
             checks.append(
                 (
                     "fdc_earn_floor_factor",
-                    (self.fdc_tau > 0)
+                    fdc_on
                     & (self.dc_earn_cap_factor < self.fdc_earn_floor_factor),
                 )
             )
@@ -1154,9 +1187,9 @@ class Specifications(paramtools.Parameters):
         revision = _rename_deprecated_params(revision)
         revision = _sj_to_time_path(
             revision,
-            revision.get("S", self.S),
-            revision.get("T", self.T),
-            len(revision.get("lambdas", self.lambdas)),
+            _unwrap_value(revision.get("S", self.S)),
+            _unwrap_value(revision.get("T", self.T)),
+            len(_unwrap_value(revision.get("lambdas", self.lambdas))),
         )
         # Pension regimes are a list of dicts, which paramtools cannot
         # validate, so set them aside and check them in

@@ -85,27 +85,73 @@ def test_alpha_FA_extended_over_time_path():
 
 def test_tau_payroll_extended_over_T_and_J():
     # tau_payroll may vary over the time path and across lifetime income
-    # groups, so it should be extrapolated to T+S x J from a scalar, a
-    # vector of length J, or a (partial) time path.
+    # groups, so it should be extrapolated from a scalar, a vector of
+    # length J, or a (partial) time path. It is stored by period, age,
+    # and group, (T+S) x S x J, with the same rate at every age unless
+    # a pension regime sets it by birth cohort.
     specs = Specifications()
-    assert specs.tau_payroll.shape == (specs.T + specs.S, specs.J)
+    shape = (specs.T + specs.S, specs.S, specs.J)
+    assert specs.tau_payroll.shape == shape
     assert np.all(specs.tau_payroll == 0.0)
     # single value applies to all groups and periods
     specs.update_specifications({"tau_payroll": [[0.1]]})
-    assert specs.tau_payroll.shape == (specs.T + specs.S, specs.J)
+    assert specs.tau_payroll.shape == shape
     assert np.allclose(specs.tau_payroll, 0.1)
     # one value per income group, constant over time
     by_J = [[0.01 * (j + 1) for j in range(specs.J)]]
     specs.update_specifications({"tau_payroll": by_J})
-    assert specs.tau_payroll.shape == (specs.T + specs.S, specs.J)
-    assert np.allclose(specs.tau_payroll[0, :], by_J[0])
-    assert np.allclose(specs.tau_payroll[-1, :], by_J[0])
+    assert specs.tau_payroll.shape == shape
+    assert np.allclose(specs.tau_payroll[0], by_J[0])
+    assert np.allclose(specs.tau_payroll[-1], by_J[0])
     # time path common across groups, last value carried forward
     specs.update_specifications({"tau_payroll": [[0.1], [0.2], [0.3]]})
-    assert specs.tau_payroll.shape == (specs.T + specs.S, specs.J)
-    assert np.allclose(specs.tau_payroll[:3, 0], [0.1, 0.2, 0.3])
-    assert np.allclose(specs.tau_payroll[3:, :], 0.3)
-    assert np.allclose(specs.tau_payroll[1, :], 0.2)
+    assert specs.tau_payroll.shape == shape
+    assert np.allclose(specs.tau_payroll[:3, 0, 0], [0.1, 0.2, 0.3])
+    assert np.allclose(specs.tau_payroll[3:], 0.3)
+    assert np.allclose(specs.tau_payroll[1], 0.2)
+
+
+def test_tau_payroll_pension_regime_grandfathers_older_workers():
+    """
+    A pension regime sets tau_payroll by birth cohort: the cohorts it
+    covers pay the new rate from the regime's year on, older cohorts
+    keep the base path, and the rate may differ by income group.
+    """
+    p = Specifications()
+    new = np.linspace(0.15, 0.2, p.J)
+    p.update_specifications(
+        {
+            "tau_payroll": [[0.1], [0.11]],
+            "pension_regimes": [
+                {
+                    "year": p.start_year + 5,
+                    "max_age_at_start": 30,
+                    "tau_payroll": list(new),
+                }
+            ],
+        }
+    )
+    tau = p.tau_payroll
+    assert tau.shape == (p.T + p.S, p.S, p.J)
+    E = p.starting_age
+    # before the regime's year everyone pays the base path
+    assert np.all(tau[0] == 0.1) and np.all(tau[1:5] == 0.11)
+    # in the regime's year, those aged 30 or younger pay the new rates
+    # and older workers the base rate
+    s_cut = 30 - E
+    assert np.allclose(tau[5, : s_cut + 1], new)
+    assert np.all(tau[5, s_cut + 1 :] == 0.11)
+    # the cohort aged 31 that year keeps the base rate for life, the
+    # cohort aged 30 keeps the new one
+    old = np.diagonal(tau[:, :, 0], offset=s_cut + 1 - 5)
+    assert np.all(old[1:] == 0.11)
+    young = np.diagonal(tau[:, :, 0], offset=s_cut - 5)
+    assert np.all(young[:5] <= 0.11) and np.all(young[5:] == new[0])
+    # in the steady state every cohort is covered
+    assert np.allclose(tau[-1], new)
+    # dropping the regime restores the base path at every age
+    p.update_specifications({"pension_regimes": []})
+    assert np.all(p.tau_payroll[1:] == 0.11)
 
 
 def test_eta_accepts_SxJ_or_time_path():
@@ -202,6 +248,63 @@ def test_phi_FT_off_by_default_and_must_net_to_zero():
         specs.update_specifications({"phi_FT": [phi[:, :3].tolist()]})
 
 
+@pytest.mark.parametrize("name", ["eta", "eta_RM"])
+def test_eta_accepts_paramtools_value_form(name):
+    # ParamTools also takes a value as [{"value": value}]; each shape
+    # gives the same parameter in that form as when it is given directly
+    specs = Specifications()
+    T, S, J = specs.T, specs.S, specs.J
+    SxJ = np.outer(np.arange(1.0, S + 1), np.arange(1.0, J + 1))
+    SxJ /= SxJ.sum()
+    TxS = np.tile(np.arange(1.0, S + 1), (T, 1))
+    TxS /= TxS.sum(axis=1, keepdims=True)
+    short_path = np.stack([np.ones((S, J)) / (S * J), SxJ])
+    for value in (SxJ, TxS, short_path):
+        direct = Specifications()
+        direct.update_specifications({name: value.tolist()})
+        revision = {name: [{"value": value.tolist()}]}
+        wrapped = Specifications()
+        wrapped.update_specifications(revision)
+        assert np.array_equal(getattr(wrapped, name), getattr(direct, name))
+        # the caller's revision is left as it was
+        assert revision == {name: [{"value": value.tolist()}]}
+
+
+def test_phi_FT_accepts_paramtools_value_form():
+    # net family transfers given as [{"value": value}] match the same
+    # value given directly, and must still sum to zero
+    specs = Specifications()
+    phi = np.zeros((specs.S, specs.J))
+    phi[-1, :] = 0.001
+    phi[30, :] = -0.001
+    for value in (phi, np.stack([2 * phi, phi])):
+        direct = Specifications()
+        direct.update_specifications({"phi_FT": value.tolist()})
+        wrapped = Specifications()
+        wrapped.update_specifications({"phi_FT": [{"value": value.tolist()}]})
+        assert np.any(wrapped.phi_FT)
+        assert np.array_equal(wrapped.phi_FT, direct.phi_FT)
+    phi[0, 0] = 0.001
+    with pytest.raises(ValueError, match="sum to zero"):
+        specs.update_specifications({"phi_FT": [{"value": phi.tolist()}]})
+
+
+def test_eta_with_model_dimensions_in_value_form():
+    # the number of periods, ages and ability types used to read eta may
+    # themselves be given as [{"value": value}]
+    specs = Specifications()
+    T, S, J = specs.T, specs.S, specs.J
+    specs.update_specifications(
+        {
+            "T": [{"value": T}],
+            "S": [{"value": S}],
+            "lambdas": [{"value": specs.lambdas.flatten().tolist()}],
+            "eta": (np.ones((T, S)) / S).tolist(),
+        }
+    )
+    assert np.allclose(specs.eta, 1 / (S * J))
+
+
 def test_TxJ_params_collapse_when_J_changes():
     # A previously extrapolated T+S x J array that is uniform across J
     # should be re-extrapolated to the new J when J is changed, rather
@@ -210,7 +313,7 @@ def test_TxJ_params_collapse_when_J_changes():
     # ability parameters still must be).
     specs = Specifications()
     specs.update_specifications({"tau_payroll": [[0.1]]})
-    assert specs.tau_payroll.shape[1] == 7
+    assert specs.tau_payroll.shape[2] == 7
     rho_vec = np.zeros((1, 20))
     rho_vec[0, -1] = 1.0
     new_J_params = {
@@ -241,7 +344,11 @@ def test_TxJ_params_collapse_when_J_changes():
         "income_tax_filer",
         "wealth_tax_filer",
     ]:
-        assert getattr(specs, item).shape == (specs.T + specs.S, 2), item
+        shape = (specs.T + specs.S, 2)
+        if item == "tau_payroll":
+            # also by age
+            shape = (specs.T + specs.S, specs.S, 2)
+        assert getattr(specs, item).shape == shape, item
     assert np.allclose(specs.tau_payroll, 0.1)
 
 
@@ -682,14 +789,18 @@ def test_pension_regimes_expand_db_and_ndc_parameters():
         }
     )
     n_rows = p.T + p.S
-    for name in ["avg_earn_num_years", "yr_contrib", "tau_p", "k_ret", "indR"]:
+    for name in ["avg_earn_num_years", "yr_contrib", "k_ret", "indR"]:
         assert np.asarray(getattr(p, name)).shape == (n_rows, p.S), name
     assert p.alpha_db.shape == (n_rows, p.S, p.J)
+    # tau_p is also by lifetime income group; the regime sets one rate
+    # for every group
+    assert p.tau_p.shape == (n_rows, p.S, p.J)
+    assert np.all(p.tau_p == p.tau_p[:, :, :1])
     assert p.retire.shape == (n_rows, p.S)
     # the regime covers the same cells for every parameter it sets, so
     # one mask describes them all; it is False before 2030 and True in
     # the steady state
-    covered = p.tau_p == 0.12
+    covered = p.tau_p[:, :, 0] == 0.12
     assert not covered[: 2030 - p.start_year].any()
     assert covered[-1].all()
     assert np.array_equal(p.alpha_db[:, :, 0] == 0.015, covered)
@@ -705,14 +816,15 @@ def test_pension_regimes_expand_db_and_ndc_parameters():
     # the cutoff in 2030 is age 54: cohorts aged 40 in 2030 switch that
     # year and never switch back, cohorts aged 60 never switch
     E = p.starting_age
-    forty = np.diagonal(p.tau_p, offset=35 - E)
+    tau_p_0 = p.tau_p[:, :, 0]
+    forty = np.diagonal(tau_p_0, offset=35 - E)
     assert np.all(forty[:5] == 0.1) and np.all(forty[5:] == 0.12)
-    assert np.all(np.diagonal(p.tau_p, offset=55 - E) == 0.1)
+    assert np.all(np.diagonal(tau_p_0, offset=55 - E) == 0.1)
     # a second update that does not mention the regimes rebuilds the
     # same arrays from the base values rather than layering on the
     # expanded ones
     p.update_specifications({"frisch": 0.5})
-    assert np.array_equal(p.tau_p == 0.12, covered)
+    assert np.array_equal(p.tau_p[:, :, 0] == 0.12, covered)
     assert np.all(p.tau_p[~covered] == 0.1)
     # and dropping the regimes restores the base values
     p.update_specifications({"pension_regimes": []})
