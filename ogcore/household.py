@@ -441,6 +441,23 @@ def fdc_active(p):
     return bool(np.any(np.asarray(getattr(p, "fdc_tau", 0.0)) > 0))
 
 
+def fdc_from_payroll(p):
+    """
+    Whether funded defined contribution (FDC) contributions are paid by
+    the government out of its revenue (``p.fdc_from_payroll``) rather
+    than by households out of their income.
+
+    Args:
+        p (OG-Core Specifications object): model parameters, or None
+
+    Returns:
+        bool: True if the government pays the contributions
+    """
+    # Specifications objects pickled before fdc_from_payroll existed
+    # have none; households paid the contributions
+    return bool(getattr(p, "fdc_from_payroll", False))
+
+
 def get_fdc(r_p, w, n, e, j, p, method, t=None):
     """
     Funded defined contribution accounts of the households whose labor
@@ -528,7 +545,7 @@ def get_fdc(r_p, w, n, e, j, p, method, t=None):
     return pensions.FDCLifetime(*[x[a0:] for x in acct[:-1]], acct.R)
 
 
-def fdc_net_flow(fdc):
+def fdc_net_flow(fdc, p=None):
     r"""
     Net payment of households into their funded defined contribution
     accounts, the contribution less the annuity benefit,
@@ -536,9 +553,16 @@ def fdc_net_flow(fdc):
     net taxes but is neither government revenue nor a government
     outlay.
 
+    With ``p.fdc_from_payroll`` true, the government pays the
+    contributions to the fund (``aggregates.get_fdc_payroll_transfer``)
+    and the household only receives the benefit, so the net payment is
+    $-P_{j,s,t}$.
+
     Args:
-        fdc (pensions.FDCLifetime or None): the accounts, None when the
-            pillar is off
+        fdc (pensions.FDCLifetime, pensions.FDCPath, or None): the
+            accounts, None when the pillar is off
+        p (OG-Core Specifications object): model parameters; None
+            means households pay the contributions
 
     Returns:
         net (Numpy array or scalar): contribution less benefit, or 0.0
@@ -546,6 +570,8 @@ def fdc_net_flow(fdc):
     """
     if fdc is None:
         return 0.0
+    if fdc_from_payroll(p):
+        return -fdc.benefit
     return fdc.contrib - fdc.benefit
 
 
@@ -576,7 +602,10 @@ def fdc_labor_wedge(cons, p_tilde, fdc, rho, beta, p):
     The second (accrual) term is included only when
     ``p.pension_FOC_linkage`` is true; otherwise households choose labor
     as if the annuity did not depend on their contributions. The first
-    term is always included.
+    term is included unless ``p.fdc_from_payroll`` is true: then the
+    government pays the contribution, which costs the household
+    nothing, so the pillar adds only the accrual term (or nothing, with
+    ``p.pension_FOC_linkage`` false).
 
     Contributions of households that die before R go to bequests, which
     the household does not value here (its bequest motive is over
@@ -600,7 +629,11 @@ def fdc_labor_wedge(cons, p_tilde, fdc, rho, beta, p):
             each age, shaped like ``cons``
     """
     mu = marg_ut_cons(cons, p.sigma) / p_tilde
-    wedge = -mu * fdc.dcontrib_dn
+    if fdc_from_payroll(p):
+        # the government pays the contribution
+        wedge = np.zeros(np.shape(fdc.dcontrib_dn))
+    else:
+        wedge = -mu * fdc.dcontrib_dn
     # the arrays may cover only the remaining ages a0, ..., S - 1 of a
     # cohort alive when the time path begins
     L = np.shape(cons)[0]
@@ -797,7 +830,7 @@ def FOC_savings(
         n,
         bq,
         rm,
-        taxes + fdc_net_flow(fdc),
+        taxes + fdc_net_flow(fdc, p),
         e,
         tau_c,
         p,
@@ -938,45 +971,43 @@ def FOC_labor(
         if method == "SS":
             tax_noncompliance = p.labor_income_tax_noncompliance_rate[-1, j]
             income_tax_filer = p.income_tax_filer[-1, j]
-            tau_payroll = p.tau_payroll[-1, j]
             e = np.squeeze(p.e[-1, :, j])
         elif method == "TPI_scalar":
             tax_noncompliance = p.labor_income_tax_noncompliance_rate[0, j]
             income_tax_filer = p.income_tax_filer[0, j]
-            tau_payroll = p.tau_payroll[0, j]
             e = np.squeeze(p.e[0, -1, j])
         else:
             tax_noncompliance = p.labor_income_tax_noncompliance_rate[
                 t : t + length, j
             ]
             income_tax_filer = p.income_tax_filer[t : t + length, j]
-            tau_payroll = p.tau_payroll[t : t + length, j]
             e_long = _get_e_long(p)
             e = np.diag(e_long[t : t + p.S, :, j], max(p.S - length, 0))
     else:
         if method == "SS":
             tax_noncompliance = p.labor_income_tax_noncompliance_rate[-1, :]
             income_tax_filer = p.income_tax_filer[-1, :]
-            tau_payroll = p.tau_payroll[-1, :]
             e = np.squeeze(p.e[-1, :, :])
         elif method == "TPI_scalar":
             tax_noncompliance = p.labor_income_tax_noncompliance_rate[0, :]
             income_tax_filer = p.income_tax_filer[0, :]
-            tau_payroll = p.tau_payroll[0, :]
             e = np.squeeze(p.e[0, -1, :])
         else:
             tax_noncompliance = p.labor_income_tax_noncompliance_rate[
                 t : t + length, :
             ]
             income_tax_filer = p.income_tax_filer[t : t + length, :]
-            tau_payroll = p.tau_payroll[t : t + length, :]
             e_long = _get_e_long(p)
             e = np.diag(e_long[t : t + p.S, :, j], max(p.S - length, 0))
+    # the payroll tax rate these households face, which may differ by
+    # birth cohort (see tax.payroll_tax_rate)
     if method == "TPI":
+        tau_payroll = tax.payroll_tax_rate(p, t, j, method, length, np.ndim(b))
         if b.ndim == 2:
             r = r.reshape(r.shape[0], 1)
             w = w.reshape(w.shape[0], 1)
-            tau_payroll = tau_payroll.reshape(tau_payroll.shape[0], 1)
+    else:
+        tau_payroll = tax.payroll_tax_rate(p, t, j, method)
 
     if net_tax is None:
         taxes = tax.net_taxes(
@@ -1011,7 +1042,7 @@ def FOC_labor(
         n,
         bq,
         rm,
-        taxes + fdc_net_flow(fdc),
+        taxes + fdc_net_flow(fdc, p),
         e,
         tau_c,
         p,

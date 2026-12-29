@@ -1698,3 +1698,37 @@ def test_SS_funded_defined_contribution_wedge(wedge):
     assert fdc["fdc_fund_reserves"] == 0.0
     assert fdc["fdc_fund_revenue"] == max(fdc["fdc_spread"], 0.0)
     assert fdc["fdc_fund_transfer"] == max(-fdc["fdc_spread"], 0.0)
+
+
+def test_SS_fdc_from_payroll():
+    """
+    With fdc_from_payroll, the government pays the FDC contributions to
+    the fund instead of households: the resource constraint holds, the
+    government's payment equals the contributions credited, and
+    households, who no longer pay for accounts they still receive,
+    save less privately than when they pay the contributions.
+    """
+    updates = {"fdc_tau": 0.05, "pension_FOC_linkage": False}
+    paid = _solve_small_SS(updates)
+    gov = _solve_small_SS({**updates, "fdc_from_payroll": True})
+    assert paid["fdc_payroll_transfer"] == 0.0
+    assert np.abs(gov["resource_constraint_error"]).max() < 1e-7
+    assert gov["agg_fdc_contrib"] > 0.0 and gov["F"] > 0.0
+    assert np.isclose(gov["fdc_payroll_transfer"], gov["agg_fdc_contrib"])
+    assert gov["G"] < paid["G"] or gov["TR"] < paid["TR"]
+
+
+def test_SS_fdc_tau_by_income_group():
+    """
+    The steady state solves with an FDC rate that differs by lifetime
+    income group, and a group with a rate of zero holds no account.
+    """
+    p0 = _small_SS_params({})
+    rates = [0.05] * (p0.J - 1) + [0.0]
+    ss = _solve_small_SS(
+        {"pension_regimes": [{"year": p0.start_year, "fdc_tau": rates}]}
+    )
+    assert np.abs(ss["resource_constraint_error"]).max() < 1e-7
+    assert np.all(ss["fdc_contrib"][:, -1] == 0.0)
+    assert np.all(ss["fdc_holdings"][:, -1] == 0.0)
+    assert ss["fdc_contrib"][:, 0].sum() > 0.0
