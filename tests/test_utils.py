@@ -1,3 +1,4 @@
+import json
 import pytest
 from ogcore import utils
 from ogcore.utils import Inequality
@@ -1019,6 +1020,27 @@ def test_params_to_json():
     p = Specifications()
     j_str = utils.params_to_json(p)
     assert isinstance(j_str, str)
+
+
+@pytest.mark.parametrize("ending_age", [100, 60], ids=["1 year", "half year"])
+def test_params_to_json_annual_rates(ending_age):
+    """
+    Annual rates come back as they were set, also when a model period is
+    not one year long
+    """
+    p = Specifications()
+    p.update_specifications({"starting_age": 20, "ending_age": ending_age})
+    saved = json.loads(utils.params_to_json(p))
+    for name in [
+        "g_y_annual",
+        "beta_annual",
+        "delta_annual",
+        "delta_tau_annual",
+        "delta_g_annual",
+        "world_int_rate_annual",
+    ]:
+        annual = np.ravel(getattr(p, name))[0]
+        assert np.allclose(saved[name], annual), name
 
 
 def test_params_to_json_save(tmpdir):

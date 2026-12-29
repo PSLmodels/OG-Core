@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- `utils.params_to_json` wrote the wrong annual values for `beta_annual`, `delta_annual`, `delta_tau_annual` and `delta_g_annual` when a model period is not one year long, because it converted them back as if they were growth rates. With half-year periods, a `beta_annual` of 0.96 was written as 2.92. Each one is now converted back the way `Specifications` converts it. Nothing changes when a period is one year. Adds `test_params_to_json_annual_rates`.
+
 ## [0.25.4] - 2026-12-15
 
 ### Fixed
