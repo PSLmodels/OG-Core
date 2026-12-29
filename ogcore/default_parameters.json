@@ -726,6 +726,24 @@
             }
         }
     },
+    "foreign_capital_paid_world_rate": {
+        "title": "Whether foreign-owned capital is paid the world interest rate",
+        "description": "When true, foreign owners of domestic capital are paid the world interest rate (world_int_rate_annual), the return at which they supply capital, instead of the households' portfolio return; the difference stays with domestic owners, whose portfolio return is the capital and government-debt income left after foreign capital is paid, spread over the remaining assets. When false, foreign-owned capital is paid the households' portfolio return.",
+        "short_description": "Foreign-owned capital paid the world interest rate",
+        "section_1": "Open Economy Parameters",
+        "notes": "The world rate sets the capital demand that foreign capital fills (K_f = zeta_K (K_open - K_d)); paying foreign owners that rate keeps payments abroad consistent with it. Government debt held abroad (D_f) is still paid the portfolio return, and debt contracted abroad (alpha_D_ext) its own rate.",
+        "type": "bool",
+        "value": [
+            {
+                "value": false
+            }
+        ],
+        "validators": {
+            "choice": {
+                "choices": [true, false]
+            }
+        }
+    },
     "tG1": {
         "title": "Number of model periods until budget closure rule kicks in",
         "description": "Number of model periods until budget closure rule kicks in.",
@@ -999,6 +1017,54 @@
             "range": {
                 "min": 0.0,
                 "max": 1.0
+            }
+        }
+    },
+    "alpha_D_ext": {
+        "title": "Government debt contracted abroad as a share of GDP",
+        "description": "Stock of government debt contracted abroad at its own interest rate, as a share of GDP: for example concessional loans from multilateral and bilateral lenders (official development assistance), or bonds and loans on commercial terms. This debt is held only by foreigners and is not part of the market debt D: it does not enter households' portfolio return, pays r_D_ext_annual, and is paid abroad at that rate. The debt-elastic premium on r_gov is evaluated at all government debt, D plus this debt, while the budget closure rule (debt_ratio_ss) and zeta_D refer to market debt. In the steady state the stock grows with GDP, so when r_D_ext_annual is below the growth rate the long-run budget receives a net inflow from abroad each period (new borrowing exceeds interest); phase alpha_D_ext down to zero to avoid it. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
+        "short_description": "Government debt contracted abroad as a share of GDP",
+        "param_notation": "$\\alpha_{D,ext,t}$",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Fiscal Policy Parameters",
+        "notes": "",
+        "number_dims": 1,
+        "type": "float",
+        "value": [
+            {
+                "value": [
+                    0.0
+                ]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": 0.0,
+                "max": 3.0
+            }
+        }
+    },
+    "r_D_ext_annual": {
+        "title": "Annual real interest rate on government debt contracted abroad",
+        "description": "Annual real interest rate paid on government debt contracted abroad (alpha_D_ext), in units of the model's output: for debt in foreign currency, the foreign-currency rate less foreign inflation, plus any expected real depreciation. Set value for base year, click '+' to add value for next year.  All future years not specified are set to last value entered.",
+        "short_description": "Real interest rate on external (D_ext) debt",
+        "param_notation": "$r_{ext,t}$",
+        "section_1": "Fiscal Policy Parameters",
+        "section_2": "Fiscal Policy Parameters",
+        "notes": "",
+        "number_dims": 1,
+        "type": "float",
+        "value": [
+            {
+                "value": [
+                    0.0
+                ]
+            }
+        ],
+        "validators": {
+            "range": {
+                "min": -0.2,
+                "max": 0.2
             }
         }
     },
