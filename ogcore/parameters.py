@@ -122,6 +122,67 @@ def _rename_deprecated_params(revision):
     return revision
 
 
+# Parameters stored by period, age and ability type, (T+S) x S x J, that
+# also accept a single S x J matrix held constant over time
+TIME_VARYING_SJ_PARAMS = ["eta", "eta_RM"]
+
+
+def _unwrap_value(value):
+    """
+    Return the value itself when it is given the way ParamTools writes
+    it, ``[{"value": value}]``; any other input is returned as is.
+    """
+    if (
+        isinstance(value, list)
+        and len(value) == 1
+        and isinstance(value[0], dict)
+        and "value" in value[0]
+    ):
+        return value[0]["value"]
+    return value
+
+
+def _sj_to_time_path(revision, S, T, J):
+    """
+    Give a 2-D value of a parameter in ``TIME_VARYING_SJ_PARAMS`` the
+    3-D shape its schema expects, so revisions written before the
+    parameter could vary over time still validate: an S x J matrix
+    becomes a single period, which ``extrapolate_array`` holds constant
+    over the time path, and a T x S or (T+S) x S path is split equally
+    across the J ability types, as ``extrapolate_array`` does. The value
+    may also be given as ``[{"value": value}]``.
+
+    Args:
+        revision (dict): `PARAM: VALUE` pairs
+        S (int): number of ages
+        T (int): number of periods in the time path
+        J (int): number of lifetime ability types
+
+    Returns:
+        revision (dict): the revision with such values reshaped; the
+            caller's dict is left unchanged
+    """
+    reshaped = {}
+    for name in TIME_VARYING_SJ_PARAMS:
+        if name not in revision:
+            continue
+        value = _unwrap_value(revision[name])
+        if np.ndim(value) != 2:
+            continue
+        value = np.asarray(value, dtype=float)
+        if value.shape[0] == S:
+            reshaped[name] = value[np.newaxis, :, :].tolist()
+        elif value.shape[0] in (T, T + S):
+            reshaped[name] = (
+                np.repeat(value[:, :, np.newaxis], J, axis=2) / J
+            ).tolist()
+    if not reshaped:
+        return revision
+    revision = dict(revision)
+    revision.update(reshaped)
+    return revision
+
+
 class Specifications(paramtools.Parameters):
     """
     Inherits ParamTools Parameters abstract base class.
@@ -441,6 +502,19 @@ class Specifications(paramtools.Parameters):
                 param_in, dims=(self.T + self.S, self.S, self.J), item=item
             )
             setattr(self, item, param_out)
+        # each period of an allocation matrix should sum to one, or the
+        # transfers (remittances) households receive differ from the
+        # aggregate in the budget (resource constraint)
+        for item in TIME_VARYING_SJ_PARAMS:
+            sums = getattr(self, item).sum(axis=(1, 2))
+            off = np.flatnonzero(np.abs(sums - 1.0) > 1e-6)
+            if off.size:
+                warnings.warn(
+                    f"{item} does not sum to one in {off.size} of "
+                    f"{sums.size} periods (first period {off[0]} sums to "
+                    f"{sums[off[0]]:.6f}); households then receive a "
+                    "different total than the aggregate"
+                )
         # extrapolate SS demog objects
         demog_obj_to_SS = [
             "omega_SS",
@@ -1080,6 +1154,12 @@ class Specifications(paramtools.Parameters):
             # a JSON string or a path to a JSON file
             revision = self.read_params(revision)
         revision = _rename_deprecated_params(revision)
+        revision = _sj_to_time_path(
+            revision,
+            _unwrap_value(revision.get("S", self.S)),
+            _unwrap_value(revision.get("T", self.T)),
+            len(_unwrap_value(revision.get("lambdas", self.lambdas))),
+        )
         # Pension regimes are a list of dicts, which paramtools cannot
         # validate, so set them aside and check them in
         # _build_cohort_pension_arrays (called by compute_default_params)

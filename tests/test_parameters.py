@@ -154,6 +154,109 @@ def test_tau_payroll_pension_regime_grandfathers_older_workers():
     assert np.all(p.tau_payroll[1:] == 0.11)
 
 
+def test_eta_accepts_SxJ_or_time_path():
+    # eta may vary over the time path, (T+S) x S x J, so transfers per
+    # person can keep their profile as the population ages; an S x J
+    # matrix is still accepted and held constant over time.
+    specs = Specifications()
+    TS, S, J = specs.T + specs.S, specs.S, specs.J
+    assert specs.eta.shape == (TS, S, J)
+    eta_SJ = specs.eta[-1].copy()
+    # S x J, as a list or an array, gives the same constant path
+    for value in (eta_SJ.tolist(), eta_SJ):
+        revision = {"eta": value}
+        specs = Specifications()
+        specs.update_specifications(revision)
+        assert np.array_equal(specs.eta, np.tile(eta_SJ, (TS, 1, 1)))
+        # the caller's revision is left as it was
+        assert np.ndim(revision["eta"]) == 2
+    # a full path is used period by period; the steady state uses the
+    # last period
+    path = np.tile(eta_SJ, (TS, 1, 1))
+    path[0] = np.ones((S, J)) / (S * J)
+    specs = Specifications()
+    specs.update_specifications({"eta": path.tolist()})
+    assert np.allclose(specs.eta[0], 1 / (S * J))
+    assert np.allclose(specs.eta[1:], eta_SJ)
+    # a shorter path is extended with its last period
+    specs = Specifications()
+    specs.update_specifications({"eta": path[:2].tolist()})
+    assert specs.eta.shape == (TS, S, J)
+    assert np.allclose(specs.eta[0], 1 / (S * J))
+    assert np.allclose(specs.eta[2:], eta_SJ)
+    # a T x S path is still split equally across ability types
+    TxS = np.ones((specs.T, S)) / S
+    specs = Specifications()
+    specs.update_specifications({"eta": TxS.tolist()})
+    assert specs.eta.shape == (TS, S, J)
+    assert np.allclose(specs.eta, 1 / (S * J))
+    # shares outside [0, 1] are still rejected
+    bad = eta_SJ.copy()
+    bad[0, 0] = -0.01
+    for value in (bad.tolist(), [bad.tolist()]):
+        specs = Specifications()
+        with pytest.raises(Exception):
+            specs.update_specifications({"eta": value})
+    # a period that does not sum to one is warned about
+    specs = Specifications()
+    with pytest.warns(UserWarning, match="eta does not sum to one"):
+        specs.update_specifications({"eta": (eta_SJ * 1.1).tolist()})
+
+
+def test_eta_RM_accepts_SxJ_or_time_path():
+    # eta_RM shares out remittances as eta shares out transfers
+    specs = Specifications()
+    TS, S, J = specs.T + specs.S, specs.S, specs.J
+    assert specs.eta_RM.shape == (TS, S, J)
+    flat = np.ones((S, J)) / (S * J)
+    specs.update_specifications({"eta_RM": flat.tolist()})
+    assert np.allclose(specs.eta_RM, flat)
+    path = np.tile(flat, (TS, 1, 1))
+    path[0] = specs.eta[0]
+    specs = Specifications()
+    specs.update_specifications({"eta_RM": path.tolist()})
+    assert np.allclose(specs.eta_RM[0], path[0])
+    assert np.allclose(specs.eta_RM[1:], flat)
+
+
+@pytest.mark.parametrize("name", ["eta", "eta_RM"])
+def test_eta_accepts_paramtools_value_form(name):
+    # ParamTools also takes a value as [{"value": value}]; each shape
+    # gives the same parameter in that form as when it is given directly
+    specs = Specifications()
+    T, S, J = specs.T, specs.S, specs.J
+    SxJ = np.outer(np.arange(1.0, S + 1), np.arange(1.0, J + 1))
+    SxJ /= SxJ.sum()
+    TxS = np.tile(np.arange(1.0, S + 1), (T, 1))
+    TxS /= TxS.sum(axis=1, keepdims=True)
+    short_path = np.stack([np.ones((S, J)) / (S * J), SxJ])
+    for value in (SxJ, TxS, short_path):
+        direct = Specifications()
+        direct.update_specifications({name: value.tolist()})
+        revision = {name: [{"value": value.tolist()}]}
+        wrapped = Specifications()
+        wrapped.update_specifications(revision)
+        assert np.array_equal(getattr(wrapped, name), getattr(direct, name))
+        # the caller's revision is left as it was
+        assert revision == {name: [{"value": value.tolist()}]}
+
+
+def test_eta_with_model_dimensions_in_value_form():
+    # the number of periods, ages and ability types used to read eta may
+    # themselves be given as [{"value": value}]
+    specs = Specifications()
+    T, S, J = specs.T, specs.S, specs.J
+    specs.update_specifications(
+        {
+            "T": [{"value": T}],
+            "S": [{"value": S}],
+            "lambdas": [{"value": specs.lambdas.flatten().tolist()}],
+            "eta": (np.ones((T, S)) / S).tolist(),
+        }
+    )
+    assert np.allclose(specs.eta, 1 / (S * J))
+
+
 def test_TxJ_params_collapse_when_J_changes():
     # A previously extrapolated T+S x J array that is uniform across J
     # should be re-extrapolated to the new J when J is changed, rather
