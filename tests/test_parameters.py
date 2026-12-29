@@ -173,6 +173,44 @@ def test_eta_RM_accepts_SxJ_or_time_path():
     assert np.allclose(specs.eta_RM[1:], flat)
 
 
+@pytest.mark.parametrize("name", ["eta", "eta_RM"])
+def test_eta_accepts_paramtools_value_form(name):
+    # ParamTools also takes a value as [{"value": value}]; each shape
+    # gives the same parameter in that form as when it is given directly
+    specs = Specifications()
+    T, S, J = specs.T, specs.S, specs.J
+    SxJ = np.outer(np.arange(1.0, S + 1), np.arange(1.0, J + 1))
+    SxJ /= SxJ.sum()
+    TxS = np.tile(np.arange(1.0, S + 1), (T, 1))
+    TxS /= TxS.sum(axis=1, keepdims=True)
+    short_path = np.stack([np.ones((S, J)) / (S * J), SxJ])
+    for value in (SxJ, TxS, short_path):
+        direct = Specifications()
+        direct.update_specifications({name: value.tolist()})
+        revision = {name: [{"value": value.tolist()}]}
+        wrapped = Specifications()
+        wrapped.update_specifications(revision)
+        assert np.array_equal(getattr(wrapped, name), getattr(direct, name))
+        # the caller's revision is left as it was
+        assert revision == {name: [{"value": value.tolist()}]}
+
+
+def test_eta_with_model_dimensions_in_value_form():
+    # the number of periods, ages and ability types used to read eta may
+    # themselves be given as [{"value": value}]
+    specs = Specifications()
+    T, S, J = specs.T, specs.S, specs.J
+    specs.update_specifications(
+        {
+            "T": [{"value": T}],
+            "S": [{"value": S}],
+            "lambdas": [{"value": specs.lambdas.flatten().tolist()}],
+            "eta": (np.ones((T, S)) / S).tolist(),
+        }
+    )
+    assert np.allclose(specs.eta, 1 / (S * J))
+
+
 def test_TxJ_params_collapse_when_J_changes():
     # A previously extrapolated T+S x J array that is uniform across J
     # should be re-extrapolated to the new J when J is changed, rather

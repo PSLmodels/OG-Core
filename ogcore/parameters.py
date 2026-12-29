@@ -122,6 +122,21 @@ def _rename_deprecated_params(revision):
 TIME_VARYING_SJ_PARAMS = ["eta", "eta_RM"]
 
 
+def _unwrap_value(value):
+    """
+    Return the value itself when it is given the way ParamTools writes
+    it, ``[{"value": value}]``; any other input is returned as is.
+    """
+    if (
+        isinstance(value, list)
+        and len(value) == 1
+        and isinstance(value[0], dict)
+        and "value" in value[0]
+    ):
+        return value[0]["value"]
+    return value
+
+
 def _sj_to_time_path(revision, S, T, J):
     """
     Give a 2-D value of a parameter in ``TIME_VARYING_SJ_PARAMS`` the
@@ -129,7 +144,8 @@ def _sj_to_time_path(revision, S, T, J):
     parameter could vary over time still validate: an S x J matrix
     becomes a single period, which ``extrapolate_array`` holds constant
     over the time path, and a T x S or (T+S) x S path is split equally
-    across the J ability types, as ``extrapolate_array`` does.
+    across the J ability types, as ``extrapolate_array`` does. The value
+    may also be given as ``[{"value": value}]``.
 
     Args:
         revision (dict): `PARAM: VALUE` pairs
@@ -143,9 +159,12 @@ def _sj_to_time_path(revision, S, T, J):
     """
     reshaped = {}
     for name in TIME_VARYING_SJ_PARAMS:
-        if name not in revision or np.ndim(revision[name]) != 2:
+        if name not in revision:
             continue
-        value = np.asarray(revision[name], dtype=float)
+        value = _unwrap_value(revision[name])
+        if np.ndim(value) != 2:
+            continue
+        value = np.asarray(value, dtype=float)
         if value.shape[0] == S:
             reshaped[name] = value[np.newaxis, :, :].tolist()
         elif value.shape[0] in (T, T + S):
@@ -1123,9 +1142,9 @@ class Specifications(paramtools.Parameters):
         revision = _rename_deprecated_params(revision)
         revision = _sj_to_time_path(
             revision,
-            revision.get("S", self.S),
-            revision.get("T", self.T),
-            len(revision.get("lambdas", self.lambdas)),
+            _unwrap_value(revision.get("S", self.S)),
+            _unwrap_value(revision.get("T", self.T)),
+            len(_unwrap_value(revision.get("lambdas", self.lambdas))),
         )
         # Pension regimes are a list of dicts, which paramtools cannot
         # validate, so set them aside and check them in
