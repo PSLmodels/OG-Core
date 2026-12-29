@@ -1408,7 +1408,11 @@ def params_to_json(p, path=None):
             converted_data[key] = val
 
     # Parameters that need to be turned into annual rates for
-    # default_parameters.json
+    # default_parameters.json. Each one undoes the conversion in
+    # Specifications.compute_default_params: growth rates compound as
+    # 1 + rate, depreciation rates as 1 - rate, and the discount factor
+    # as itself
+    periods_per_year = p.S / (p.ending_age - p.starting_age)
     annual_list = [
         "g_y_annual",
         "beta_annual",
@@ -1419,7 +1423,12 @@ def params_to_json(p, path=None):
     ]
     for v in annual_list:
         val = getattr(p, v.replace("_annual", ""))
-        annual_value = (1 + val) ** (p.S / (p.ending_age - p.starting_age)) - 1
+        if v == "beta_annual":
+            annual_value = val**periods_per_year
+        elif v.startswith("delta"):
+            annual_value = 1 - (1 - val) ** periods_per_year
+        else:
+            annual_value = (1 + val) ** periods_per_year - 1
         if isinstance(annual_value, np.ndarray):
             converted_data[v] = annual_value.tolist()
         else:
