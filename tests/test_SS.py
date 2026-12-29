@@ -6,8 +6,10 @@ import multiprocessing
 from distributed import Client, LocalCluster
 import pytest
 import numpy as np
+import scipy.optimize as opt
 import os
 import pickle
+import json
 from ogcore import SS, utils, aggregates
 from ogcore.parameters import Specifications
 from ogcore import firm
@@ -266,23 +268,23 @@ guesses7 = np.array(
 args7 = (bssmat, nssmat, None, None, None, None, p7, None)
 expected7 = np.array(
     [
-        -0.06985935377445636,
-        -0.07388184648847439,
-        2.596215180212739,
-        3.0425352411195634,
-        2.08611520332783,
-        2.5993398246497392,
+        -0.016956878861903266,
+        -0.010723262033649317,
+        0.15051083264043585,
+        0.4301155144381297,
+        0.13869487942169645,
+        0.2831623880617331,
         0.0,
-        1.6276918281128583,
-        -0.0005336644680328222,
-        0.003641474531794135,
-        0.007892881165609,
-        0.007854285496066054,
-        0.011964025188377221,
-        0.00905400047723115,
-        0.0035962471039776792,
-        0.14649226453015723,
-        0.03816296076039217,
+        1.7276574818948547,
+        0.00029269028724589197,
+        0.00490462085745055,
+        0.0093831769693025,
+        0.008808226632638623,
+        0.013137546646491074,
+        0.010606334024308876,
+        0.003948679659176419,
+        0.15548917337053692,
+        0.0727982554774049,
     ]
 )
 
@@ -1732,3 +1734,36 @@ def test_SS_fdc_tau_by_income_group():
     assert np.all(ss["fdc_contrib"][:, -1] == 0.0)
     assert np.all(ss["fdc_holdings"][:, -1] == 0.0)
     assert ss["fdc_contrib"][:, 0].sum() > 0.0
+
+
+def test_SS_nan_resource_constraint_fails(tmpdir, monkeypatch):
+    """
+    A steady state whose resource constraint error is not finite (NaN)
+    fails the solution check instead of passing it.
+    """
+    p = Specifications(baseline=True, num_workers=1, output_base=tmpdir)
+    with open(os.path.join(CUR_PATH, "testing_params.json")) as f:
+        p.update_specifications(json.load(f))
+    # other tests may leave the solution checks off
+    monkeypatch.setattr(SS, "ENFORCE_SOLUTION_CHECKS", True)
+    monkeypatch.setattr(
+        SS.aggr,
+        "resource_constraint",
+        lambda *args: np.full(np.shape(args[0]), np.nan),
+    )
+    with pytest.raises(RuntimeError, match="resource constraint"):
+        SS.run_SS(p, client=None)
+
+
+def test_root_solved_rejects_non_finite_errors():
+    """
+    The steady state counts as solved only if the root finder reports
+    success and its errors are finite: some methods report success when
+    every error is NaN.
+    """
+    ok = opt.OptimizeResult(success=True, fun=np.array([1e-12, -1e-12]))
+    assert SS._root_solved(ok)
+    nan = opt.OptimizeResult(success=True, fun=np.array([np.nan, 0.0]))
+    assert not SS._root_solved(nan)
+    failed = opt.OptimizeResult(success=False, fun=np.array([0.0, 0.0]))
+    assert not SS._root_solved(failed)
