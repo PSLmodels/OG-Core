@@ -279,7 +279,19 @@ def test_top_share():
     """
     ineq = Inequality(dist, pop_weights, ability_weights, S, J)
     top_share = ineq.top_share(0.05)
-    assert np.allclose(top_share, 0.285714286)
+    # 20 people of equal weight: the top 5% is one person, with 20 of 105
+    assert np.allclose(top_share, 20 / 105)
+
+
+@pytest.mark.parametrize("pctile", [0.1, 0.25, 0.5])
+def test_top_share_equal_incomes(pctile):
+    """
+    With equal incomes, the top x% of people hold x% of the total
+    """
+    ineq = Inequality(
+        np.ones((10, 1)), np.ones(10) / 10, np.ones(1), 10, 1
+    )
+    assert np.allclose(ineq.top_share(pctile), pctile)
 
 
 def test_to_timepath_shape():
