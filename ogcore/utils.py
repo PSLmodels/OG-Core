@@ -664,10 +664,15 @@ class Inequality:
         """
         assert pctile > 0
         assert pctile < 1
-        loc_pctile = np.argmin(np.abs(self.cum_weights - (1 - pctile)))
-        pctile_share = (
-            self.sort_dist[loc_pctile:] * self.sort_weights[loc_pctile:]
-        ).sum() / (self.sort_dist * self.sort_weights).sum()
+        # Weight of each cell inside the top group; the cell at the cutoff
+        # counts only for the part of its weight above the cutoff
+        cutoff = (1 - pctile) * self.cum_weights[-1]
+        top_weights = np.clip(
+            self.cum_weights - cutoff, 0, self.sort_weights
+        )
+        pctile_share = (self.sort_dist * top_weights).sum() / (
+            self.sort_dist * self.sort_weights
+        ).sum()
 
         return pctile_share
 
